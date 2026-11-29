@@ -525,6 +525,18 @@ async fn save(
             .await;
         }
     };
+    // Settings parsed without a remote call are checked on save: a method that
+    // cannot be built is hidden from customers without any sign of it.
+    if d.kind == hos_core::integrations::kinds::BANK_TRANSFER
+        && let Err(e) = hos_payments::bank_transfer::BankTransferSettings::from_values(&config)
+    {
+        let fields = rebuild(&json!({}));
+        let err = classify_integration_error(&e);
+        return form_page(
+            state, tenant, staff, ctx, d, row, fields, name, is_active, err,
+        )
+        .await;
+    }
     // Plan limit (`Integrations`), checked right before a new one is created.
     if row.is_none()
         && !super::settings::has_room(
