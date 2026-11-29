@@ -845,7 +845,26 @@ pub fn audit_site(pages: &[AuditPage], opts: &AuditOptions) -> SiteReport {
                 groups.entry(key).or_default().push(r.url.clone());
             }
         }
-        for (key, urls) in groups.into_iter().filter(|(_, u)| u.len() > 1) {
+        for (key, urls) in groups {
+            // Language versions of one page (hreflang alternates) may share
+            // a title or description, a product name for instance.
+            let mut kept: Vec<String> = Vec::new();
+            for u in urls {
+                let alternates = |a: &str, b: &str| {
+                    reports.iter().find(|r| r.url == a).is_some_and(|r| {
+                        r.stats.hreflangs.iter().any(|(_, t)| {
+                            canonicalize(t, &opts.canonical) == canonicalize(b, &opts.canonical)
+                        })
+                    })
+                };
+                if !kept.iter().any(|k| alternates(k, &u) || alternates(&u, k)) {
+                    kept.push(u);
+                }
+            }
+            let urls = kept;
+            if urls.len() < 2 {
+                continue;
+            }
             let mut fnd = Finding::new(
                 id,
                 Severity::Warning,
@@ -1079,6 +1098,29 @@ mod tests {
             .unwrap()
             .message(Locale::Tr);
         assert_eq!(msg, "Odak anahtar kelime \"vps sunucu\" başlıkta geçmiyor.");
+    }
+
+    #[test]
+    fn language_versions_may_share_a_title() {
+        let page = |url: &str| {
+            AuditPage {
+            url: url.into(),
+            html: r#"<html lang="tr"><head><title>cPanel/WHM</title><meta name="description" content="Aynı açıklama metni burada yer alıyor ve yeterince uzun olmalı ki kısa sayılmasın."><link rel="alternate" hreflang="tr" href="https://a.example/cpanel"><link rel="alternate" hreflang="en" href="https://a.example/en/cpanel"></head><body><h1>cPanel/WHM</h1><p>Metin <a href="/">ana</a></p></body></html>"#.into(),
+            keywords: vec![],
+        }
+        };
+        let pages = vec![
+            page("https://a.example/cpanel"),
+            page("https://a.example/en/cpanel"),
+        ];
+        let r = audit_site(&pages, &AuditOptions::default());
+        assert!(
+            !r.site_findings
+                .iter()
+                .any(|f| f.id.starts_with("duplicate_")),
+            "{:?}",
+            r.site_findings
+        );
     }
 
     #[test]
