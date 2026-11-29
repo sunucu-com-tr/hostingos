@@ -545,12 +545,16 @@ mod tests {
             &code[..6],
             code[6..].to_lowercase()
         )));
-        // Any single-character change or adjacent swap is detected.
+        // A single-character change or an adjacent swap is detected. The one
+        // exception is a swap that spells the same digits (letters count as
+        // two digits, so "1B" and "B1" are both 111).
         let mut chars: Vec<char> = code.chars().collect();
         chars[5] = if chars[5] == 'A' { 'B' } else { 'A' };
         assert!(!verify_reference_code(&chars.iter().collect::<String>()));
         let mut swapped: Vec<char> = code.chars().collect();
-        if swapped[3] != swapped[4] {
+        let digits = |c: char| c.to_digit(36).map(|d| d.to_string()).unwrap_or_default();
+        let (a, b) = (digits(swapped[3]), digits(swapped[4]));
+        if format!("{a}{b}") != format!("{b}{a}") {
             swapped.swap(3, 4);
             assert!(!verify_reference_code(&swapped.iter().collect::<String>()));
         }
