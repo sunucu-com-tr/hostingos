@@ -635,8 +635,9 @@ async fn line_view(
     let (title, icon) = match it.item_type {
         LineItemType::Product => {
             if let Some(pid) = it.product_id {
+                // Base-currency rows: every currency offers the same cycles.
                 for p in catalog::product_pricing(&state.pool, tenant.id, pid).await? {
-                    if p.currency == cur && p.is_enabled {
+                    if p.is_enabled {
                         choices.push((
                             p.billing_cycle.as_str().to_owned(),
                             ctx.cycle(&p.billing_cycle),
@@ -923,11 +924,20 @@ async fn add(
             .ok_or(AppError::NotFound)?;
         let resolved = resolve_cart(&state, &tenant, &ctx, &headers, true).await?;
         let cart = resolved.require()?.clone();
-        let options =
-            catalog::product_config_options(&state.pool, tenant.id, product.id, cart.currency)
-                .await?;
-        let addons =
-            catalog::addons_for_product(&state.pool, tenant.id, product.id, cart.currency).await?;
+        let options = catalog::product_config_options(
+            &mut *state.pool.acquire().await?,
+            tenant.id,
+            product.id,
+            cart.currency,
+        )
+        .await?;
+        let addons = catalog::addons_for_product(
+            &mut *state.pool.acquire().await?,
+            tenant.id,
+            product.id,
+            cart.currency,
+        )
+        .await?;
         let cycle_q = f.cycle.as_deref().unwrap_or("");
         if needs_configuration(&product, &options, &addons) {
             let mut to = ctx.url(format!("/cart/configure/{}", product.slug));
@@ -946,12 +956,12 @@ async fn add(
             .filter(|c| {
                 pricing
                     .iter()
-                    .any(|p| p.billing_cycle == *c && p.currency == cart.currency && p.is_enabled)
+                    .any(|p| p.billing_cycle == *c && p.is_enabled)
             })
             .or_else(|| {
                 pricing
                     .iter()
-                    .find(|p| p.currency == cart.currency && p.is_enabled)
+                    .find(|p| p.is_enabled)
                     .map(|p| p.billing_cycle)
             });
         let Some(cycle) = cycle else {

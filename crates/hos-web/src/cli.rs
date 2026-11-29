@@ -3,6 +3,7 @@
 //! `migrate`, `create-staff`, `seed-demo`, `jobs run-once`,
 //! `import whmcs|list|rollback`, `version [--json]`,
 //! `update check|status|apply|rollback` (docs/UPDATES.md),
+//! `currency set-base` (main currency of a company without financial history),
 //! `demo-reset` (docs/DEMO.md), `healthcheck` (container health checks).
 //! Multi-company mode only (hidden from `--help`): `tenant create|list`,
 //! `create-platform-admin`, `disable-signup`.
@@ -90,6 +91,9 @@ pub enum Command {
     /// Data import (WHMCS): `import whmcs|list|rollback`.
     #[command(subcommand)]
     Import(crate::routes::admin::import::cli::ImportCommand),
+    /// Currencies: `currency set-base`.
+    #[command(subcommand)]
+    Currency(CurrencyCommand),
     /// Apply database migrations.
     Migrate,
     /// Multi-company mode: create an operator-console account.
@@ -162,6 +166,28 @@ pub enum Command {
         /// Give up after this many seconds.
         #[arg(long, default_value_t = 5)]
         timeout: u64,
+    },
+}
+
+/// `hostingos currency …`.
+#[derive(Debug, Subcommand)]
+pub enum CurrencyCommand {
+    /// Make CODE the main currency (the one prices are entered in) of a
+    /// company that has no invoices, payments, credit, orders, services,
+    /// domains or quotes yet. Prices entered earlier in CODE are used; the
+    /// others are converted from the old main currency with the current rate
+    /// of CODE; every rate is rebased on CODE. Shows what would change
+    /// unless `--apply` is given.
+    SetBase {
+        /// ISO code of the new main currency (an active currency).
+        code: String,
+        /// Multi-company mode: the company's slug (single-company mode: the
+        /// one company).
+        #[arg(long, hide = true)]
+        tenant: Option<String>,
+        /// Make the change (without it: a dry run).
+        #[arg(long)]
+        apply: bool,
     },
 }
 
@@ -340,6 +366,7 @@ pub async fn run(cli: Cli) -> anyhow::Result<()> {
         Command::Worker => worker().await,
         Command::Tenant(cmd) => tenant(cmd).await,
         Command::Import(cmd) => crate::routes::admin::import::cli::run(cmd).await,
+        Command::Currency(cmd) => currency(cmd).await,
         Command::Webhooks(WebhooksCommand::Scrub) => {
             let state = AppState::from_env().await?;
             let changed = crate::routes::webhooks::scrub_stored_payloads(&state.pool, None).await?;
@@ -474,6 +501,81 @@ pub async fn run(cli: Cli) -> anyhow::Result<()> {
         Command::DemoReset => demo_reset().await,
         Command::Healthcheck { .. } => unreachable!("handled above"),
     }
+}
+
+/// `hostingos currency …`.
+async fn currency(cmd: CurrencyCommand) -> anyhow::Result<()> {
+    match cmd {
+        CurrencyCommand::SetBase {
+            code,
+            tenant,
+            apply,
+        } => {
+            let to: hos_core::money::Currency = code
+                .to_ascii_uppercase()
+                .parse()
+                .map_err(|_| anyhow::anyhow!("unknown currency {code:?}"))?;
+            let state = AppState::from_env().await?;
+            let slug = match tenant {
+                Some(slug) => slug,
+                None => {
+                    let slugs: Vec<String> = sqlx::query_scalar(
+                        "select slug from tenants order by created_at, slug limit 3",
+                    )
+                    .fetch_all(&state.pool)
+                    .await?;
+                    crate::mode::pick_company(&slugs).map_err(anyhow::Error::msg)?
+                }
+            };
+            let company = platform::tenant_context_by_slug(&state.pool, &slug)
+                .await?
+                .with_context(|| format!("company {slug:?} not found"))?;
+            let report = state
+                .billing
+                .switch_base_currency(company.id, to, apply)
+                .await
+                .map_err(|e| anyhow::anyhow!("{e}"))?;
+            state.pool.close().await;
+            print_base_switch(&report, apply)
+        }
+    }
+}
+
+fn print_base_switch(r: &hos_db::repo::fx::BaseSwitchReport, apply: bool) -> anyhow::Result<()> {
+    println!("main currency: {} -> {}", r.from, r.to);
+    if !r.blockers.is_empty() {
+        let what: Vec<String> = r
+            .blockers
+            .iter()
+            .map(|(what, n)| format!("{n} {what}"))
+            .collect();
+        bail!(
+            "refused: the company already has {}; the main currency can only change before \
+             the first financial record",
+            what.join(", ")
+        );
+    }
+    println!(
+        "prices taken over as entered in {}: {}",
+        r.to, r.prices_kept
+    );
+    println!(
+        "prices converted from {} with the current rate: {}",
+        r.from, r.prices_converted
+    );
+    println!("coupons converted: {}", r.coupons_converted);
+    for (code, rate) in &r.rates {
+        println!("rate: 1 {} = {} {code}", r.to, rate.normalize());
+    }
+    for (key, value) in &r.money_settings {
+        println!("review (amount not converted): {key} = {value}");
+    }
+    if apply {
+        println!("done: {} is the main currency", r.to);
+    } else {
+        println!("dry run: nothing changed (add --apply to make the change)");
+    }
+    Ok(())
 }
 
 /// `hostingos demo-reset`: the same reset the server runs on its schedule,

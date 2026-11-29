@@ -3,6 +3,7 @@
 
 use chrono::{DateTime, Utc};
 use hos_core::domain::ProductType;
+use hos_core::fx::FxRate;
 use hos_core::ids::{
     ConfigOptionGroupId, ConfigOptionId, CouponId, IntegrationId, ProductAddonId, ProductGroupId,
     ProductId, TaxRuleId, TenantId,
@@ -10,10 +11,13 @@ use hos_core::ids::{
 use hos_core::money::{BillingCycle, Currency};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
-use sqlx::{Acquire, FromRow, PgExecutor, Postgres};
+use sqlx::{Acquire, FromRow, PgConnection, PgExecutor, Postgres};
 
+use super::fx::BASE_CURRENCY_SQL;
 use super::{Json, empty_object};
-use crate::enums::{AutoSetup, ConfigOptionType, DiscountType, DomainRequirement, PayType};
+use crate::enums::{
+    AutoSetup, ConfigOptionType, DiscountType, DomainRequirement, PayType, RateSource,
+};
 use crate::error::{DbResult, conflict_on_unique, like_contains};
 use crate::ids::{
     ConfigOptionPricingId, ConfigOptionValueId, CurrencyId, ProductAddonPricingId, ProductPricingId,
@@ -35,12 +39,32 @@ pub struct CurrencyRow {
     pub prefix: String,
     pub suffix: String,
     pub decimals: i16,
+    /// Value of one unit of the base currency in this currency (1 for the
+    /// base currency itself).
     pub exchange_rate: Decimal,
+    /// The base currency: every price is entered in it.
     pub is_default: bool,
     pub is_active: bool,
     pub sort_order: i32,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+    pub rate_source: RateSource,
+    /// Percent added on top of the rate (`2.5` = 2.5 %).
+    pub margin_percent: Decimal,
+    /// When `exchange_rate` was last set.
+    pub rate_updated_at: Option<DateTime<Utc>>,
+    /// Last successful check against the rate source.
+    pub rate_checked_at: Option<DateTime<Utc>>,
+    /// Last failed check (cleared by the next success).
+    pub rate_error: Option<String>,
+    pub rate_error_at: Option<DateTime<Utc>>,
+}
+
+impl CurrencyRow {
+    /// Conversion from `base` into this currency (rate and margin).
+    pub fn fx_from(&self, base: Currency) -> Result<FxRate, hos_core::money::MoneyError> {
+        FxRate::new(base, self.code, self.exchange_rate, self.margin_percent)
+    }
 }
 
 /// Currency definition for [`upsert_currency`].
@@ -57,20 +81,32 @@ pub struct CurrencyInput {
     pub sort_order: i32,
 }
 
-/// Inserts or updates a currency by code. Making it default is the caller's
-/// job via [`set_default_currency`] (the partial unique index allows one).
+/// Inserts or updates a currency by code; `exchange_rate` is the manual rate
+/// (the base currency always keeps 1). Making it default is the caller's job
+/// via [`set_default_currency`] (the partial unique index allows one) — and
+/// changing the base currency of a company with prices is the job of
+/// `hostingos currency set-base`, which converts them.
 pub async fn upsert_currency(
     db: impl PgExecutor<'_>,
     tenant_id: TenantId,
     c: &CurrencyInput,
 ) -> DbResult<CurrencyRow> {
+    let rate = if c.is_default {
+        Decimal::ONE
+    } else {
+        c.exchange_rate
+    };
     sqlx::query_as::<_, CurrencyRow>(
         "insert into currencies (id, tenant_id, code, name, symbol, prefix, suffix, decimals, exchange_rate,
-                                 is_default, sort_order)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+                                 is_default, sort_order, rate_updated_at)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, now())
          on conflict (tenant_id, code) do update
             set name = excluded.name, symbol = excluded.symbol, prefix = excluded.prefix, suffix = excluded.suffix,
-                decimals = excluded.decimals, exchange_rate = excluded.exchange_rate, sort_order = excluded.sort_order
+                decimals = excluded.decimals, sort_order = excluded.sort_order,
+                exchange_rate = case when currencies.is_default then 1 else excluded.exchange_rate end,
+                rate_updated_at = case when not currencies.is_default
+                                        and currencies.exchange_rate <> excluded.exchange_rate
+                                       then now() else currencies.rate_updated_at end
          returning *",
     )
     .bind(CurrencyId::new())
@@ -81,7 +117,7 @@ pub async fn upsert_currency(
     .bind(&c.prefix)
     .bind(&c.suffix)
     .bind(c.decimals)
-    .bind(c.exchange_rate)
+    .bind(rate)
     .bind(c.is_default)
     .bind(c.sort_order)
     .fetch_one(db)
@@ -89,7 +125,10 @@ pub async fn upsert_currency(
     .map_err(conflict_on_unique("default currency"))
 }
 
-/// Makes `code` the tenant's only default currency (one statement).
+/// Makes `code` the tenant's only default currency (one statement). Only
+/// for a company without prices in the old base currency (a new company):
+/// rates are not rebased and prices are not converted — see
+/// `hostingos currency set-base` (hos-billing `fx::switch_base_currency`).
 pub async fn set_default_currency(
     db: impl PgExecutor<'_>,
     tenant_id: TenantId,
@@ -584,7 +623,20 @@ pub struct ProductPricingRow {
     pub updated_at: DateTime<Utc>,
 }
 
-/// Sets (inserts or replaces) one price point.
+impl ProductPricingRow {
+    /// The row converted with `fx` (prices in `fx.target`).
+    #[must_use]
+    pub fn converted(mut self, fx: &FxRate) -> Self {
+        self.price = fx.convert(self.price);
+        self.setup_fee = fx.convert(self.setup_fee);
+        self.currency = fx.target;
+        self
+    }
+}
+
+/// Sets (inserts or replaces) one price point. Prices are entered in the
+/// base currency only: callers pass the base currency (other currencies are
+/// derived and never read from this table).
 pub async fn set_product_price(
     db: impl PgExecutor<'_>,
     tenant_id: TenantId,
@@ -634,40 +686,63 @@ pub async fn disable_product_price(
     Ok(res.rows_affected() == 1)
 }
 
-/// All price points of a product.
+/// All price points of a product, in the base currency (enabled and
+/// disabled; cycle order).
 pub async fn product_pricing(
     db: impl PgExecutor<'_>,
     tenant_id: TenantId,
     product_id: ProductId,
 ) -> DbResult<Vec<ProductPricingRow>> {
-    Ok(sqlx::query_as::<_, ProductPricingRow>(
+    let sql = format!(
         "select * from product_pricing where tenant_id = $1 and product_id = $2
-         order by currency, array_position(array['monthly','quarterly','semiannual','annual','biennial','triennial','one_time'], billing_cycle)",
-    )
-    .bind(tenant_id)
-    .bind(product_id)
-    .fetch_all(db)
-    .await?)
+           and currency = {BASE_CURRENCY_SQL}
+         order by array_position(array['monthly','quarterly','semiannual','annual','biennial','triennial','one_time'], billing_cycle)"
+    );
+    Ok(sqlx::query_as::<_, ProductPricingRow>(&sql)
+        .bind(tenant_id)
+        .bind(product_id)
+        .fetch_all(db)
+        .await?)
 }
 
-/// The enabled price for one currency and cycle.
+/// All price points of a product in `currency` (derived from the base
+/// prices; cycle order).
+pub async fn product_pricing_in<'a>(
+    db: impl Acquire<'a, Database = Postgres>,
+    tenant_id: TenantId,
+    product_id: ProductId,
+    currency: Currency,
+) -> DbResult<Vec<ProductPricingRow>> {
+    let mut conn = db.acquire().await?;
+    let fx = super::fx::rate(&mut *conn, tenant_id, currency).await?;
+    Ok(product_pricing(&mut *conn, tenant_id, product_id)
+        .await?
+        .into_iter()
+        .map(|r| r.converted(&fx))
+        .collect())
+}
+
+/// The enabled price for one currency and cycle (derived from the base
+/// price).
 pub async fn product_price(
-    db: impl PgExecutor<'_>,
+    conn: &mut PgConnection,
     tenant_id: TenantId,
     product_id: ProductId,
     currency: Currency,
     cycle: BillingCycle,
 ) -> DbResult<Option<ProductPricingRow>> {
+    let fx = super::fx::rate(&mut *conn, tenant_id, currency).await?;
     Ok(sqlx::query_as::<_, ProductPricingRow>(
         "select * from product_pricing
          where tenant_id = $1 and product_id = $2 and currency = $3 and billing_cycle = $4 and is_enabled",
     )
     .bind(tenant_id)
     .bind(product_id)
-    .bind(currency)
+    .bind(fx.base)
     .bind(cycle)
-    .fetch_optional(db)
-    .await?)
+    .fetch_optional(&mut *conn)
+    .await?
+    .map(|r| r.converted(&fx)))
 }
 
 /// One price point in a catalog tree.
@@ -676,6 +751,23 @@ pub struct PriceTag {
     pub billing_cycle: BillingCycle,
     pub price: Decimal,
     pub setup_fee: Decimal,
+}
+
+impl PriceTag {
+    /// The price converted with `fx`.
+    #[must_use]
+    pub fn converted(mut self, fx: &FxRate) -> Self {
+        self.price = fx.convert(self.price);
+        self.setup_fee = fx.convert(self.setup_fee);
+        self
+    }
+}
+
+fn convert_tags(tags: Vec<PriceTag>, fx: &FxRate) -> Vec<PriceTag> {
+    if fx.is_identity() {
+        return tags;
+    }
+    tags.into_iter().map(|t| t.converted(fx)).collect()
 }
 
 /// A product with its enabled prices in one currency (cycle order).
@@ -688,6 +780,13 @@ pub struct CatalogProduct {
 }
 
 impl CatalogProduct {
+    /// The prices converted with `fx`.
+    #[must_use]
+    pub fn converted(mut self, fx: &FxRate) -> Self {
+        self.prices = convert_tags(self.prices, fx);
+        self
+    }
+
     /// The cheapest per-month equivalent price ("from ₺89.90/mo").
     pub fn starting_monthly(&self) -> Option<Decimal> {
         self.prices
@@ -714,8 +813,9 @@ const CATALOG_PRODUCT_SELECT: &str = "select p.*,
      from products p";
 
 /// The storefront catalog in one call: visible groups → orderable products →
-/// enabled prices in `currency` (two queries on one connection). Groups
-/// without visible products are omitted unless `include_hidden`.
+/// enabled prices in `currency` (derived from the base prices; three queries
+/// on one connection). Groups without visible products are omitted unless
+/// `include_hidden`.
 pub async fn catalog<'a>(
     db: impl Acquire<'a, Database = Postgres>,
     tenant_id: TenantId,
@@ -723,6 +823,7 @@ pub async fn catalog<'a>(
     include_hidden: bool,
 ) -> DbResult<Vec<CatalogGroup>> {
     let mut conn = db.acquire().await?;
+    let fx = super::fx::rate(&mut *conn, tenant_id, currency).await?;
     let groups = list_product_groups(&mut *conn, tenant_id, include_hidden).await?;
     let sql = format!(
         "{CATALOG_PRODUCT_SELECT}
@@ -732,10 +833,12 @@ pub async fn catalog<'a>(
     );
     let products = sqlx::query_as::<_, CatalogProduct>(&sql)
         .bind(tenant_id)
-        .bind(currency)
+        .bind(fx.base)
         .bind(include_hidden)
         .fetch_all(&mut *conn)
-        .await?;
+        .await?
+        .into_iter()
+        .map(|p| p.converted(&fx));
     let mut out: Vec<CatalogGroup> = groups
         .into_iter()
         .map(|group| CatalogGroup {
@@ -758,28 +861,33 @@ pub async fn catalog<'a>(
 }
 
 /// One product (by slug) with its prices in `currency`.
-pub async fn catalog_product_by_slug(
-    db: impl PgExecutor<'_>,
+pub async fn catalog_product_by_slug<'a>(
+    db: impl Acquire<'a, Database = Postgres>,
     tenant_id: TenantId,
     slug: &str,
     currency: Currency,
 ) -> DbResult<Option<CatalogProduct>> {
+    let mut conn = db.acquire().await?;
+    let fx = super::fx::rate(&mut *conn, tenant_id, currency).await?;
     let sql = format!("{CATALOG_PRODUCT_SELECT} where p.tenant_id = $1 and p.slug = $3");
     Ok(sqlx::query_as::<_, CatalogProduct>(&sql)
         .bind(tenant_id)
-        .bind(currency)
+        .bind(fx.base)
         .bind(slug)
-        .fetch_optional(db)
-        .await?)
+        .fetch_optional(&mut *conn)
+        .await?
+        .map(|p| p.converted(&fx)))
 }
 
 /// Featured, orderable products (home page), with prices in `currency`.
-pub async fn featured_products(
-    db: impl PgExecutor<'_>,
+pub async fn featured_products<'a>(
+    db: impl Acquire<'a, Database = Postgres>,
     tenant_id: TenantId,
     currency: Currency,
     limit: i64,
 ) -> DbResult<Vec<CatalogProduct>> {
+    let mut conn = db.acquire().await?;
+    let fx = super::fx::rate(&mut *conn, tenant_id, currency).await?;
     let sql = format!(
         "{CATALOG_PRODUCT_SELECT}
          where p.tenant_id = $1 and p.is_featured and not p.is_hidden and not p.is_retired
@@ -787,10 +895,13 @@ pub async fn featured_products(
     );
     Ok(sqlx::query_as::<_, CatalogProduct>(&sql)
         .bind(tenant_id)
-        .bind(currency)
+        .bind(fx.base)
         .bind(limit)
-        .fetch_all(db)
-        .await?)
+        .fetch_all(&mut *conn)
+        .await?
+        .into_iter()
+        .map(|p| p.converted(&fx))
+        .collect())
 }
 
 /// Decrements stock for stock-controlled products; `false` if out of stock.
@@ -849,7 +960,9 @@ pub struct ConfigValueTag {
     pub value: String,
     pub translations: Json,
     pub prices: Vec<PriceTag>,
-    /// Cycles priced in another currency but not in this one.
+    /// Cycles priced in another currency but not in this one. Always empty
+    /// since prices are kept only in the base currency (every currency
+    /// offers the same values); kept for the JSON shape.
     #[serde(default)]
     pub unpriced: Vec<BillingCycle>,
 }
@@ -1039,15 +1152,16 @@ pub async fn product_option_values_for_keys(
 }
 
 /// Visible config options of a product with their values and prices in
-/// `currency` (and, per value, the cycles only other currencies price: see
-/// [`ConfigValueTag`]).
+/// `currency` (derived from the base prices; a value without a price for a
+/// cycle is free for it).
 pub async fn product_config_options(
-    db: impl PgExecutor<'_>,
+    conn: &mut PgConnection,
     tenant_id: TenantId,
     product_id: ProductId,
     currency: Currency,
 ) -> DbResult<Vec<ProductConfigOption>> {
-    Ok(sqlx::query_as::<_, ProductConfigOption>(
+    let fx = super::fx::rate(&mut *conn, tenant_id, currency).await?;
+    let mut options = sqlx::query_as::<_, ProductConfigOption>(
         "select o.*,
                 coalesce((select json_agg(json_build_object(
                              'id', v.id, 'label', v.label, 'value', v.value, 'translations', v.translations,
@@ -1056,14 +1170,7 @@ pub async fn product_config_options(
                                           'setup_fee', cp.setup_fee::text))
                                         from config_option_pricing cp
                                         where cp.value_id = v.id and cp.currency = $3), '[]'::json),
-                             'unpriced', coalesce((select json_agg(distinct op.billing_cycle)
-                                        from config_option_pricing op
-                                        where op.value_id = v.id and op.currency <> $3
-                                          and (op.price <> 0 or op.setup_fee <> 0)
-                                          and not exists (
-                                              select 1 from config_option_pricing hp
-                                              where hp.value_id = v.id and hp.currency = $3
-                                                and hp.billing_cycle = op.billing_cycle)), '[]'::json))
+                             'unpriced', '[]'::json)
                            order by v.sort_order, v.label)
                           from config_option_values v
                           where v.option_id = o.id and not v.is_hidden), '[]'::json) as values
@@ -1074,9 +1181,17 @@ pub async fn product_config_options(
     )
     .bind(tenant_id)
     .bind(product_id)
-    .bind(currency)
-    .fetch_all(db)
-    .await?)
+    .bind(fx.base)
+    .fetch_all(&mut *conn)
+    .await?;
+    if !fx.is_identity() {
+        for o in &mut options {
+            for v in &mut o.values {
+                v.prices = convert_tags(std::mem::take(&mut v.prices), &fx);
+            }
+        }
+    }
+    Ok(options)
 }
 
 // ---------------------------------------------------------------------------
@@ -1188,13 +1303,15 @@ pub async fn set_addon_price(
     Ok(())
 }
 
-/// Orderable addons of a product with prices in `currency`.
+/// Orderable addons of a product with prices in `currency` (derived from
+/// the base prices).
 pub async fn addons_for_product(
-    db: impl PgExecutor<'_>,
+    conn: &mut PgConnection,
     tenant_id: TenantId,
     product_id: ProductId,
     currency: Currency,
 ) -> DbResult<Vec<CatalogAddon>> {
+    let fx = super::fx::rate(&mut *conn, tenant_id, currency).await?;
     Ok(sqlx::query_as::<_, CatalogAddon>(
         "select a.*,
                 coalesce((select json_agg(json_build_object(
@@ -1207,9 +1324,15 @@ pub async fn addons_for_product(
     )
     .bind(tenant_id)
     .bind(product_id)
-    .bind(currency)
-    .fetch_all(db)
-    .await?)
+    .bind(fx.base)
+    .fetch_all(&mut *conn)
+    .await?
+    .into_iter()
+    .map(|mut a| {
+        a.prices = convert_tags(a.prices, &fx);
+        a
+    })
+    .collect())
 }
 
 /// Addon by id.
@@ -1227,24 +1350,27 @@ pub async fn get_addon(
     .await?)
 }
 
-/// Addon price for one currency / cycle: `(price, setup_fee)`.
+/// Addon price for one currency / cycle: `(price, setup_fee)` (derived from
+/// the base price).
 pub async fn addon_price(
-    db: impl PgExecutor<'_>,
+    conn: &mut PgConnection,
     tenant_id: TenantId,
     addon_id: ProductAddonId,
     currency: Currency,
     cycle: BillingCycle,
 ) -> DbResult<Option<(Decimal, Decimal)>> {
+    let fx = super::fx::rate(&mut *conn, tenant_id, currency).await?;
     Ok(sqlx::query_as::<_, (Decimal, Decimal)>(
         "select price, setup_fee from product_addon_pricing
          where tenant_id = $1 and addon_id = $2 and currency = $3 and billing_cycle = $4",
     )
     .bind(tenant_id)
     .bind(addon_id)
-    .bind(currency)
+    .bind(fx.base)
     .bind(cycle)
-    .fetch_optional(db)
-    .await?)
+    .fetch_optional(&mut *conn)
+    .await?
+    .map(|(p, s)| (fx.convert(p), fx.convert(s))))
 }
 
 // ---------------------------------------------------------------------------

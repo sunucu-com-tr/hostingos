@@ -144,6 +144,10 @@ impl Env {
             config,
             Arc::new(NoFraudCheck),
         );
+        // Never reach the exchange-rate service from tests.
+        billing.set_rate_source(Arc::new(hos_billing::fx::StaticRates::failing(
+            "network disabled in tests",
+        )));
         Some(Self {
             pool,
             tenant: row.id,

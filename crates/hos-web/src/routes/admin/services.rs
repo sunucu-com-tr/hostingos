@@ -16,6 +16,7 @@ use hos_core::secret::SecretString;
 use hos_db::repo::admin as arepo;
 use hos_db::repo::catalog::{self, ProductRow};
 use hos_db::repo::clients::{self, ClientRow};
+use hos_db::repo::fx as fxrepo;
 use hos_db::repo::integrations::{self, IntegrationRow};
 use hos_db::repo::invoices::InvoiceRow;
 use hos_db::repo::services::{
@@ -243,6 +244,10 @@ struct ShowPage {
     upgrade_targets: Vec<(ProductId, String)>,
     config_json: String,
     custom_json: String,
+    /// The editable renewal price: the base-currency amount of a service
+    /// priced in the base currency, else the fixed amount.
+    price_value: Decimal,
+    price_hint: String,
 }
 crate::page!(ShowPage);
 
@@ -319,6 +324,24 @@ async fn show(
         .into_iter()
         .filter(|(pid, _)| *pid != s.product_id)
         .collect();
+    let base = fxrepo::base_currency(&state.pool, tenant.id).await?;
+    let (price_value, price_hint) = match s.base_recurring_amount {
+        Some(b) if s.currency != base => (
+            b,
+            ctx.tv2(
+                "admin.services.amount_base_hint",
+                "base",
+                base,
+                "amount",
+                ctx.money_in(&s.recurring_amount, &s.currency),
+            ),
+        ),
+        _ if s.currency != base => (
+            s.recurring_amount,
+            ctx.tv("admin.services.amount_fixed_hint", "currency", s.currency),
+        ),
+        _ => (s.recurring_amount, String::new()),
+    };
     let title = format!("{} · {}", product.name, client.display_name());
     common::page(
         &mut ctx,
@@ -327,6 +350,8 @@ async fn show(
         &[("admin.services.title", "/admin/services")],
     );
     render(&ShowPage {
+        price_value,
+        price_hint,
         config_json: pretty(&s.config_selections),
         custom_json: pretty(&s.custom_fields),
         s,
@@ -367,11 +392,23 @@ async fn update(
         return Ok(failed(&ctx, &back, ctx.t("admin.common.invalid_date")));
     };
     let admin_notes = f.opt("admin_notes", 4000);
+    // A service priced in the base currency is edited in the base currency
+    // and follows the rate; an older fixed price stays fixed.
+    let (recurring, base_recurring) =
+        match fxrepo::rate_opt(&state.pool, tenant.id, s.currency).await? {
+            Some(fx) if fx.is_identity() => (amount, s.base_recurring_amount.map(|_| amount)),
+            Some(fx) if s.base_recurring_amount.is_some() => {
+                let base = fxrepo::round(amount, fx.base);
+                (fx.convert(base), Some(base))
+            }
+            _ => (amount, None),
+        };
     services::update_service_admin(
         &state.pool,
         tenant.id,
         s.id,
-        amount,
+        recurring,
+        base_recurring,
         override_until,
         admin_notes.as_deref(),
     )

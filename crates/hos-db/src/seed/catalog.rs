@@ -1,5 +1,7 @@
-//! Demo catalog: product groups, products with TRY / USD / EUR prices,
-//! configurable VPS options, addons and 15 TLDs with prices.
+//! Demo catalog: product groups, products, configurable VPS options, addons
+//! and 15 TLDs with prices. Price lists exist for TRY / USD / EUR; only the
+//! one of the company's base currency is stored (other currencies are
+//! derived from it with the exchange rate).
 
 use hos_core::domain::ProductType;
 use hos_core::ids::{
@@ -13,6 +15,7 @@ use uuid::Uuid;
 
 use super::SeedReport;
 use crate::error::DbResult;
+use crate::repo::fx::BASE_CURRENCY_SQL;
 
 /// Discount factor per cycle relative to `months × monthly`.
 fn cycle_factor(cycle: BillingCycle) -> Decimal {
@@ -624,11 +627,13 @@ async fn insert_prices(
     let cycles: Vec<BillingCycle> = rows.iter().map(|r| r.1).collect();
     let prices: Vec<Decimal> = rows.iter().map(|r| r.2).collect();
     let setups: Vec<Decimal> = rows.iter().map(|r| r.3).collect();
+    // Only the base currency's row is stored: other currencies are derived.
     let sql = format!(
         "insert into {table} (id, tenant_id, {owner_col}, currency, billing_cycle, price, setup_fee)
          select u.id, $1, $2, u.currency, u.cycle, u.price, u.setup
          from unnest($3::uuid[], $4::text[], $5::text[], $6::numeric[], $7::numeric[])
               as u(id, currency, cycle, price, setup)
+         where u.currency = {BASE_CURRENCY_SQL}
          on conflict ({owner_col}, currency, billing_cycle) do nothing"
     );
     let res = sqlx::query(&sql)
@@ -1150,13 +1155,14 @@ async fn insert_tld_prices(
     let actions: Vec<&str> = rows.iter().map(|r| r.1).collect();
     let years: Vec<i16> = rows.iter().map(|r| r.2).collect();
     let prices: Vec<Decimal> = rows.iter().map(|r| r.3).collect();
-    let res = sqlx::query(
+    let res = sqlx::query(&format!(
         "insert into tld_pricing (id, tenant_id, tld_id, currency, action, years, price)
          select u.id, $1, $2, u.currency, u.action, u.years, u.price
          from unnest($3::uuid[], $4::text[], $5::text[], $6::int2[], $7::numeric[])
               as u(id, currency, action, years, price)
-         on conflict (tld_id, currency, action, years) do nothing",
-    )
+         where u.currency = {BASE_CURRENCY_SQL}
+         on conflict (tld_id, currency, action, years) do nothing"
+    ))
     .bind(tenant_id)
     .bind(tld_id)
     .bind(&ids)

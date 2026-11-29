@@ -24,7 +24,7 @@
     <form class="stack" method="post" action="{{ url("/admin/services/" ~ s.id) }}">
       {% call ui::csrf() %}{% endcall %}
       <div class="form-grid">
-        {% call ui::field("recurring_amount", t("admin.services.col_amount"), dec(s.recurring_amount), inputmode="decimal") %}{% endcall %}
+        {% call ui::field("recurring_amount", t("admin.services.col_amount"), dec(price_value), inputmode="decimal", hint=price_hint) %}{% endcall %}
         {% call ui::field("next_due_date", t("admin.services.col_due"), date_val(s.next_due_date), kind="date") %}{% endcall %}
         {% call ui::field("next_invoice_date", t("admin.services.next_invoice"), date_val(s.next_invoice_date), kind="date") %}{% endcall %}
         {% call ui::field("override_suspend_until", t("admin.services.override_suspend"), date_val(s.override_suspend_until), kind="date", hint=t("admin.services.override_hint")) %}{% endcall %}

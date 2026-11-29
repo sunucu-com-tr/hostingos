@@ -10,7 +10,7 @@ consistent, and when a convention changes, update this file in the same change.
 ```text
 crates/hos-web/
   src/
-    main.rs, cli.rs        clap: serve | worker | migrate | create-platform-admin | create-staff | seed-demo | tenant | jobs
+    main.rs, cli.rs        clap: serve | worker | migrate | create-platform-admin | create-staff | seed-demo | tenant | jobs | currency
     worker.rs              background runtime (hos-jobs Worker + Scheduler, maintenance), shared shutdown
     state.rs               AppState (pool, config, secret box, CSRF, limiters, lockout, i18n, assets, caches, mailer)
     tenant.rs, locale.rs   Host → tenant, /en prefix handling
@@ -420,6 +420,13 @@ Ok(flash::redirect(&ctx.url("/client/account"), SetFlash::success(ctx.t("client.
   build links with `url()`/`ctx.url()`.
 * Money and dates use the tenant's currency and time zone:
   `money`, `date`, `i18n::format_month`.
+* Prices exist only in the base currency (`hos_db::repo::fx::base_currency`,
+  the default row of `currencies`). Read them in another currency through
+  the converting readers (`catalog::catalog`, `product_price`,
+  `product_pricing_in`, `tld_price_table` …), never by filtering price rows
+  on `currency`. Admin price forms show the base currency only
+  (`admin::catalog::base_currency_rows`). Client pages showing open invoices
+  call `billing.refresh_rates_if_stale` first (see `client::billing`).
 
 ## htmx fragments
 

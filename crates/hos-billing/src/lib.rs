@@ -33,6 +33,7 @@ pub mod einvoice;
 pub mod format;
 pub mod fraud;
 pub mod funds;
+pub mod fx;
 pub mod invoice_pdf;
 pub mod jobs;
 pub mod lifecycle;

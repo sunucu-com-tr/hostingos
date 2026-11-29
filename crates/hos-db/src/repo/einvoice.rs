@@ -113,6 +113,9 @@ pub async fn ensure_document(
     purpose: &str,
     integration_id: Option<IntegrationId>,
 ) -> DbResult<(EInvoiceDocumentRow, bool)> {
+    // A formal e-document fixes the invoice's amounts: its exchange rate
+    // never moves again.
+    super::invoices::lock_invoice_rate(&mut *conn, tenant_id, invoice_id).await?;
     let created = sqlx::query_as::<_, EInvoiceDocumentRow>(
         "insert into einvoice_documents (id, tenant_id, invoice_id, purpose, integration_id, ettn)
          values ($1, $2, $3, $4, $5, $6)

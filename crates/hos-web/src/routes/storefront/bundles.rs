@@ -151,14 +151,13 @@ pub(super) async fn order(
     let resolved = resolve_cart(&state, &tenant, &ctx, &headers, true).await?;
     let cart = resolved.require()?.clone();
     let back = ctx.url("/bundles");
-    // Every product must be sold in the cart currency and cycle.
+    // Every product must be sold in the cycle (prices are kept in the base
+    // currency; every other currency is converted from them).
     for i in &items {
         let priced = catalog::product_pricing(&state.pool, tenant.id, i.product_id)
             .await?
             .iter()
-            .any(|p| {
-                p.currency == cart.currency && p.billing_cycle == i.billing_cycle && p.is_enabled
-            });
+            .any(|p| p.billing_cycle == i.billing_cycle && p.is_enabled);
         if !priced {
             return Ok(resolved.apply(flash::redirect(
                 &back,

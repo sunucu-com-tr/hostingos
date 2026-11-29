@@ -64,6 +64,9 @@ pub struct ServiceRow {
     pub cancellation_reason: Option<String>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+    /// Renewal price in the base currency (`recurring_amount` is derived
+    /// from it); `None` on older services (see `fx::effective_base`).
+    pub base_recurring_amount: Option<Decimal>,
 }
 
 /// Input of [`create_service`] (status starts at `pending`).
@@ -352,16 +355,22 @@ pub async fn request_cancellation(
 }
 
 /// Updates staff notes / suspension override / recurring amount.
+/// `base_recurring_amount` is the price in the base currency the
+/// `recurring_amount` was derived from (`None` keeps a fixed price in the
+/// service currency).
+#[allow(clippy::too_many_arguments)]
 pub async fn update_service_admin(
     db: impl PgExecutor<'_>,
     tenant_id: TenantId,
     id: ServiceId,
     recurring_amount: Decimal,
+    base_recurring_amount: Option<Decimal>,
     override_suspend_until: Option<NaiveDate>,
     admin_notes: Option<&str>,
 ) -> DbResult<bool> {
     let res = sqlx::query(
-        "update services set recurring_amount = $3, override_suspend_until = $4, admin_notes = $5
+        "update services set recurring_amount = $3, base_recurring_amount = $6,
+                override_suspend_until = $4, admin_notes = $5
          where tenant_id = $1 and id = $2",
     )
     .bind(tenant_id)
@@ -369,6 +378,7 @@ pub async fn update_service_admin(
     .bind(recurring_amount)
     .bind(override_suspend_until)
     .bind(admin_notes)
+    .bind(base_recurring_amount)
     .execute(db)
     .await?;
     Ok(res.rows_affected() == 1)
@@ -532,6 +542,8 @@ pub struct ServiceAddonRow {
     pub terminated_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+    /// Renewal price in the base currency; `None` on older addons.
+    pub base_recurring_amount: Option<Decimal>,
 }
 
 /// Attaches an addon to a service (status `pending`).

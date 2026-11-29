@@ -5,9 +5,7 @@
   <div class="page-head__actions"><form method="post" action="{{ url("/admin/catalog/tlds/sync") }}">{% call ui::csrf() %}{% endcall %}<button class="btn btn--soft" type="submit">{{ icon("refresh") }}{{ t("admin.tlds.sync") }}</button></form></div></div>
 <div class="admin-grid admin-grid--side">
   <div class="stack">
-    <form class="filters" method="get" action="{{ url("/admin/catalog/tlds") }}">
-      <div class="field"><label class="field__label" for="t-cur">{{ t("admin.common.currency") }}</label><select class="select" id="t-cur" name="currency" data-autosubmit>{% for c in currencies %}<option value="{{ c.code }}"{{ sel(c.code.as_str(), currency.as_str()) }}>{{ c.code }}</option>{% endfor %}</select></div>
-    </form>
+    <p class="muted small">{{ tv("admin.tlds.prices_note", "currency", currency) }}</p>
     {%- if rows.is_empty() %}
     {% call ui::empty("globe", t("admin.tlds.empty_title"), t("admin.tlds.empty_text")) %}{% endcall %}
     {%- else %}

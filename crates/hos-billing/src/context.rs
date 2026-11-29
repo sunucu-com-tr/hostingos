@@ -105,6 +105,7 @@ struct Inner {
     clock: Arc<dyn Clock>,
     config: BillingConfig,
     fraud: Arc<dyn FraudCheck>,
+    rates: crate::fx::SourceSlot,
 }
 
 /// Shared billing engine handle (cheap to clone). Operations are methods in
@@ -157,32 +158,42 @@ impl Billing {
                 clock,
                 config,
                 fraud,
+                rates: crate::fx::SourceSlot::new(Arc::new(crate::fx::TcmbSource::new())),
             }),
         }
+    }
+
+    /// The exchange rate source slot (see [`Billing::set_rate_source`]).
+    pub(crate) fn rates_slot(&self) -> &crate::fx::SourceSlot {
+        &self.inner.rates
     }
 
     /// Same engine with another clock.
     #[must_use]
     pub fn with_clock(&self, clock: Arc<dyn Clock>) -> Self {
-        Self::with_parts(
+        let b = Self::with_parts(
             self.inner.pool.clone(),
             self.inner.registry.clone(),
             clock,
             self.inner.config.clone(),
             self.inner.fraud.clone(),
-        )
+        );
+        b.set_rate_source(self.rate_source());
+        b
     }
 
     /// Same engine with another fraud hook.
     #[must_use]
     pub fn with_fraud_check(&self, fraud: Arc<dyn FraudCheck>) -> Self {
-        Self::with_parts(
+        let b = Self::with_parts(
             self.inner.pool.clone(),
             self.inner.registry.clone(),
             self.inner.clock.clone(),
             self.inner.config.clone(),
             fraud,
-        )
+        );
+        b.set_rate_source(self.rate_source());
+        b
     }
 
     /// Database pool.

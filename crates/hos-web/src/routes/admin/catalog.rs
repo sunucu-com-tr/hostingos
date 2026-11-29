@@ -678,7 +678,8 @@ async fn edit(
 ) -> AppResult<Response> {
     let p = load_product(&state, &tenant, id).await?;
     let groups = catalog::list_product_groups(&state.pool, tenant.id, true).await?;
-    let currencies = catalog::list_currencies(&state.pool, tenant.id, true).await?;
+    // Prices are entered in the base currency only (others are derived).
+    let currencies = base_currency_rows(&state, &tenant).await?;
     let pricing = catalog::product_pricing(&state.pool, tenant.id, p.id).await?;
     let matrix = BillingCycle::ALL
         .iter()
@@ -897,6 +898,19 @@ async fn update(
     Ok(done(&ctx, &back, "admin.common.saved"))
 }
 
+/// The base-currency row (the only currency prices are entered in; the
+/// others are converted with the exchange rate).
+pub(super) async fn base_currency_rows(
+    state: &AppState,
+    tenant: &Tenant,
+) -> AppResult<Vec<CurrencyRow>> {
+    Ok(catalog::list_currencies(&state.pool, tenant.id, false)
+        .await?
+        .into_iter()
+        .filter(|c| c.is_default)
+        .collect())
+}
+
 async fn save_pricing(
     State(state): State<AppState>,
     tenant: Tenant,
@@ -908,7 +922,7 @@ async fn save_pricing(
 ) -> AppResult<Response> {
     let p = load_product(&state, &tenant, id).await?;
     let back = format!("/admin/catalog/products/{}#pricing", p.id);
-    let currencies = catalog::list_currencies(&state.pool, tenant.id, true).await?;
+    let currencies = base_currency_rows(&state, &tenant).await?;
     // Validate everything first, then write in one transaction.
     let mut set: Vec<(
         Currency,

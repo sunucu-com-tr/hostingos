@@ -302,6 +302,10 @@ impl Billing {
         let product = catalog::get_product(&mut *conn, tenant_id, svc.product_id)
             .await?
             .ok_or_else(|| CoreError::not_found("product", svc.product_id))?;
+        // Renewals are priced in the base currency (converted on the
+        // invoice, following the rate until paid); older prices stored only
+        // in another currency stay fixed.
+        let base = hos_db::repo::fx::base_currency(&mut *conn, tenant_id).await?;
         let end = svc.billing_cycle.period_end(start);
         let label = match (&svc.domain, end) {
             (Some(d), Some(e)) => format!("{} - {d} ({start} - {e})", product.name),
@@ -316,7 +320,13 @@ impl Billing {
             item: NewInvoiceItem {
                 taxable: product.is_taxable,
                 ..NewInvoiceItem::service(svc.id, &label, svc.recurring_amount, start, end)
-            },
+            }
+            .with_base(hos_db::repo::fx::effective_base(
+                svc.base_recurring_amount,
+                svc.recurring_amount,
+                svc.currency,
+                base,
+            )),
             service_id: Some(svc.id),
         }];
         for addon in services::service_addons(&mut *conn, tenant_id, svc.id).await? {
@@ -344,7 +354,13 @@ impl Billing {
                     period_end: end,
                     taxable: product.is_taxable,
                     ..NewInvoiceItem::manual(&name, addon.recurring_amount)
-                },
+                }
+                .with_base(hos_db::repo::fx::effective_base(
+                    addon.base_recurring_amount,
+                    addon.recurring_amount,
+                    addon.currency,
+                    base,
+                )),
                 service_id: None,
             });
         }
@@ -368,6 +384,7 @@ impl Billing {
         };
 
         // 1. renewal invoices --------------------------------------------------
+        let base = hos_db::repo::fx::base_currency(&mut *conn, tenant_id).await?;
         let mut lines = Vec::new();
         for svc in services::services_due_for_invoice(
             &mut *conn,
@@ -396,7 +413,14 @@ impl Billing {
                 continue;
             };
             let years = d.registration_period.max(1);
-            let mut item = domain_renewal_item(&d, years, start, d.recurring_amount);
+            let mut item = domain_renewal_item(&d, years, start, d.recurring_amount).with_base(
+                hos_db::repo::fx::effective_base(
+                    d.base_recurring_amount,
+                    d.recurring_amount,
+                    d.currency,
+                    base,
+                ),
+            );
             item.taxable = settings.tax_domains;
             lines.push(RenewalLine {
                 client_id: d.client_id,
@@ -487,9 +511,30 @@ impl Billing {
                     continue;
                 }
                 let days = (today - inv.due_date).num_days();
-                let Some(fee) = late_fee_for(inv.total, days, &settings.late_fee, inv.currency)
-                else {
-                    continue;
+                // The fee settings are amounts in the base currency: the fee
+                // is computed on the invoice's base-currency total and
+                // converted like any other base-priced line.
+                let fx = match inv.fx() {
+                    Some(fx) => Some(fx),
+                    None => hos_db::repo::fx::rate_opt(&mut *conn, tenant_id, inv.currency).await?,
+                };
+                let (fee, base_fee) = match fx {
+                    Some(fx) => {
+                        let Some(b) =
+                            late_fee_for(fx.to_base(inv.total), days, &settings.late_fee, fx.base)
+                        else {
+                            continue;
+                        };
+                        (fx.convert(b), Some(b))
+                    }
+                    None => {
+                        let Some(f) =
+                            late_fee_for(inv.total, days, &settings.late_fee, inv.currency)
+                        else {
+                            continue;
+                        };
+                        (f, None)
+                    }
                 };
                 let exempt = clients::get_client(&mut *conn, tenant_id, inv.client_id)
                     .await?
@@ -506,6 +551,7 @@ impl Billing {
                         &[NewInvoiceItem {
                             item_type: InvoiceItemType::LateFee,
                             taxable: false,
+                            base_unit_price: base_fee,
                             ..NewInvoiceItem::manual("Late fee", fee)
                         }],
                     )
@@ -845,8 +891,9 @@ impl Billing {
     }
 
     /// Refreshes TLD selling prices from each registrar's cost with the
-    /// tenant's margin (`domains.price_margin`), in every active tenant
-    /// currency (converted with the tenant's exchange rates).
+    /// tenant's margin (`domains.price_margin`), in the base currency (the
+    /// cost converted with the tenant's exchange rates; other currencies are
+    /// derived from the base price).
     pub async fn sync_tld_pricing(&self, tenant_id: TenantId) -> BillingResult<SyncReport> {
         let mut report = SyncReport::default();
         let settings = BillingSettings::load(self.pool(), tenant_id).await?;
@@ -857,11 +904,10 @@ impl Billing {
             },
             ..hos_domains::pricing::PricingRule::default()
         };
-        let currencies: Vec<_> = catalog::list_currencies(self.pool(), tenant_id, true)
-            .await?
-            .into_iter()
-            .filter(|c| c.is_active)
-            .collect();
+        // Rates of every currency (registrar costs come in various
+        // currencies); TLD prices are written in the base currency only.
+        let currencies: Vec<_> = catalog::list_currencies(self.pool(), tenant_id, false).await?;
+        let base = hos_db::repo::fx::base_currency(self.pool(), tenant_id).await?;
         let default_registrar = self
             .registry()
             .default_id(tenant_id, IntegrationCategory::Registrar)
@@ -916,7 +962,7 @@ impl Billing {
                     .find(|c| c.code == source)
                     .map(|c| c.exchange_rate);
                 let mut prices = Vec::new();
-                for cur in &currencies {
+                for cur in currencies.iter().filter(|c| c.code == base) {
                     let rate = if cur.code == source {
                         None
                     } else {

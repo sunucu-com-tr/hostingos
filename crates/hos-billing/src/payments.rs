@@ -316,10 +316,24 @@ impl Billing {
         invoice_id: InvoiceId,
         req: &StartPayment,
     ) -> BillingResult<StartedPayment> {
+        // The amount charged is the amount shown: a fresh rate first (an
+        // invoice in another currency than the base one follows it until
+        // paid), then the attempt keeps the invoice's factor and the
+        // gateway result settles at it.
+        self.refresh_rates_if_stale(tenant_id, crate::fx::VIEW_MAX_AGE)
+            .await;
         let mut conn = self.pool().acquire().await?;
-        let invoice = self.load_invoice(&mut conn, tenant_id, invoice_id).await?;
+        let mut invoice = self.load_invoice(&mut conn, tenant_id, invoice_id).await?;
         if req.client_id.is_some_and(|c| c != invoice.client_id) {
             return Err(CoreError::not_found("invoice", invoice_id));
+        }
+        if invoice.fx_floating()
+            && let Some(fx) =
+                hos_db::repo::fx::rate_opt(&mut *conn, tenant_id, invoice.currency).await?
+            && let Some(updated) =
+                invoices::reprice_invoice(&mut conn, tenant_id, invoice_id, &fx).await?
+        {
+            invoice = updated;
         }
         if !invoice.status.is_open() || invoice.balance <= Decimal::ZERO {
             return Err(CoreError::Conflict(format!(
@@ -951,9 +965,24 @@ impl Billing {
                 reason: format!("payment {} matches no invoice", event.gateway_txn_id),
             });
         };
-        let invoice = billing_support::lock_invoice_row(&mut *conn, tenant_id, invoice_id)
+        let mut invoice = billing_support::lock_invoice_row(&mut *conn, tenant_id, invoice_id)
             .await?
             .ok_or_else(|| CoreError::not_found("invoice", invoice_id))?;
+        // A payment attempt settles at the rate it was started with, not at a
+        // rate that moved meanwhile: the invoice is re-priced at the
+        // attempt's factor before the payment locks it.
+        if let Some(a) = &attempt
+            && let Some(factor) = a.fx_rate
+            && a.currency == invoice.currency
+            && invoice.fx_floating()
+            && invoice.fx_rate != Some(factor)
+            && let Some(base) = invoice.base_currency
+            && let Ok(fx) = hos_core::fx::FxRate::with_factor(base, invoice.currency, factor)
+            && let Some(updated) =
+                invoices::reprice_invoice(&mut *conn, tenant_id, invoice_id, &fx).await?
+        {
+            invoice = updated;
+        }
         let amount = event.amount.round();
         let fee = event
             .fee
@@ -1352,6 +1381,9 @@ impl Billing {
         tenant_id: TenantId,
         p: &ManualPayment,
     ) -> BillingResult<payments::PaymentOutcome> {
+        // Recorded at the current rate: the payment locks it.
+        self.refresh_rates_if_stale(tenant_id, crate::fx::VIEW_MAX_AGE)
+            .await;
         let mut tx = self.pool().begin().await?;
         let invoice = billing_support::lock_invoice_row(&mut tx, tenant_id, p.invoice_id)
             .await?
@@ -1361,6 +1393,12 @@ impl Billing {
                 "invoice is {}, not open",
                 invoice.status
             )));
+        }
+        if invoice.fx_floating()
+            && let Some(fx) =
+                hos_db::repo::fx::rate_opt(&mut *tx, tenant_id, invoice.currency).await?
+        {
+            invoices::reprice_invoice(&mut tx, tenant_id, invoice.id, &fx).await?;
         }
         let amount = Money::new(p.amount, invoice.currency).round().amount;
         let outcome = payments::record_payment(
@@ -1432,7 +1470,11 @@ impl Billing {
         let balance = payments::credit_balance(&mut *tx, tenant_id, client_id, client.currency)
             .await?
             + payments::open_topups_total(&mut *tx, tenant_id, client_id, client.currency).await?;
-        limits.check(amount, balance)?;
+        // The limits are amounts in the base currency.
+        match hos_db::repo::fx::rate_opt(&mut *tx, tenant_id, client.currency).await? {
+            Some(fx) => limits.check(fx.to_base(amount), fx.to_base(balance))?,
+            None => limits.check(amount, balance)?,
+        }
         if client.status != hos_db::enums::ClientStatus::Active {
             return Err(CoreError::Forbidden(
                 "the client account is not active".into(),

@@ -346,6 +346,9 @@ struct RevenuePage {
     gateways: Vec<GatewayRevenueRow>,
     chart_svg: String,
     product_svg: String,
+    /// The base currency: `net_base` (each payment at the rate of its
+    /// invoice) is shown for the other currencies.
+    base: Currency,
 }
 crate::page!(RevenuePage);
 
@@ -398,6 +401,7 @@ async fn revenue(
             .chain(products.iter().map(|r| &r.currency))
             .chain(gateways.iter().map(|r| &r.currency)),
     );
+    let base = hos_db::repo::fx::base_currency(&state.pool, tenant.id).await?;
     // One currency per view: amounts in different currencies are never mixed.
     let cur = f.currency;
     periods.retain(|r| r.currency == cur);
@@ -479,6 +483,7 @@ async fn revenue(
                     ctx.t("admin_settings.reports.fees"),
                     ctx.t("admin_settings.reports.net"),
                     ctx.t("admin_settings.reports.payment_count"),
+                    ctx.tv("admin_settings.reports.net_base", "currency", base),
                 ],
                 &periods
                     .iter()
@@ -492,6 +497,7 @@ async fn revenue(
                             dec(&r.fees),
                             dec(&r.net),
                             r.payment_count.to_string(),
+                            dec(&r.net_base),
                         ]
                     })
                     .collect::<Vec<_>>(),
@@ -558,6 +564,7 @@ async fn revenue(
         gateways,
         chart_svg,
         product_svg,
+        base,
     })
 }
 

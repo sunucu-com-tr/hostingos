@@ -46,8 +46,13 @@ pub async fn public_catalog(
         let mut products = Vec::with_capacity(g.products.len());
         for p in &g.products {
             let mut v = dto::catalog_product(p, cur.as_str());
-            let options =
-                catalog::product_config_options(&state.pool, tenant.id, p.product.id, cur).await?;
+            let options = catalog::product_config_options(
+                &mut *state.pool.acquire().await?,
+                tenant.id,
+                p.product.id,
+                cur,
+            )
+            .await?;
             v["config_options"] = options
                 .iter()
                 .filter(|o| !o.option.is_hidden)

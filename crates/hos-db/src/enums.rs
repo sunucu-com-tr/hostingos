@@ -336,6 +336,20 @@ string_enum! {
 }
 
 string_enum! {
+    /// `currencies.rate_source`: where the exchange rate of a currency other
+    /// than the base currency comes from.
+    #[derive(Default)]
+    pub enum RateSource {
+        /// Entered by staff.
+        #[default]
+        Manual => "manual",
+        /// The Central Bank of Türkiye daily bulletin ("döviz satış"),
+        /// checked by the `exchange_rates` task.
+        Tcmb => "tcmb",
+    }
+}
+
+string_enum! {
     /// `tld_pricing.action`.
     pub enum TldAction {
         /// New registration.

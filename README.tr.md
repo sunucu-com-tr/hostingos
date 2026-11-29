@@ -37,7 +37,10 @@ IndexNow, yönlendirmeler ve site denetimi.
 
 **Sipariş ve faturalama.** Ürün, eklenti, paket ve alan adını aynı sepette
 toplayan sipariş akışı; kuponlar, ülke ya da bölgeye göre vergi kuralları,
-kurlarıyla birlikte birden çok para birimi, müşteri bakiyesi. Sipariş
+müşteri bakiyesi. Fiyatlar tek bir ana para biriminde girilir; diğer
+para birimleri günde iki kez kontrol edilen TCMB döviz satış kuru ya da
+elle girilen kur ve isteğe bağlı marj ile çevrilir. Başka para birimindeki
+ödenmemiş faturalar ödenene kadar kuru izler. Sipariş
 faturaya dönüşür, ödeme gelince hizmet kendiliğinden kurulur. Yinelenen
 faturalar, hatırlatmalar, gecikme bedeli, iadeler, kısmi ödemeler, birden
 çok faturayı tek seferde ödeme, bakiye yükleme, fatura PDF'leri ve

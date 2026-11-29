@@ -234,7 +234,7 @@ async fn product_created_in_admin_shows_on_storefront() {
     .await;
     assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.body);
     let price = catalog::product_price(
-        app.pool(),
+        &mut app.pool().acquire().await.unwrap(),
         app.tenant_id,
         product.id,
         Currency::TRY,

@@ -1,7 +1,8 @@
 //! Financial reports (hos-billing `reports`): revenue by period / product /
 //! gateway, churn, tax, receivables aging and best sellers.
 //!
-//! Amounts are per currency (no conversion); periods are half-open
+//! Amounts are per currency (no conversion; [`RevenueRow::net_base`] adds
+//! the base-currency equivalent at each invoice's own rate); periods are half-open
 //! `[from, to)` on `timestamptz` columns, or inclusive dates where noted.
 
 use chrono::{DateTime, NaiveDate, Utc};
@@ -50,6 +51,9 @@ pub struct RevenueRow {
     /// `payments - refunds - chargebacks`.
     pub net: Decimal,
     pub payment_count: i64,
+    /// `net` in the base currency: each movement converted with the rate of
+    /// its invoice (fixed when it was paid), else the current rate.
+    pub net_base: Decimal,
 }
 
 /// Succeeded money movements grouped by period and currency.
@@ -61,15 +65,19 @@ pub async fn revenue_by_period(
     granularity: Granularity,
 ) -> DbResult<Vec<RevenueRow>> {
     Ok(sqlx::query_as::<_, RevenueRow>(
-        "select (date_trunc($4, occurred_at at time zone 'UTC'))::date as period, currency,
-                coalesce(sum(amount) filter (where kind = 'payment'), 0) as payments,
-                coalesce(sum(amount) filter (where kind = 'refund'), 0) as refunds,
-                coalesce(sum(amount) filter (where kind = 'chargeback'), 0) as chargebacks,
-                coalesce(sum(fee), 0) as fees,
-                coalesce(sum(case kind when 'payment' then amount else -amount end), 0) as net,
-                count(*) filter (where kind = 'payment') as payment_count
-         from transactions
-         where tenant_id = $1 and status = 'succeeded' and occurred_at >= $2 and occurred_at < $3
+        "select (date_trunc($4, x.occurred_at at time zone 'UTC'))::date as period, x.currency,
+                coalesce(sum(x.amount) filter (where x.kind = 'payment'), 0) as payments,
+                coalesce(sum(x.amount) filter (where x.kind = 'refund'), 0) as refunds,
+                coalesce(sum(x.amount) filter (where x.kind = 'chargeback'), 0) as chargebacks,
+                coalesce(sum(x.fee), 0) as fees,
+                coalesce(sum(case x.kind when 'payment' then x.amount else -x.amount end), 0) as net,
+                count(*) filter (where x.kind = 'payment') as payment_count,
+                coalesce(round(sum(case x.kind when 'payment' then x.amount else -x.amount end
+                                   / coalesce(i.fx_rate, r.exchange_rate, 1)), 2), 0) as net_base
+         from transactions x
+         left join invoices i on i.id = x.invoice_id and i.currency = x.currency
+         left join currencies r on r.tenant_id = x.tenant_id and r.code = x.currency
+         where x.tenant_id = $1 and x.status = 'succeeded' and x.occurred_at >= $2 and x.occurred_at < $3
          group by 1, 2 order by 1, 2",
     )
     .bind(tenant_id)

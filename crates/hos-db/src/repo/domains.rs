@@ -192,26 +192,29 @@ pub async fn match_tld(
     .await?)
 }
 
-/// Price of one action for `years` years.
+/// Price of one action for `years` years in `currency` (derived from the
+/// base price).
 pub async fn tld_price(
-    db: impl PgExecutor<'_>,
+    conn: &mut sqlx::PgConnection,
     tenant_id: TenantId,
     tld_id: TldId,
     currency: Currency,
     action: TldAction,
     years: i16,
 ) -> DbResult<Option<Decimal>> {
+    let fx = super::fx::rate(&mut *conn, tenant_id, currency).await?;
     Ok(sqlx::query_scalar::<_, Decimal>(
         "select price from tld_pricing
          where tenant_id = $1 and tld_id = $2 and currency = $3 and action = $4 and years = $5",
     )
     .bind(tenant_id)
     .bind(tld_id)
-    .bind(currency)
+    .bind(fx.base)
     .bind(action)
     .bind(years)
-    .fetch_optional(db)
-    .await?)
+    .fetch_optional(&mut *conn)
+    .await?
+    .map(|p| fx.convert(p)))
 }
 
 /// One row of the public domain price table (1-year prices).
@@ -226,12 +229,15 @@ pub struct TldPriceTableRow {
     pub renew: Option<Decimal>,
 }
 
-/// Public price table (register / transfer / renew for 1 year) in `currency`.
-pub async fn tld_price_table(
-    db: impl PgExecutor<'_>,
+/// Public price table (register / transfer / renew for 1 year) in `currency`
+/// (derived from the base prices).
+pub async fn tld_price_table<'a>(
+    db: impl sqlx::Acquire<'a, Database = sqlx::Postgres>,
     tenant_id: TenantId,
     currency: Currency,
 ) -> DbResult<Vec<TldPriceTableRow>> {
+    let mut conn = db.acquire().await?;
+    let fx = super::fx::rate(&mut *conn, tenant_id, currency).await?;
     Ok(sqlx::query_as::<_, TldPriceTableRow>(
         "select t.id as tld_id, t.tld, t.label, t.is_featured,
                 min(p.price) filter (where p.action = 'register') as register,
@@ -244,9 +250,17 @@ pub async fn tld_price_table(
          order by t.sort_order, t.tld",
     )
     .bind(tenant_id)
-    .bind(currency)
-    .fetch_all(db)
-    .await?)
+    .bind(fx.base)
+    .fetch_all(&mut *conn)
+    .await?
+    .into_iter()
+    .map(|mut r| {
+        r.register = fx.convert_opt(r.register);
+        r.transfer = fx.convert_opt(r.transfer);
+        r.renew = fx.convert_opt(r.renew);
+        r
+    })
+    .collect())
 }
 
 /// Whether the company sells domains: an active TLD with a registration or
@@ -319,6 +333,9 @@ pub struct DomainRow {
     pub cancelled_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+    /// Renewal price per year in the base currency (`recurring_amount` is
+    /// derived from it); `None` on older domains (see `fx::effective_base`).
+    pub base_recurring_amount: Option<Decimal>,
 }
 
 /// Input of [`create_domain`] (status `pending`).

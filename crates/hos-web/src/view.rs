@@ -176,8 +176,12 @@ impl PageCtx {
             return;
         };
         if let Some(client_id) = self.session.as_ref().and_then(|s| s.client_id()) {
+            // Prices are converted from the base currency: an account
+            // currency the company has no rate for shows the default one.
             if let Ok(Some(c)) =
                 hos_db::repo::clients::get_client(&self.state.pool, t.id, client_id).await
+                && let Ok(Some(_)) =
+                    hos_db::repo::fx::rate_opt(&self.state.pool, t.id, c.currency).await
             {
                 self.currency = c.currency;
             }

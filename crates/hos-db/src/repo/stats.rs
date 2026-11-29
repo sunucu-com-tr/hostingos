@@ -1,6 +1,7 @@
 //! Admin dashboard aggregates. Amounts in other currencies are converted to the
-//! tenant's default currency with `currencies.exchange_rate`
-//! (`amount_default = amount / rate`; missing rate → 1).
+//! base currency: invoice amounts and payments with the invoice's own rate
+//! (`invoices.fx_rate`, fixed once paid), anything else with the current
+//! `currencies.exchange_rate` (`amount_base = amount / rate`; missing rate → 1).
 
 use chrono::{DateTime, NaiveDate, Utc};
 use hos_core::ids::TenantId;
@@ -99,12 +100,7 @@ pub async fn dashboard<'a>(
     tenant_id: TenantId,
 ) -> DbResult<DashboardStats> {
     let mut conn = db.acquire().await?;
-    let currency: Currency =
-        sqlx::query_scalar("select default_currency from tenants where id = $1")
-            .bind(tenant_id)
-            .fetch_optional(&mut *conn)
-            .await?
-            .ok_or_else(|| not_found("tenant", tenant_id))?;
+    let currency = super::fx::base_currency(&mut *conn, tenant_id).await?;
 
     let mrr_by_currency = mrr_by_currency(&mut *conn, tenant_id).await?;
 
@@ -118,13 +114,13 @@ pub async fn dashboard<'a>(
                 as new_clients_30d,
             (select count(*) from invoices where tenant_id = $1
                 and status in ('unpaid', 'payment_pending', 'collections')) as unpaid_invoices,
-            (select coalesce(round(sum(i.balance / coalesce(r.exchange_rate, 1)), 2), 0)
+            (select coalesce(round(sum(i.balance / coalesce(i.fx_rate, r.exchange_rate, 1)), 2), 0)
                from invoices i left join rates r on r.code = i.currency
               where i.tenant_id = $1 and i.status in ('unpaid', 'payment_pending', 'collections')) as unpaid_total,
             (select count(*) from invoices where tenant_id = $1
                 and status in ('unpaid', 'payment_pending', 'collections') and due_date < current_date)
                 as overdue_invoices,
-            (select coalesce(round(sum(i.balance / coalesce(r.exchange_rate, 1)), 2), 0)
+            (select coalesce(round(sum(i.balance / coalesce(i.fx_rate, r.exchange_rate, 1)), 2), 0)
                from invoices i left join rates r on r.code = i.currency
               where i.tenant_id = $1 and i.status in ('unpaid', 'payment_pending', 'collections')
                 and i.due_date < current_date) as overdue_total,
@@ -135,8 +131,9 @@ pub async fn dashboard<'a>(
             (select count(*) from domains where tenant_id = $1 and status in ('active', 'grace')
                 and expires_at between now() and now() + interval '30 days') as domains_expiring_30d,
             (select coalesce(round(sum(case x.kind when 'payment' then x.amount else -x.amount end
-                                       / coalesce(r.exchange_rate, 1)), 2), 0)
+                                       / coalesce(xi.fx_rate, r.exchange_rate, 1)), 2), 0)
                from transactions x left join rates r on r.code = x.currency
+               left join invoices xi on xi.id = x.invoice_id and xi.currency = x.currency
               where x.tenant_id = $1 and x.status = 'succeeded'
                 and x.occurred_at >= (date_trunc('month', now() at time zone (select timezone from t))
                                       at time zone (select timezone from t))) as revenue_this_month",
@@ -211,9 +208,10 @@ pub async fn monthly_revenue(
               x as (
                   select date_trunc('month', tr.occurred_at at time zone (select timezone from t))::date as month,
                          sum(case tr.kind when 'payment' then tr.amount else -tr.amount end
-                             / coalesce(r.exchange_rate, 1)) as amount
+                             / coalesce(ti.fx_rate, r.exchange_rate, 1)) as amount
                   from transactions tr
                   left join currencies r on r.tenant_id = tr.tenant_id and r.code = tr.currency
+                  left join invoices ti on ti.id = tr.invoice_id and ti.currency = tr.currency
                   where tr.tenant_id = $1 and tr.status = 'succeeded'
                     and tr.occurred_at >= ((select min(month) from m)::timestamp at time zone (select timezone from t))
                   group by 1
@@ -560,7 +558,7 @@ pub async fn kpi_trends<'a>(
         &mut conn,
         "select (i.issue_date::timestamp at time zone (select timezone from t)) as st,
                 coalesce(i.paid_at, i.cancelled_at, i.refunded_at) as en,
-                (i.total / coalesce(r.exchange_rate, 1))::float8 as w
+                (i.total / coalesce(i.fx_rate, r.exchange_rate, 1))::float8 as w
            from invoices i left join rates r on r.code = i.currency
           where i.tenant_id = $1 and i.status <> 'draft'",
         tenant_id,
@@ -574,7 +572,7 @@ pub async fn kpi_trends<'a>(
         &mut conn,
         "select ((i.due_date + 1)::timestamp at time zone (select timezone from t)) as st,
                 coalesce(i.paid_at, i.cancelled_at, i.refunded_at) as en,
-                (i.total / coalesce(r.exchange_rate, 1))::float8 as w
+                (i.total / coalesce(i.fx_rate, r.exchange_rate, 1))::float8 as w
            from invoices i left join rates r on r.code = i.currency
           where i.tenant_id = $1 and i.status <> 'draft'",
         tenant_id,
@@ -612,16 +610,12 @@ pub async fn kpi_trends<'a>(
     })
 }
 
-/// The tenant's default currency (amounts of [`kpi_trends`] are in it).
+/// The base currency (amounts of [`kpi_trends`] are in it).
 pub async fn dashboard_currency(
     db: impl PgExecutor<'_>,
     tenant_id: TenantId,
 ) -> DbResult<Currency> {
-    sqlx::query_scalar("select default_currency from tenants where id = $1")
-        .bind(tenant_id)
-        .fetch_optional(db)
-        .await?
-        .ok_or_else(|| not_found("tenant", tenant_id))
+    super::fx::base_currency(db, tenant_id).await
 }
 
 #[cfg(test)]

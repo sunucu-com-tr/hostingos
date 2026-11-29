@@ -71,10 +71,15 @@ async fn demo_seed_is_readable() {
         .unwrap()
         .unwrap();
     assert!(
-        !catalog::product_config_options(&pool, t, vps.id, Currency::TRY)
-            .await
-            .unwrap()
-            .is_empty()
+        !catalog::product_config_options(
+            &mut pool.acquire().await.unwrap(),
+            t,
+            vps.id,
+            Currency::TRY
+        )
+        .await
+        .unwrap()
+        .is_empty()
     );
 
     // Domains.
@@ -91,10 +96,18 @@ async fn demo_seed_is_readable() {
         .await
         .unwrap()
         .unwrap();
-    let two_years = domains::tld_price(&pool, t, com.id, Currency::USD, TldAction::Register, 2)
+    // Prices exist only in the base currency; others follow the rate.
+    let mut conn = pool.acquire().await.unwrap();
+    let usd = fx::rate(&mut *conn, t, Currency::USD).await.unwrap();
+    let base_price = domains::tld_price(&mut conn, t, com.id, usd.base, TldAction::Register, 2)
+        .await
+        .unwrap()
+        .unwrap();
+    let two_years = domains::tld_price(&mut conn, t, com.id, Currency::USD, TldAction::Register, 2)
         .await
         .unwrap();
-    assert_eq!(two_years, Some(d("26.98")));
+    assert_eq!(two_years, Some(usd.convert(base_price)));
+    drop(conn);
 
     // Content.
     let cats = content::kb_categories(&pool, t, Locale::Tr).await.unwrap();

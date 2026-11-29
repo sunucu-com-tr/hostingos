@@ -334,6 +334,7 @@
     "due": "Son ödeme",
     "empty": "Fatura bulunamadı",
     "empty_text": "Bu filtreye uyan faturanız yok.",
+    "fx_floating": "Fiyatlar {base} cinsinden belirlenir: bu tutar fatura ödenene kadar döviz kurunu izler, kur ödemeyle sabitlenir.",
     "installment_n": "{count} taksit",
     "installments_for": "{gateway} ile taksit",
     "installments_invalid": "Geçerli bir taksit sayısı seçin.",

@@ -78,6 +78,11 @@ impl Billing {
                 "at most {MAX_INVOICES} invoices can be paid together"
             )));
         }
+        // Amounts in another currency follow the rate until paid: the
+        // combined invoice takes them at a fresh rate (its `fx_rate`), and
+        // they are settled at that rate when it is paid.
+        self.refresh_rates_if_stale(tenant_id, crate::fx::VIEW_MAX_AGE)
+            .await;
         let mut tx = self.pool().begin().await?;
         let client = self.load_client(&mut tx, tenant_id, client_id).await?;
         if client.status != ClientStatus::Active {
@@ -330,6 +335,17 @@ impl Billing {
         for item in mass_pay::items(&mut *conn, tenant_id, mp.id).await? {
             if item.applied_at.is_some() {
                 continue;
+            }
+            // An invoice still following the rate is settled at the rate the
+            // combined invoice was made with (the amount the client paid).
+            if let Some(fx) = invoice.fx()
+                && let Some(target) =
+                    invoices::get_invoice(&mut *conn, tenant_id, item.invoice_id).await?
+                && target.fx_floating()
+                && target.base_currency == Some(fx.base)
+                && target.currency == fx.target
+            {
+                invoices::reprice_invoice(conn, tenant_id, target.id, &fx).await?;
             }
             let (updated, applied) = payments::apply_credit_to_invoice(
                 conn,

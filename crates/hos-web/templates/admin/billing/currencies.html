@@ -1,10 +1,15 @@
 {% extends "admin/layout.html" %}
 {% import "components/ui.html" as ui %}
 {% block content %}
-<div class="page-head"><div><h1>{{ t("admin.currencies.title") }}</h1><p>{{ t("admin.currencies.lead") }}</p></div></div>
+<div class="page-head"><div><h1>{{ t("admin.currencies.title") }}</h1><p>{{ tv("admin.currencies.lead", "base", base) }}</p></div>
+  {%- if can("billing.manage") %}
+  <div class="page-head__actions"><form method="post" action="{{ url("/admin/billing/currencies/refresh") }}">{% call ui::csrf() %}{% endcall %}<button class="btn btn--soft" type="submit">{{ icon("refresh") }}{{ t("admin.currencies.refresh") }}</button></form></div>
+  {%- endif %}
+</div>
+{% call ui::alert("info", tv("admin.currencies.note", "base", base)) %}{% endcall %}
 <div class="admin-grid admin-grid--side">
   <div class="table-wrap"><table class="table table--dense table--stack">
-    <thead><tr><th>{{ t("admin.currencies.code") }}</th><th>{{ t("admin.common.name") }}</th><th>{{ t("admin.currencies.format") }}</th><th class="num">{{ t("admin.currencies.rate") }}</th><th>{{ t("admin.common.status") }}</th><th class="actions"></th></tr></thead>
+    <thead><tr><th>{{ t("admin.currencies.code") }}</th><th>{{ t("admin.common.name") }}</th><th>{{ t("admin.currencies.format") }}</th><th class="num">{{ t("admin.currencies.rate") }}</th><th>{{ t("admin.currencies.source") }}</th><th>{{ t("admin.common.status") }}</th><th class="actions"></th></tr></thead>
     <tbody>
     {%- for c in rows %}
     <tr>
@@ -12,15 +17,29 @@
       <td data-label="{{ t("admin.common.name") }}">{{ c.name }}</td>
       <td data-label="{{ t("admin.currencies.format") }}" class="mono">{{ c.prefix }}1.234,56{{ c.suffix }}</td>
       <td data-label="{{ t("admin.currencies.rate") }}" class="num">
-        {%- if can("billing.manage") && !c.is_default %}
-        <form class="inline-form" method="post" action="{{ url("/admin/billing/currencies") }}">{% call ui::csrf() %}{% endcall %}<input type="hidden" name="code" value="{{ c.code }}"><input class="input input--sm" name="exchange_rate" value="{{ dec(c.exchange_rate) }}" inputmode="decimal" aria-label="{{ t("admin.currencies.rate") }} {{ c.code }}"><button class="btn btn--soft btn--sm" type="submit">{{ t("common.actions.save") }}</button></form>
-        {%- else %}{{ dec(c.exchange_rate) }}{% endif %}</td>
+        {%- if c.is_default %}1
+        {%- else %}<span class="mono">{{ dec(c.exchange_rate) }}</span>
+        {%- if has_margin(c) %}<span class="sub">{{ tv2("admin.currencies.with_margin", "margin", dec(c.margin_percent), "rate", applied(c)) }}</span>{% endif %}
+        {%- endif %}</td>
+      <td data-label="{{ t("admin.currencies.source") }}">
+        {%- if c.is_default %}<span class="muted">{{ t("admin.currencies.base_source") }}</span>
+        {%- else %}{{ source_label(c) }}
+        <span class="sub">{{ tv("admin.currencies.updated_at", "at", dtopt(c.rate_updated_at)) }}</span>
+        {%- if c.rate_source.as_str() == "tcmb" %}<span class="sub">{{ tv("admin.currencies.checked_at", "at", dtopt(c.rate_checked_at)) }}</span>{% endif %}
+        {%- match c.rate_error %}{% when Some(e) %}<span class="sub text-danger">{{ tv2("admin.currencies.check_failed", "at", dtopt(c.rate_error_at), "error", e) }}</span>{% when None %}{% endmatch %}
+        {%- endif %}</td>
       <td data-label="{{ t("admin.common.status") }}">{% if c.is_active %}{{ badge(t("admin.common.active"), "success") }}{% else %}{{ badge(t("admin.common.inactive"), "") }}{% endif %}</td>
-      <td class="actions">{% if can("billing.manage") %}
-        {%- if !c.is_default %}
+      <td class="actions">{% if can("billing.manage") && !c.is_default %}
+        <details class="stack-sm"><summary class="btn btn--ghost btn--sm">{{ t("admin.currencies.edit_rate") }}</summary>
+          <form class="stack-sm" method="post" action="{{ url("/admin/billing/currencies") }}">{% call ui::csrf() %}{% endcall %}<input type="hidden" name="code" value="{{ c.code }}">
+            {% call ui::select("rate_source", t("admin.currencies.source"), sources(c), c.rate_source.as_str()) %}{% endcall %}
+            {% call ui::field("exchange_rate", t("admin.currencies.manual_rate"), dec(c.exchange_rate), inputmode="decimal", hint=t("admin.currencies.manual_rate_hint")) %}{% endcall %}
+            {% call ui::field("margin_percent", t("admin.currencies.margin"), dec(c.margin_percent), inputmode="decimal", hint=t("admin.currencies.margin_hint")) %}{% endcall %}
+            <button class="btn btn--soft btn--sm" type="submit">{{ t("common.actions.save") }}</button>
+          </form>
+        </details>
         <form method="post" action="{{ url("/admin/billing/currencies/" ~ c.code ~ "/active") }}">{% call ui::csrf() %}{% endcall %}<input type="hidden" name="active" value="{% if c.is_active %}0{% else %}1{% endif %}"><button class="btn btn--ghost btn--sm" type="submit">{% if c.is_active %}{{ t("admin.common.deactivate") }}{% else %}{{ t("admin.common.activate") }}{% endif %}</button></form>
-        {%- if c.is_active %}<form method="post" action="{{ url("/admin/billing/currencies/" ~ c.code ~ "/default") }}" data-confirm="{{ t("admin.currencies.default_confirm") }}">{% call ui::csrf() %}{% endcall %}<button class="btn btn--ghost btn--sm" type="submit">{{ t("admin.currencies.make_default") }}</button></form>{% endif %}
-        {%- endif %}
+        {%- if c.is_active %}<form method="post" action="{{ url("/admin/billing/currencies/" ~ c.code ~ "/default") }}" data-confirm="{{ tv2("admin.currencies.default_confirm", "code", c.code, "base", base) }}">{% call ui::csrf() %}{% endcall %}<button class="btn btn--ghost btn--sm" type="submit">{{ t("admin.currencies.make_default") }}</button></form>{% endif %}
       {%- endif %}</td>
     </tr>
     {%- endfor %}
@@ -31,10 +50,15 @@
   {% call ui::card(t("admin.currencies.add")) %}
   <form class="stack" method="post" action="{{ url("/admin/billing/currencies") }}">
     {% call ui::csrf() %}{% endcall %}
+    <p class="field__hint">{{ tv("admin.currencies.add_note", "base", base) }}</p>
     <div class="form-grid">
       {% call ui::field("code", t("admin.currencies.code"), "", required=true, placeholder="EUR") %}{% endcall %}
-      {% call ui::field("exchange_rate", t("admin.currencies.rate"), "", required=true, inputmode="decimal", placeholder="0,028") %}{% endcall %}
+      <div class="field"><label class="field__label" for="f-new-source">{{ t("admin.currencies.source") }}</label>
+        <select class="select" id="f-new-source" name="rate_source"><option value="tcmb">{{ t("admin.currencies.source_tcmb") }}</option><option value="manual">{{ t("admin.currencies.source_manual") }}</option></select></div>
+      {% call ui::field("exchange_rate", t("admin.currencies.manual_rate"), "", inputmode="decimal", placeholder="0,028") %}{% endcall %}
+      {% call ui::field("margin_percent", t("admin.currencies.margin"), "0", inputmode="decimal") %}{% endcall %}
     </div>
+    <p class="field__hint">{{ tv("admin.currencies.rate_hint", "base", base) }}</p>
     {% call ui::field("name", t("admin.common.name"), "", placeholder="Euro") %}{% endcall %}
     <div class="form-grid">
       {% call ui::field("prefix", t("admin.currencies.prefix"), "", placeholder="€") %}{% endcall %}
@@ -42,7 +66,6 @@
       {% call ui::field("symbol", t("admin.currencies.symbol"), "", placeholder="€") %}{% endcall %}
       {% call ui::field("decimals", t("admin.currencies.decimals"), "2", inputmode="numeric") %}{% endcall %}
     </div>
-    <p class="field__hint">{{ t("admin.currencies.rate_hint") }}</p>
     <button class="btn btn--primary" type="submit">{{ icon("plus") }}{{ t("admin.common.add") }}</button>
   </form>
   {% endcall %}

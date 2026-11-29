@@ -821,59 +821,69 @@ pub(super) async fn product(
         return Ok(files::markdown_response(page_markdown(&doc, locale)));
     }
 
-    let options = catalog::product_config_options(&state.pool, tenant.id, p.product.id, currency)
-        .await?
-        .into_iter()
-        .filter(|o| !o.option.is_hidden)
-        .map(|o| OptionView {
-            name: localized(
-                &o.option.name,
-                &o.option.translations,
-                locale,
-                default,
-                "name",
-            ),
-            values: o
-                .values
-                .iter()
-                .filter(|v| v.offered())
-                .map(|v| {
-                    let monthly = v
-                        .prices
-                        .iter()
-                        .find(|x| x.billing_cycle == BillingCycle::Monthly)
-                        .map(|x| x.price)
-                        .filter(|x| !x.is_zero());
-                    (
-                        localized(&v.label, &v.translations, locale, default, "label"),
-                        monthly,
-                    )
-                })
-                .collect(),
-        })
-        .collect();
-    let addons = catalog::addons_for_product(&state.pool, tenant.id, p.product.id, currency)
-        .await?
-        .into_iter()
-        .filter(|a| !a.addon.is_hidden && a.addon.show_on_order)
-        .map(|a| AddonView {
-            name: localized(
-                &a.addon.name,
-                &a.addon.translations,
-                locale,
-                default,
-                "name",
-            ),
-            description: localized(
-                a.addon.description.as_deref().unwrap_or_default(),
-                &a.addon.translations,
-                locale,
-                default,
-                "description",
-            ),
-            price: a.prices.first().map(|x| (x.price, x.billing_cycle)),
-        })
-        .collect();
+    let options = catalog::product_config_options(
+        &mut *state.pool.acquire().await?,
+        tenant.id,
+        p.product.id,
+        currency,
+    )
+    .await?
+    .into_iter()
+    .filter(|o| !o.option.is_hidden)
+    .map(|o| OptionView {
+        name: localized(
+            &o.option.name,
+            &o.option.translations,
+            locale,
+            default,
+            "name",
+        ),
+        values: o
+            .values
+            .iter()
+            .filter(|v| v.offered())
+            .map(|v| {
+                let monthly = v
+                    .prices
+                    .iter()
+                    .find(|x| x.billing_cycle == BillingCycle::Monthly)
+                    .map(|x| x.price)
+                    .filter(|x| !x.is_zero());
+                (
+                    localized(&v.label, &v.translations, locale, default, "label"),
+                    monthly,
+                )
+            })
+            .collect(),
+    })
+    .collect();
+    let addons = catalog::addons_for_product(
+        &mut *state.pool.acquire().await?,
+        tenant.id,
+        p.product.id,
+        currency,
+    )
+    .await?
+    .into_iter()
+    .filter(|a| !a.addon.is_hidden && a.addon.show_on_order)
+    .map(|a| AddonView {
+        name: localized(
+            &a.addon.name,
+            &a.addon.translations,
+            locale,
+            default,
+            "name",
+        ),
+        description: localized(
+            a.addon.description.as_deref().unwrap_or_default(),
+            &a.addon.translations,
+            locale,
+            default,
+            "description",
+        ),
+        price: a.prices.first().map(|x| (x.price, x.billing_cycle)),
+    })
+    .collect();
     let siblings: Vec<ProductCard> = group
         .products
         .iter()

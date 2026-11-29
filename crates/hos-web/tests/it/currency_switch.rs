@@ -3,6 +3,8 @@
 //! limited to active currencies, changes prices and JSON-LD together, keeps
 //! one canonical URL, varies cached pages on the cookie, never leaks into
 //! public machine-readable files, and is not offered to signed-in clients.
+//! Prices exist only in the base currency; the chosen currency shows them
+//! converted with its exchange rate.
 
 use crate::biz_support::{login, owner};
 use crate::common::TestApp;
@@ -23,7 +25,7 @@ const TEMPLATES: [&str; 7] = [
     "atlas",
 ];
 
-async fn currency(app: &TestApp, code: Currency, active: bool) {
+async fn currency(app: &TestApp, code: Currency, active: bool, rate: Decimal) {
     catalog::upsert_currency(
         app.pool(),
         app.tenant_id,
@@ -34,7 +36,7 @@ async fn currency(app: &TestApp, code: Currency, active: bool) {
             prefix: String::new(),
             suffix: format!(" {}", code.as_str()),
             decimals: 2,
-            exchange_rate: Decimal::ONE,
+            exchange_rate: rate,
             is_default: false,
             sort_order: 5,
         },
@@ -58,8 +60,9 @@ async fn fixture(app: &TestApp) -> Currency {
     } else {
         Currency::EUR
     };
-    currency(app, other, true).await;
-    currency(app, Currency::GBP, false).await;
+    // 400 in the base currency × 0.05 = 20 in the other one.
+    currency(app, other, true, Decimal::new(5, 2)).await;
+    currency(app, Currency::GBP, false, Decimal::ONE).await;
     let group = catalog::create_product_group(
         app.pool(),
         app.tenant_id,
@@ -83,19 +86,17 @@ async fn fixture(app: &TestApp) -> Currency {
     )
     .await
     .expect("product");
-    for (cur, price) in [(default, 600), (other, 20)] {
-        catalog::set_product_price(
-            app.pool(),
-            app.tenant_id,
-            product.id,
-            cur,
-            BillingCycle::Monthly,
-            Decimal::from(price),
-            Decimal::ZERO,
-        )
-        .await
-        .expect("price");
-    }
+    catalog::set_product_price(
+        app.pool(),
+        app.tenant_id,
+        product.id,
+        default,
+        BillingCycle::Monthly,
+        Decimal::from(400),
+        Decimal::ZERO,
+    )
+    .await
+    .expect("price");
     other
 }
 

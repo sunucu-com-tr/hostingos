@@ -101,6 +101,14 @@ pub const TENANT_TASKS: &[DefaultTask] = &[
         kind: JobKind::EinvoiceSweep,
         cron: "0 */10 * * * *",
     },
+    // Twice a day: the morning check picks up the previous bulletin (or the
+    // weekend's last one), the afternoon one today's (TCMB publishes it at
+    // 15:30 Istanbul time).
+    DefaultTask {
+        name: "exchange_rates",
+        kind: JobKind::ExchangeRates,
+        cron: "0 5 9,16 * * *",
+    },
 ];
 
 /// Platform-wide tasks (UTC).

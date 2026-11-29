@@ -45,7 +45,7 @@
     "default_locale": "Varsayılan dil",
     "default_locale_hint": "Dil öneki olmayan sayfalar bu dilde gösterilir.",
     "default_currency": "Varsayılan para birimi",
-    "default_currency_hint": "Yeni müşterilerin fiyatları ve faturaları bu para birimini kullanır.",
+    "default_currency_hint": "Yeni müşteriler ve ziyaretçiler fiyatları ve faturaları bu para biriminde görür. Fiyatlar ana para biriminde (Faturalama → Para birimleri) girilir ve çevrilir.",
     "timezone": "Saat dilimi",
     "timezone_hint": "Tarihler, vade tarihleri ve zamanlanmış görevler bu saat dilimine göre işler."
   },
@@ -232,6 +232,7 @@
       "sync_tld_pricing": "Uzantı fiyatı eşitleme",
       "sync_usage": "Kullanım eşitleme",
       "einvoice_sweep": "e-Fatura taraması",
+      "exchange_rates": "Döviz kurları",
       "cleanup": "Temizlik"
     },
     "help": {
@@ -240,6 +241,7 @@
       "sync_tld_pricing": "Alan adı uzantısı maliyetlerini kayıt şirketlerinden günceller.",
       "sync_usage": "Sunuculardan disk ve trafik kullanımını toplar.",
       "einvoice_sweep": "Bekleyen e-Fatura / e-Arşiv belgelerini düzenler, durumlarını sorgular ve iadeleri işler.",
+      "exchange_rates": "Otomatik kurlu para birimlerinin TCMB döviz satış kurunu kontrol eder ve bu para birimlerindeki ödenmemiş faturaların tutarlarını günceller.",
       "cleanup": "Süresi dolan oturumları ve eski iş kayıtlarını siler."
     }
   },
@@ -630,7 +632,8 @@
     "domain": "Alan adı",
     "client": "Müşteri",
     "expires": "Bitiş",
-    "renewal_amount": "Yenileme fiyatı"
+    "renewal_amount": "Yenileme fiyatı",
+    "net_base": "Net ({currency} karşılığı)"
   },
   "appearance": {
     "template_title": "Tasarım şablonu",

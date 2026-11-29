@@ -36,6 +36,7 @@ pub mod config;
 pub mod crypto;
 pub mod domain;
 pub mod error;
+pub mod fx;
 pub mod ids;
 pub mod image;
 pub mod integrations;

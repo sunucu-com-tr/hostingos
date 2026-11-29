@@ -118,16 +118,41 @@ following.
     node with `dateModified` when the page has a real date to report.
   - The site audit checks up to 150 pages, sampled across page types and
     languages, and shows how many of the sitemap's pages it covered.
+- One main currency, every other currency follows the exchange rate
+  (migration 0054):
+  - Every price (products, setup fees, add-ons, configurable option values,
+    TLDs, fixed coupons, service price overrides) is entered in the main
+    currency only, the default one under Billing → Currencies. Other
+    currencies show `main price × rate × (1 + margin %)`, rounded to the
+    currency: storefront, cart, checkout, client area and API. Admin price
+    forms show the main currency only.
+  - Each other currency takes the forex selling rate of the Central Bank of
+    the Republic of Türkiye (TCMB, cross rates through TRY; the new
+    `exchange_rates` task checks at 09:05 and 16:05, and "Update rates now"
+    on the currencies page) or a manual rate, plus a margin (0–100 %). The
+    page shows the source, the last change and check, and the last failure;
+    a failed check keeps the last rate.
+  - Unpaid invoices of clients in another currency keep their lines in the
+    main currency and follow the rate; a payment (also partial, manual or
+    from credit) or an e-invoice fixes the rate for good. The client's
+    invoice pages and starting a payment refresh a rate older than 15
+    minutes (3-second limit, the last rate otherwise); a gateway payment
+    settles at the amount it was started with. Renewal prices of services,
+    add-ons and domains are kept in the main currency.
+  - The revenue report shows each currency's net in the main currency too,
+    every payment at its invoice's fixed rate.
+  - `hostingos currency set-base CODE [--apply]` and "Make main currency"
+    change the main currency of a company without financial records: prices
+    entered earlier in CODE are used, the others converted, every rate
+    rebased.
+  - Upgrading: prices in the main currency stay; prices in other currencies
+    move to an archive that `currency set-base` reads; currencies TCMB
+    publishes become automatic; invoices, payments and services are left as
+    they are (open invoices in another currency keep their amounts). See
+    docs/INSTALL.md, "Upgrading".
 
 ### Fixed
 
-- Configurable option values are priced in every active currency: the
-  admin forms show and accept `price_<CUR>_<cycle>` like product pricing
-  (the older `price_<cycle>` fields still mean the default currency). A
-  value charged in another currency but not priced in the cart currency is
-  no longer free: pricing refuses it ("… is not available … in <CUR>") and
-  the storefront does not offer it in that currency. A value no currency
-  prices stays free.
 - CMS pages: the copy pages of `/contact` and `/domains` can be saved again
   (and re-created after deletion), and a page may use a product group's
   slug, which makes it that group's landing page, as documented. Area

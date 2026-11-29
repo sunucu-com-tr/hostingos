@@ -482,6 +482,14 @@ anlatılır.
    sunucuları, registrar'ları ve e-postayı, ardından katalogda ürünleri ve
    fiyatları tanımlayın. Başka personel hesaplarını Personel altında, her
    birine bir rol vererek ekleyin.
+
+   `setup`'a verilen para birimi ana para birimidir: tüm fiyatlar bu para
+   biriminde girilir, Faturalama → Para birimleri altındaki diğer para
+   birimleri kur (günde iki kez kontrol edilen otomatik TCMB döviz satış
+   kuru ya da elle girilen kur) ve isteğe bağlı marj ile çevrilir. Başka
+   bir para birimini ana para birimi yapmak için ilk siparişten önce
+   `hostingos currency set-base <KOD>` (deneme) ve ardından
+   `hostingos currency set-base <KOD> --apply` komutunu çalıştırın.
 5. **Sunucu sayfaları.** Yönetim menüsündeki Sunucu bölümünü yalnızca
    firma sahibi görür: `/admin/server` sürümü, çalışma süresini,
    veritabanını, migration'ları ve sağlık durumunu gösterir;
@@ -632,6 +640,49 @@ uygulanır.
 Yerinde kurulum, güvenilen bir anahtarla imzalanmamış sürümleri reddeder.
 Henüz bir imza anahtarı oluşturulmadı; bu yol ilk imzalı sürümle birlikte
 çalışmaya başlayacak. Ayrıntılar: [UPDATES.md](UPDATES.md).
+
+### Fiyatlar tek ana para biriminde (migration 0054)
+
+Bu sürümden itibaren tüm fiyatlar ana para biriminde (Faturalama → Para
+birimleri altındaki varsayılan para birimi) girilir; diğer para birimleri
+kur ve isteğe bağlı marj ile çevrilir. Migration:
+
+- ana para birimindeki fiyatları olduğu gibi bırakır;
+- başka para birimlerinde girilmiş fiyatları bir arşiv tablosuna taşır:
+  artık gösterilmez ve tahsil edilmez, ancak `hostingos currency set-base`
+  onları geri getirebilir (aşağıda);
+- TCMB'nin yayımladığı diğer para birimlerini otomatik döviz satış kuruna
+  geçirir (09.05 ve 16.05'te ve "Kurları şimdi güncelle" ile kontrol
+  edilir; marj 0), diğerlerini mevcut kurlarıyla elle bırakır;
+- faturalara, ödemelere ve hizmetlere dokunmaz: başka para birimindeki
+  ödenmemiş faturalar tutarlarını korur, başka para birimindeki hizmetler
+  mevcut fiyatlarıyla yenilenir.
+
+Yükseltmeden sonra ana para biriminde fiyatı olmayan ürün, eklenti,
+seçenek değeri ya da uzantı, fiyat girilene kadar sipariş edilemez.
+Faturalama → Para birimleri sayfasını (kur kaynağı, marj, son
+güncelleme) ve fiyatları kontrol edin.
+
+Başka bir ana para birimiyle satış yapmak için (örneğin TRY ile kurulmuş,
+asıl fiyatları USD olan bir firma) ilk sipariş, fatura ya da ödemeden önce
+geçiş yapın:
+
+```sh
+hostingos currency set-base USD           # deneme: neyin değişeceğini gösterir
+hostingos currency set-base USD --apply   # değişikliği yapar
+```
+
+(Compose: `docker compose --env-file .env.production run --rm app currency
+set-base USD`.) Yeni ana para biriminde daha önce girilmiş fiyatlar
+kullanılır; diğerleri eski ana para biriminden güncel kurla çevrilir ve
+tüm kurlar yeni ana para birimine göre yeniden hesaplanır (TRY bundan sonra
+USD'yi izler). Kuponların sabit tutarları ve en düşük sipariş tutarları
+çevrilir; faturalama ayarlarındaki tutarlar (gecikme bedeli, bakiye
+yükleme sınırları, ortaklık tutarları) gözden geçirmeniz için listelenir.
+Mağazanın varsayılan para birimi (Ayarlar → Yerelleştirme) değişmez. Komut,
+para birimleri sayfasındaki "Ana para birimi yap" düğmesi gibi, firmada
+fatura, ödeme, bakiye hareketi, sipariş, hizmet, alan adı ya da teklif
+oluştuktan sonra geçişi reddeder.
 
 <a id="sorun-giderme"></a>
 

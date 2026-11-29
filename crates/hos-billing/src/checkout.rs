@@ -147,9 +147,12 @@ struct Created {
     order_item_id: Option<hos_core::ids::OrderItemId>,
 }
 
-/// Invoice lines of a quote line (base, setup fee, discount).
+/// Invoice lines of a quote line (base, setup fee, discount). `base` is the
+/// same line in the base currency when the quote was converted: the invoice
+/// lines then carry their base amounts and follow the rate until paid.
 fn invoice_lines(
     line: &QuoteLine,
+    base: Option<&QuoteLine>,
     created: Created,
     today: chrono::NaiveDate,
     locale: Locale,
@@ -171,7 +174,7 @@ fn invoice_lines(
             .and_then(|d| d.checked_sub_days(Days::new(1))),
         _ => None,
     };
-    let base = NewInvoiceItem {
+    let first = NewInvoiceItem {
         item_type,
         service_id: created.service_id,
         service_addon_id: created.service_addon_id,
@@ -183,8 +186,9 @@ fn invoice_lines(
         taxable: line.taxable,
         period_start: Some(today),
         period_end,
+        base_unit_price: base.map(|b| b.unit_price),
     };
-    let mut out = vec![base.clone()];
+    let mut out = vec![first.clone()];
     if !line.setup_fee.is_zero() {
         out.push(NewInvoiceItem {
             item_type: InvoiceItemType::SetupFee,
@@ -193,7 +197,8 @@ fn invoice_lines(
             unit_price: line.setup_fee,
             period_start: None,
             period_end: None,
-            ..base.clone()
+            base_unit_price: base.map(|b| b.setup_fee),
+            ..first.clone()
         });
     }
     if !line.discount.is_zero() {
@@ -208,7 +213,8 @@ fn invoice_lines(
             unit_price: -line.discount,
             period_start: None,
             period_end: None,
-            ..base
+            base_unit_price: base.map(|b| -b.discount),
+            ..first
         });
     }
     out
@@ -475,6 +481,26 @@ impl Billing {
                         },
                     )
                     .await?;
+                    // Renewals are priced in the base currency.
+                    let (base_recurring, base_list) = quote
+                        .base_line(i)
+                        .map_or((line.recurring_amount, line.list_recurring_amount), |b| {
+                            (b.recurring_amount, b.list_recurring_amount)
+                        });
+                    let limited_promo = quote.coupon.as_ref().is_some_and(|c| {
+                        c.recurring
+                            && line.coupon_applied
+                            && c.recurring_limit > 0
+                            && line.recurring_amount != line.list_recurring_amount
+                    });
+                    hos_db::repo::fx::set_service_base(
+                        &mut *conn,
+                        tenant_id,
+                        svc.id,
+                        Some(base_recurring),
+                        limited_promo.then_some(base_list),
+                    )
+                    .await?;
                     if !line.config_options.is_empty() {
                         services::update_provisioning(
                             &mut *conn,
@@ -554,6 +580,16 @@ impl Billing {
                         cycle.next_due(today),
                     )
                     .await?;
+                    let base_recurring = quote
+                        .base_line(i)
+                        .map_or(line.recurring_amount, |b| b.recurring_amount);
+                    hos_db::repo::fx::set_service_addon_base(
+                        &mut *conn,
+                        tenant_id,
+                        sa.id,
+                        Some(base_recurring),
+                    )
+                    .await?;
                     orders::link_order_item(
                         &mut *conn,
                         tenant_id,
@@ -604,6 +640,16 @@ impl Billing {
                         },
                     )
                     .await?;
+                    let base_recurring = quote
+                        .base_line(i)
+                        .map_or(line.recurring_amount, |b| b.recurring_amount);
+                    hos_db::repo::fx::set_domain_base(
+                        &mut *conn,
+                        tenant_id,
+                        d.id,
+                        Some(base_recurring),
+                    )
+                    .await?;
                     orders::link_order_item(
                         &mut *conn,
                         tenant_id,
@@ -645,6 +691,7 @@ impl Billing {
         for (i, line) in quote.lines.iter().enumerate() {
             items.extend(invoice_lines(
                 line,
+                quote.base_line(i),
                 created[i],
                 today,
                 client.locale,
@@ -1197,7 +1244,7 @@ impl Billing {
                 "addons can only be added to an active service",
             ));
         }
-        let addon = catalog::addons_for_product(&mut *tx, tenant_id, svc.product_id, svc.currency)
+        let addon = catalog::addons_for_product(&mut tx, tenant_id, svc.product_id, svc.currency)
             .await?
             .into_iter()
             .find(|a| a.addon.id == addon_id)
@@ -1259,12 +1306,15 @@ impl Billing {
         let settings = BillingSettings::load(&mut *tx, tenant_id).await?;
         let today = self.clock().today();
         let currency = svc.currency;
+        // Priced in the base currency, converted to the service's currency.
+        let fx = hos_db::repo::fx::rate(&mut *tx, tenant_id, currency).await?;
+        let base_currency = fx.base;
         let priced_cycle = match addon.pay_type {
             PayType::OneTime => BillingCycle::OneTime,
             _ => svc.billing_cycle,
         };
         let catalogue_price =
-            catalog::addon_price(&mut *tx, tenant_id, addon_id, currency, priced_cycle).await?;
+            catalog::addon_price(&mut tx, tenant_id, addon_id, base_currency, priced_cycle).await?;
         let (cycle, price, setup) = match addon.pay_type {
             PayType::Free => (svc.billing_cycle, Decimal::ZERO, Decimal::ZERO),
             PayType::OneTime => {
@@ -1293,7 +1343,7 @@ impl Billing {
         // period of a service paid ahead, not just one).
         let first = match (recurring, svc.next_due_date, cycle.months()) {
             (true, Some(end), Some(months)) => {
-                crate::pricing::charge_until(price, months, today, end, currency)?
+                crate::pricing::charge_until(price, months, today, end, base_currency)?
             }
             _ => price,
         };
@@ -1304,7 +1354,7 @@ impl Billing {
         )
         .await?;
         let quote = crate::pricing::price(&crate::pricing::PricingInput {
-            currency,
+            currency: base_currency,
             lines: vec![crate::pricing::PriceLine {
                 parent: None,
                 item_type: LineItemType::Addon,
@@ -1337,7 +1387,9 @@ impl Billing {
             taxes,
             prices_include_tax: settings.prices_include_tax,
         })?;
+        let quote = crate::pricing::convert_quote(quote, &fx);
         let line = &quote.lines[0];
+        let base_line = quote.base_line(0).cloned();
         let (order, rows) = orders::create_order(
             &mut tx,
             tenant_id,
@@ -1387,6 +1439,17 @@ impl Billing {
             if recurring { svc.next_due_date } else { None },
         )
         .await?;
+        hos_db::repo::fx::set_service_addon_base(
+            &mut *tx,
+            tenant_id,
+            sa.id,
+            Some(
+                base_line
+                    .as_ref()
+                    .map_or(line.recurring_amount, |b| b.recurring_amount),
+            ),
+        )
+        .await?;
         orders::link_order_item(&mut *tx, tenant_id, rows[0].id, None, Some(sa.id), None).await?;
         let created = Created {
             service_id: Some(service_id),
@@ -1394,7 +1457,14 @@ impl Billing {
             domain_id: None,
             order_item_id: Some(rows[0].id),
         };
-        let mut items = invoice_lines(line, created, today, client.locale, None);
+        let mut items = invoice_lines(
+            line,
+            base_line.as_ref(),
+            created,
+            today,
+            client.locale,
+            None,
+        );
         if recurring
             && let (Some(first_line), Some(end)) = (items.first_mut(), svc.next_due_date)
             && end > today

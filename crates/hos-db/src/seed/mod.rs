@@ -24,6 +24,7 @@ pub mod site;
 
 use hos_core::domain::{Locale, TenantStatus};
 use hos_core::ids::{PlatformPlanId, RoleId, TenantDomainId, TenantId};
+use hos_core::money::Currency;
 use rust_decimal::Decimal;
 use serde_json::json;
 use sqlx::{Connection, PgConnection, PgPool};
@@ -422,39 +423,85 @@ async fn seed_currencies(
     tenant_id: TenantId,
     report: &mut SeedReport,
 ) -> DbResult<()> {
-    // exchange_rate = value of 1 TRY in that currency.
-    let rows = [
-        ("TRY", "Türk Lirası", "₺", "", " ₺", Decimal::ONE, true, 0),
-        (
-            "USD",
-            "US Dollar",
-            "$",
-            "$",
-            "",
-            Decimal::new(21, 3),
-            false,
-            1,
-        ),
-        ("EUR", "Euro", "€", "€", "", Decimal::new(18, 3), false, 2),
-    ];
-    for (code, name, symbol, prefix, suffix, rate, is_default, sort) in rows {
+    // Approximate value of 1 TRY in each currency: placeholders until the
+    // first automatic (TCMB) check replaces them.
+    let mut rows: Vec<(String, String, String, String, String, Decimal, i32)> = [
+        ("TRY", "Türk Lirası", "₺", "", " ₺", Decimal::ONE, 0),
+        ("USD", "US Dollar", "$", "$", "", Decimal::new(21, 3), 1),
+        ("EUR", "Euro", "€", "€", "", Decimal::new(18, 3), 2),
+    ]
+    .into_iter()
+    .map(|(c, n, s, p, x, r, o)| (c.into(), n.into(), s.into(), p.into(), x.into(), r, o))
+    .collect();
+    // The base currency: the existing default, else the company's default
+    // currency (added when it is not one of the three).
+    let existing: Option<Currency> =
+        sqlx::query_scalar("select code from currencies where tenant_id = $1 and is_default")
+            .bind(tenant_id)
+            .fetch_optional(&mut *conn)
+            .await?;
+    let base = match existing {
+        Some(c) => c,
+        None => {
+            sqlx::query_scalar::<_, Currency>("select default_currency from tenants where id = $1")
+                .bind(tenant_id)
+                .fetch_optional(&mut *conn)
+                .await?
+                .unwrap_or(Currency::TRY)
+        }
+    };
+    if !rows.iter().any(|r| r.0 == base.as_str()) {
+        let code = base.as_str().to_owned();
+        rows.push((
+            code.clone(),
+            code.clone(),
+            code.clone(),
+            String::new(),
+            format!(" {code}"),
+            Decimal::ONE,
+            3,
+        ));
+    }
+    let base_rate = rows
+        .iter()
+        .find(|r| r.0 == base.as_str())
+        .map_or(Decimal::ONE, |r| r.5);
+    for (code, name, symbol, prefix, suffix, try_rate, sort) in rows {
+        let is_base = code == base.as_str();
+        let rate = if is_base {
+            Decimal::ONE
+        } else {
+            hos_core::fx::cross_rate(try_rate, base_rate).unwrap_or(Decimal::ONE)
+        };
+        let source = match code.parse::<Currency>() {
+            Ok(c)
+                if !is_base
+                    && crate::repo::fx::tcmb_supported(c)
+                    && crate::repo::fx::tcmb_supported(base) =>
+            {
+                "tcmb"
+            }
+            _ => "manual",
+        };
         let res = sqlx::query(
             "insert into currencies (id, tenant_id, code, name, symbol, prefix, suffix, decimals, exchange_rate,
-                                     is_default, sort_order)
+                                     is_default, sort_order, rate_source, rate_updated_at)
              select $1, $2, $3, $4, $5, $6, $7, 2, $8,
-                    $9 and not exists (select 1 from currencies where tenant_id = $2 and is_default), $10
+                    $9 and not exists (select 1 from currencies where tenant_id = $2 and is_default), $10,
+                    $11, now()
              on conflict (tenant_id, code) do nothing",
         )
         .bind(Uuid::now_v7())
         .bind(tenant_id)
-        .bind(code)
-        .bind(name)
-        .bind(symbol)
-        .bind(prefix)
-        .bind(suffix)
+        .bind(&code)
+        .bind(&name)
+        .bind(&symbol)
+        .bind(&prefix)
+        .bind(&suffix)
         .bind(rate)
-        .bind(is_default)
+        .bind(is_base)
         .bind(sort)
+        .bind(source)
         .execute(&mut *conn)
         .await?;
         report.add("currencies", res.rows_affected());

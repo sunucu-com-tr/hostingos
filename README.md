@@ -34,8 +34,11 @@ hreflang, JSON-LD, sitemap, `robots.txt`, `llms.txt`, Markdown versions of
 pages, IndexNow, redirects and a site audit.
 
 **Ordering and billing.** Cart with products, add-ons, bundles and domains;
-coupons, tax rules per country or region, several currencies with exchange
-rates, account credit. An order becomes an invoice, the payment triggers
+coupons, tax rules per country or region, account credit. Prices are
+entered in one main currency; other currencies are converted with the
+central bank (TCMB) forex selling rate, checked twice a day, or a manual
+rate, plus an optional margin. Unpaid invoices in another currency follow
+the rate until they are paid. An order becomes an invoice, the payment triggers
 provisioning. Recurring invoices, reminders, late fees, refunds, partial
 payments, paying several invoices at once, adding funds, invoice PDFs and
 quotes that the client can accept online.

@@ -4,7 +4,7 @@
 
 use askama::Template;
 use axum::Router;
-use axum::extract::{Path, Query, State};
+use axum::extract::{Path, State};
 use axum::response::Response;
 use axum::routing::{get, post};
 use hos_billing::settings::PriceMargin;
@@ -21,7 +21,6 @@ use hos_db::repo::domains::{self, TldInput, TldPriceInput, TldRow};
 use hos_db::repo::integrations::{self, IntegrationRow};
 use hos_db::repo::platform;
 use rust_decimal::Decimal;
-use serde::Deserialize;
 use serde_json::json;
 use uuid::Uuid;
 
@@ -189,17 +188,15 @@ struct GroupPage {
 }
 crate::page!(GroupPage);
 
-/// The currencies option values are priced in: the active ones, default
-/// first (the default even when it is not marked active).
+/// The base currency: every price is entered in it (other currencies are
+/// converted with the exchange rate).
+async fn base_of(state: &AppState, tenant: &Tenant) -> AppResult<Currency> {
+    Ok(hos_db::repo::fx::base_currency(&state.pool, tenant.id).await?)
+}
+
+/// The currencies option values are priced in: the base currency only.
 async fn price_currencies(state: &AppState, tenant: &Tenant) -> AppResult<Vec<Currency>> {
-    let mut out: Vec<Currency> = catalog::list_currencies(&state.pool, tenant.id, true)
-        .await?
-        .into_iter()
-        .map(|c| c.code)
-        .filter(|c| *c != tenant.default_currency)
-        .collect();
-    out.insert(0, tenant.default_currency);
-    Ok(out)
+    Ok(vec![base_of(state, tenant).await?])
 }
 
 async fn load_group(state: &AppState, tenant: &Tenant, gid: Uuid) -> AppResult<ConfigGroupRow> {
@@ -216,7 +213,8 @@ async fn group_values(
     tenant: &Tenant,
     gid: ConfigOptionGroupId,
 ) -> AppResult<Vec<OptionValueRow>> {
-    Ok(arepo::group_option_values(&state.pool, tenant.id, gid, tenant.default_currency).await?)
+    let base = base_of(state, tenant).await?;
+    Ok(arepo::group_option_values(&state.pool, tenant.id, gid, base).await?)
 }
 
 async fn group_show(
@@ -493,7 +491,7 @@ async fn value_create(
     }
     let value = f.opt("value", 200).unwrap_or_else(|| label.clone());
     let currencies = price_currencies(&state, &tenant).await?;
-    let Ok(prices) = read_value_prices(&f, &currencies, tenant.default_currency) else {
+    let Ok(prices) = read_value_prices(&f, &currencies, currencies[0]) else {
         return Ok(failed(&ctx, &back, ctx.t("admin.common.invalid_amount")));
     };
     let vid = catalog::create_config_option_value(
@@ -549,7 +547,7 @@ async fn value_prices(
     let back = format!("/admin/catalog/options/{}", group.id);
     let vid = owned_value(&state, &tenant, group.id, vid).await?;
     let currencies = price_currencies(&state, &tenant).await?;
-    let Ok(prices) = read_value_prices(&f, &currencies, tenant.default_currency) else {
+    let Ok(prices) = read_value_prices(&f, &currencies, currencies[0]) else {
         return Ok(failed(&ctx, &back, ctx.t("admin.common.invalid_amount")));
     };
     store_value_prices(&state, &tenant, vid, &prices).await?;
@@ -727,7 +725,7 @@ async fn addon_edit(
     let a = load_addon(&state, &tenant, id).await?;
     let products = product_choices(&state, &tenant).await?;
     let attached = arepo::addon_product_ids(&state.pool, tenant.id, a.id).await?;
-    let currencies = catalog::list_currencies(&state.pool, tenant.id, true).await?;
+    let currencies = super::catalog::base_currency_rows(&state, &tenant).await?;
     let prices = arepo::addon_pricing(&state.pool, tenant.id, a.id).await?;
     let mut templates: Vec<(String, String)> =
         hos_db::repo::mail::list_templates(&state.pool, tenant.id)
@@ -830,7 +828,7 @@ async fn addon_pricing(
 ) -> AppResult<Response> {
     let a = load_addon(&state, &tenant, id).await?;
     let back = format!("/admin/catalog/addons/{}#pricing", a.id);
-    let currencies = catalog::list_currencies(&state.pool, tenant.id, true).await?;
+    let currencies = super::catalog::base_currency_rows(&state, &tenant).await?;
     let mut set = Vec::new();
     let mut clear = Vec::new();
     for c in &currencies {
@@ -902,11 +900,6 @@ async fn addon_delete(
 // TLDs
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, Default, Deserialize)]
-struct TldQuery {
-    currency: Option<String>,
-}
-
 /// One TLD row of the price grid.
 pub struct TldView {
     pub tld: TldRow,
@@ -922,7 +915,6 @@ struct TldsPage {
     ctx: PageCtx,
     rows: Vec<TldView>,
     currency: Currency,
-    currencies: Vec<CurrencyRow>,
     registrars: Vec<IntegrationRow>,
     margin_percent: String,
     margin_fixed: String,
@@ -933,16 +925,10 @@ async fn tlds(
     State(state): State<AppState>,
     tenant: Tenant,
     RequirePermission { staff, .. }: RequirePermission<perm::ProductsManage>,
-    Query(tq): Query<TldQuery>,
     mut ctx: PageCtx,
 ) -> AppResult<Response> {
-    let currencies = catalog::list_currencies(&state.pool, tenant.id, true).await?;
-    let currency = tq
-        .currency
-        .as_deref()
-        .and_then(|c| c.parse::<Currency>().ok())
-        .filter(|c| currencies.iter().any(|x| x.code == *c))
-        .unwrap_or(tenant.default_currency);
+    // TLD prices are entered in the base currency only.
+    let currency = base_of(&state, &tenant).await?;
     let list = domains::list_tlds(&state.pool, tenant.id, false).await?;
     let cells = arepo::tld_one_year_prices(&state.pool, tenant.id, currency).await?;
     let registrars = integrations::list_integrations(
@@ -984,7 +970,6 @@ async fn tlds(
         ctx,
         rows,
         currency,
-        currencies,
         registrars,
         margin_percent: settings.price_margin.percent.normalize().to_string(),
         margin_fixed: settings.price_margin.fixed.normalize().to_string(),
@@ -1047,10 +1032,13 @@ async fn tld_prices(
     ctx: PageCtx,
     f: FormData,
 ) -> AppResult<Response> {
-    let Some(currency) = f.parse::<Currency>("currency") else {
+    let currency = base_of(&state, &tenant).await?;
+    if f.parse::<Currency>("currency")
+        .is_some_and(|c| c != currency)
+    {
         return Err(AppError::bad_request("currency"));
-    };
-    let back = format!("/admin/catalog/tlds?currency={currency}");
+    }
+    let back = "/admin/catalog/tlds".to_owned();
     let list = domains::list_tlds(&state.pool, tenant.id, false).await?;
     let mut updates: Vec<(TldId, Vec<TldPriceInput>)> = Vec::new();
     for t in &list {

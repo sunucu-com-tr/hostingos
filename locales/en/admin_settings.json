@@ -45,7 +45,7 @@
     "default_locale": "Default language",
     "default_locale_hint": "Pages without a language prefix use this language.",
     "default_currency": "Default currency",
-    "default_currency_hint": "Prices and invoices of new clients use this currency.",
+    "default_currency_hint": "Prices and invoices of new clients and visitors use this currency. Prices are entered in the main currency (Billing → Currencies) and converted.",
     "timezone": "Time zone",
     "timezone_hint": "Dates, due dates and scheduled tasks follow this time zone."
   },
@@ -232,6 +232,7 @@
       "sync_tld_pricing": "TLD price sync",
       "sync_usage": "Usage sync",
       "einvoice_sweep": "e-Invoice sweep",
+      "exchange_rates": "Exchange rates",
       "cleanup": "Clean-up"
     },
     "help": {
@@ -240,6 +241,7 @@
       "sync_tld_pricing": "Updates domain extension costs from the registrars.",
       "sync_usage": "Collects disk and bandwidth usage from the servers.",
       "einvoice_sweep": "Issues pending e-Fatura / e-Arşiv documents, polls their status and handles refunds.",
+      "exchange_rates": "Checks the Central Bank of Türkiye selling rates (döviz satış) of the automatic currencies and updates the amounts of unpaid invoices in those currencies.",
       "cleanup": "Removes expired sessions and old job records."
     }
   },
@@ -630,7 +632,8 @@
     "domain": "Domain",
     "client": "Client",
     "expires": "Expires",
-    "renewal_amount": "Renewal price"
+    "renewal_amount": "Renewal price",
+    "net_base": "Net in {currency}"
   },
   "appearance": {
     "template_title": "Design template",

@@ -85,6 +85,9 @@ hos_core::string_enum! {
         EinvoiceProcess => "einvoice_process",
         /// Tenant e-invoice sweep (pending documents, refunds, reconciliation).
         EinvoiceSweep => "einvoice_sweep",
+        /// Check the automatic exchange rates (TCMB) and re-price what
+        /// follows them ([`TenantPayload`]).
+        ExchangeRates => "exchange_rates",
     }
 }
 
@@ -110,7 +113,7 @@ impl JobKind {
             | Self::Cleanup => queues::MAINTENANCE,
             Self::SeoIndexnowPing | Self::AiGeneration => queues::DEFAULT,
             Self::EinvoiceProcess => queues::NOTIFICATIONS,
-            Self::EinvoiceSweep => queues::MAINTENANCE,
+            Self::EinvoiceSweep | Self::ExchangeRates => queues::MAINTENANCE,
         }
     }
 
@@ -120,7 +123,7 @@ impl JobKind {
             Self::PollVmTask => 120,
             Self::DeliverWebhook => 10,
             Self::SendEmail => 8,
-            Self::DailyAutomation | Self::Cleanup | Self::EinvoiceSweep => 3,
+            Self::DailyAutomation | Self::Cleanup | Self::EinvoiceSweep | Self::ExchangeRates => 3,
             Self::EinvoiceProcess => 8,
             Self::AiGeneration => 2,
             _ => 5,

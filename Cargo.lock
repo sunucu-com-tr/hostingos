@@ -1787,6 +1787,7 @@ dependencies = [
  "hos-virt",
  "http",
  "ipnet",
+ "quick-xml",
  "rust_decimal",
  "rust_decimal_macros",
  "serde",

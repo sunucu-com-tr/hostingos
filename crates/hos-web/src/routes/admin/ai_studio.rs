@@ -432,7 +432,7 @@ pub async fn product_facts(
     let prices = catalog::product_pricing(&state.pool, tenant.id, p.id)
         .await?
         .into_iter()
-        .filter(|x| x.is_enabled && x.currency == tenant.default_currency)
+        .filter(|x| x.is_enabled)
         .map(|x| PriceFact {
             cycle: x.billing_cycle,
             price: Money::new(x.price.round_dp(2), x.currency),

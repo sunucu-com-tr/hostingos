@@ -23,6 +23,7 @@ mod currency_switch;
 mod demo;
 mod downloads;
 mod einvoice;
+mod fx;
 mod import;
 mod inbound_mail;
 mod mass_pay;

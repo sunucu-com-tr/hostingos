@@ -22,6 +22,7 @@
         <th scope="col" class="num">{{ t("admin_settings.reports.fees") }}</th>
         <th scope="col" class="num">{{ t("admin_settings.reports.net") }}</th>
         <th scope="col" class="num">{{ t("admin_settings.reports.payment_count") }}</th>
+        {%- if s.filters.currency != base %}<th scope="col" class="num">{{ tv("admin_settings.reports.net_base", "currency", base) }}</th>{% endif %}
       </tr></thead>
       <tbody>
       {%- for r in periods %}
@@ -33,6 +34,7 @@
         <td class="num" data-label="{{ t("admin_settings.reports.fees") }}">{{ money_in(r.fees, r.currency) }}</td>
         <td class="num" data-label="{{ t("admin_settings.reports.net") }}"><strong>{{ money_in(r.net, r.currency) }}</strong></td>
         <td class="num" data-label="{{ t("admin_settings.reports.payment_count") }}">{{ num(r.payment_count) }}</td>
+        {%- if s.filters.currency != base %}<td class="num" data-label="{{ tv("admin_settings.reports.net_base", "currency", base) }}">{{ money_in(r.net_base, base) }}</td>{% endif %}
       </tr>
       {%- endfor %}
       </tbody>

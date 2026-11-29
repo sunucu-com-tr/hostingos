@@ -49,6 +49,9 @@ pub struct PaymentAttemptRow {
     pub save_payment_method: bool,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+    /// Factor base → `currency` of the invoice when the attempt started
+    /// (floating invoices): the gateway result settles at this rate.
+    pub fx_rate: Option<Decimal>,
 }
 
 /// Input of [`create_payment_attempt`].
@@ -63,7 +66,8 @@ pub struct NewPaymentAttempt {
     pub save_payment_method: bool,
 }
 
-/// Records the start of a hosted payment.
+/// Records the start of a hosted payment. The invoice's current factor is
+/// stored with it when the invoice floats (see `PaymentAttemptRow::fx_rate`).
 pub async fn create_payment_attempt(
     db: impl PgExecutor<'_>,
     tenant_id: TenantId,
@@ -71,8 +75,12 @@ pub async fn create_payment_attempt(
 ) -> DbResult<PaymentAttemptRow> {
     Ok(sqlx::query_as::<_, PaymentAttemptRow>(
         "insert into payment_attempts (id, tenant_id, invoice_id, integration_id, reference, amount, currency,
-                                       save_payment_method)
-         values ($1, $2, $3, $4, $5, $6, $7, $8) returning *",
+                                       save_payment_method, fx_rate)
+         select $1, $2, $3, $4, $5, $6, $7, $8,
+                (select i.fx_rate from invoices i
+                  where i.tenant_id = $2 and i.id = $3 and i.fx_locked_at is null
+                    and i.base_currency is not null and i.base_currency <> i.currency)
+         returning *",
     )
     .bind(Uuid::now_v7())
     .bind(tenant_id)
@@ -347,6 +355,8 @@ pub struct ServiceUpgradeRow {
     pub applied_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+    /// `new_recurring_amount` in the base currency (`None`: fixed price).
+    pub base_new_recurring_amount: Option<Decimal>,
 }
 
 /// Input of [`create_service_upgrade`].
@@ -361,6 +371,7 @@ pub struct NewServiceUpgrade {
     pub currency: Currency,
     pub amount: Decimal,
     pub new_recurring_amount: Decimal,
+    pub base_new_recurring_amount: Option<Decimal>,
     pub config_selections: Json,
 }
 
@@ -373,8 +384,9 @@ pub async fn create_service_upgrade(
 ) -> DbResult<ServiceUpgradeRow> {
     sqlx::query_as::<_, ServiceUpgradeRow>(
         "insert into service_upgrades (id, tenant_id, service_id, invoice_id, from_product_id, to_product_id,
-                                       from_cycle, to_cycle, currency, amount, new_recurring_amount, config_selections)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) returning *",
+                                       from_cycle, to_cycle, currency, amount, new_recurring_amount, config_selections,
+                                       base_new_recurring_amount)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) returning *",
     )
     .bind(Uuid::now_v7())
     .bind(tenant_id)
@@ -388,6 +400,7 @@ pub async fn create_service_upgrade(
     .bind(u.amount)
     .bind(u.new_recurring_amount)
     .bind(&u.config_selections)
+    .bind(u.base_new_recurring_amount)
     .fetch_one(db)
     .await
     .map_err(|e| match crate::error::unique_violation(&e) {
@@ -467,7 +480,10 @@ pub async fn finish_service_upgrade(
     Ok(res.rows_affected() == 1)
 }
 
-/// Switches a service to another product / billing cycle and price.
+/// Switches a service to another product / billing cycle and price
+/// (`base_recurring_amount`: the new price in the base currency, `None` for a
+/// fixed price in the service currency).
+#[allow(clippy::too_many_arguments)]
 pub async fn change_service_plan(
     db: impl PgExecutor<'_>,
     tenant_id: TenantId,
@@ -475,10 +491,12 @@ pub async fn change_service_plan(
     product_id: ProductId,
     billing_cycle: BillingCycle,
     recurring_amount: Decimal,
+    base_recurring_amount: Option<Decimal>,
     config_selections: Option<&Json>,
 ) -> DbResult<bool> {
     let res = sqlx::query(
         "update services set product_id = $3, billing_cycle = $4, recurring_amount = $5,
+                base_recurring_amount = $7, base_list_recurring_amount = null,
                 list_recurring_amount = null, promo_coupon_id = null, promo_cycles_left = null,
                 config_selections = coalesce($6, config_selections)
          where tenant_id = $1 and id = $2",
@@ -489,6 +507,7 @@ pub async fn change_service_plan(
     .bind(billing_cycle)
     .bind(recurring_amount)
     .bind(config_selections)
+    .bind(base_recurring_amount)
     .execute(db)
     .await?;
     Ok(res.rows_affected() == 1)
@@ -531,8 +550,13 @@ pub async fn consume_promo_cycle(
                 recurring_amount = case when promo_cycles_left <= 1
                                         then coalesce(list_recurring_amount, recurring_amount)
                                         else recurring_amount end,
+                base_recurring_amount = case when promo_cycles_left <= 1
+                                             then coalesce(base_list_recurring_amount, base_recurring_amount)
+                                             else base_recurring_amount end,
                 promo_coupon_id = case when promo_cycles_left <= 1 then null else promo_coupon_id end,
-                list_recurring_amount = case when promo_cycles_left <= 1 then null else list_recurring_amount end
+                list_recurring_amount = case when promo_cycles_left <= 1 then null else list_recurring_amount end,
+                base_list_recurring_amount = case when promo_cycles_left <= 1 then null
+                                                  else base_list_recurring_amount end
          where tenant_id = $1 and id = $2 and promo_cycles_left is not null and promo_cycles_left > 0",
     )
     .bind(tenant_id)

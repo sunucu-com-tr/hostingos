@@ -119,6 +119,19 @@ async fn own_invoice(
         .ok_or(AppError::NotFound)
 }
 
+/// Open invoices in another currency than the base one follow the exchange
+/// rate until paid: a stale rate is refreshed before they are shown (short
+/// timeout; the last known rate stays when the source is unreachable).
+async fn fresh_rates(state: &AppState, tenant: &Tenant, client: &CurrentClient) -> AppResult<()> {
+    if invoices::client_has_floating(&state.pool, tenant.id, client.client_id).await? {
+        state
+            .billing
+            .refresh_rates_if_stale(tenant.id, hos_billing::fx::VIEW_MAX_AGE)
+            .await;
+    }
+    Ok(())
+}
+
 fn payable(i: &InvoiceRow) -> bool {
     matches!(
         i.status,
@@ -172,6 +185,7 @@ async fn list(
     Query(f): Query<StatusFilter>,
     mut ctx: PageCtx,
 ) -> AppResult<Response> {
+    fresh_rates(&state, &tenant, &client).await?;
     let status: Option<InvoiceStatus> = f.status.parse().ok();
     let paged = invoices::list_invoices(
         &state.pool,
@@ -466,6 +480,7 @@ async fn show(
     Query(rq): Query<ReturnQuery>,
     mut ctx: PageCtx,
 ) -> AppResult<Response> {
+    fresh_rates(&state, &tenant, &client).await?;
     let d = own_invoice(&state, &tenant, &client, &id).await?;
     let txns = payments::invoice_transactions(&state.pool, tenant.id, d.invoice.id).await?;
     let pay = pay_box(&state, &tenant, &ctx, &client, &d.invoice).await?;

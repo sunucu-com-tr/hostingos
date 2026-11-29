@@ -275,6 +275,7 @@ pub async fn record_payment(
             to_credit = p.amount - applied;
             let updated = sqlx::query_as::<_, InvoiceRow>(
                 "update invoices set amount_paid = amount_paid + $3,
+                        fx_locked_at = coalesce(fx_locked_at, now()),
                         status = case when total - (amount_paid + $3) - credit_applied <= 0 then 'paid'
                                       when status = 'payment_pending' then 'unpaid'
                                       else status end,
@@ -619,6 +620,7 @@ pub async fn apply_credit_to_invoice(
     .await?;
     let updated = sqlx::query_as::<_, InvoiceRow>(
         "update invoices set credit_applied = credit_applied + $3,
+                fx_locked_at = coalesce(fx_locked_at, now()),
                 status = case when total - amount_paid - (credit_applied + $3) <= 0 then 'paid' else status end,
                 paid_at = case when total - amount_paid - (credit_applied + $3) <= 0 then now() else paid_at end
          where tenant_id = $1 and id = $2 returning *",

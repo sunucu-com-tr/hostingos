@@ -46,6 +46,7 @@
         <div class="totals__grand"><dt>{{ t("client.invoices.balance") }}</dt><dd>{{ cur(d.invoice.balance) }}</dd></div>
       </dl>
       {%- match d.invoice.notes %}{% when Some(n) %}<p class="small muted">{{ n }}</p>{% when None %}{% endmatch %}
+      {%- if let Some(base) = d.follows_rate() %}<p class="small muted">{{ tv("client.invoices.fx_floating", "base", base) }}</p>{% endif %}
       {%- if let Some(m) = mass %}
       <section class="mass-pay-lines" aria-labelledby="mass-title">
         <h2 id="mass-title" class="mass-pay__title">{{ t("client.invoices.mass_pays") }}</h2>

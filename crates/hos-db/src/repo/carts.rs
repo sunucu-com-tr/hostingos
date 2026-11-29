@@ -363,12 +363,24 @@ pub struct CartLine {
     pub setup_fee: Option<Decimal>,
 }
 
-/// Lines of a cart with names and list prices (one query).
-pub async fn cart_lines(
-    db: impl PgExecutor<'_>,
+/// Lines of a cart with names and list prices in the cart currency (derived
+/// from the base prices).
+pub async fn cart_lines<'a>(
+    db: impl sqlx::Acquire<'a, Database = sqlx::Postgres>,
     tenant_id: TenantId,
     cart_id: CartId,
 ) -> DbResult<Vec<CartLine>> {
+    let mut conn = db.acquire().await?;
+    let currency: Option<Currency> =
+        sqlx::query_scalar("select currency from carts where tenant_id = $1 and id = $2")
+            .bind(tenant_id)
+            .bind(cart_id)
+            .fetch_optional(&mut *conn)
+            .await?;
+    let Some(currency) = currency else {
+        return Ok(Vec::new());
+    };
+    let fx = super::fx::rate(&mut *conn, tenant_id, currency).await?;
     Ok(sqlx::query_as::<_, CartLine>(
         "select ci.*, p.name as product_name, a.name as addon_name, t.tld,
                 case
@@ -385,11 +397,11 @@ pub async fn cart_lines(
          join carts c on c.id = ci.cart_id
          left join products p on p.id = ci.product_id
          left join product_pricing pp
-                on pp.product_id = ci.product_id and pp.currency = c.currency
+                on pp.product_id = ci.product_id and pp.currency = $3
                and pp.billing_cycle = ci.billing_cycle and pp.is_enabled
          left join product_addons a on a.id = ci.addon_id
          left join product_addon_pricing ap
-                on ap.addon_id = ci.addon_id and ap.currency = c.currency and ap.billing_cycle = ci.billing_cycle
+                on ap.addon_id = ci.addon_id and ap.currency = $3 and ap.billing_cycle = ci.billing_cycle
          left join lateral (
                 select tl.id, tl.tld from tlds tl
                 where ci.domain_name is not null and tl.tenant_id = ci.tenant_id and tl.is_active
@@ -397,7 +409,7 @@ pub async fn cart_lines(
                 order by length(tl.tld) desc limit 1
          ) t on true
          left join tld_pricing tp
-                on tp.tld_id = t.id and tp.currency = c.currency and tp.years = coalesce(ci.years, 1)
+                on tp.tld_id = t.id and tp.currency = $3 and tp.years = coalesce(ci.years, 1)
                and tp.action = case ci.item_type when 'domain_register' then 'register'
                                                  when 'domain_transfer' then 'transfer'
                                                  when 'domain_renew' then 'renew' end
@@ -406,8 +418,16 @@ pub async fn cart_lines(
     )
     .bind(tenant_id)
     .bind(cart_id)
-    .fetch_all(db)
-    .await?)
+    .bind(fx.base)
+    .fetch_all(&mut *conn)
+    .await?
+    .into_iter()
+    .map(|mut l| {
+        l.unit_price = fx.convert_opt(l.unit_price);
+        l.setup_fee = fx.convert_opt(l.setup_fee);
+        l
+    })
+    .collect())
 }
 
 /// Marks a cart as converted into `order_id`.

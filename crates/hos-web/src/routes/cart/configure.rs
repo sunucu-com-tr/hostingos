@@ -115,29 +115,38 @@ async fn load(state: &AppState, tenant: &Tenant, cart: &CartRow, slug: &str) -> 
         .await?
         .filter(|p| !p.is_retired)
         .ok_or(AppError::NotFound)?;
-    let cycles = catalog::product_pricing(&state.pool, tenant.id, product.id)
+    let cycles = catalog::product_pricing_in(&state.pool, tenant.id, product.id, cart.currency)
         .await?
         .into_iter()
-        .filter(|p| p.currency == cart.currency && p.is_enabled)
+        .filter(|p| p.is_enabled)
         .map(|p| (p.billing_cycle, p.price, p.setup_fee))
         .collect();
-    // Values priced only in other currencies are not offered (pricing
-    // would refuse them; they are never free).
-    let options =
-        catalog::product_config_options(&state.pool, tenant.id, product.id, cart.currency)
-            .await?
-            .into_iter()
-            .map(|mut o| {
-                o.values.retain(catalog::ConfigValueTag::offered);
-                o
-            })
-            .filter(|o| !o.option.is_hidden && !o.values.is_empty())
-            .collect();
-    let addons = catalog::addons_for_product(&state.pool, tenant.id, product.id, cart.currency)
-        .await?
-        .into_iter()
-        .filter(|a| a.addon.show_on_order && !a.addon.is_hidden)
-        .collect();
+    // Values without a base-currency price for a cycle another value has
+    // are not offered (pricing would refuse them; they are never free).
+    let options = catalog::product_config_options(
+        &mut *state.pool.acquire().await?,
+        tenant.id,
+        product.id,
+        cart.currency,
+    )
+    .await?
+    .into_iter()
+    .map(|mut o| {
+        o.values.retain(catalog::ConfigValueTag::offered);
+        o
+    })
+    .filter(|o| !o.option.is_hidden && !o.values.is_empty())
+    .collect();
+    let addons = catalog::addons_for_product(
+        &mut *state.pool.acquire().await?,
+        tenant.id,
+        product.id,
+        cart.currency,
+    )
+    .await?
+    .into_iter()
+    .filter(|a| a.addon.show_on_order && !a.addon.is_hidden)
+    .collect();
     Ok(Loaded {
         product,
         cycles,

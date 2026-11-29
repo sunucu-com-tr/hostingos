@@ -64,6 +64,11 @@ pub struct PlanChangeQuote {
     /// New recurring price per period (excl. tax).
     pub new_recurring_amount: Decimal,
     pub proration: Proration,
+    /// `new_recurring_amount` and the prorated difference in the base
+    /// currency, when the service is priced from it (else the amounts are
+    /// fixed in the service currency).
+    pub base_new_recurring_amount: Option<Decimal>,
+    pub base_amount: Option<Decimal>,
 }
 
 /// Result of [`Billing::order_plan_change`].
@@ -783,14 +788,46 @@ impl Billing {
             .first()
             .map(|l| l.list_recurring_amount)
             .ok_or_else(|| CoreError::Internal("empty plan quote".into()))?;
-        let proration = pricing::prorate(
+        let fx = hos_db::repo::fx::rate(&mut *conn, tenant_id, svc.currency).await?;
+        let new_base = quote
+            .base_line(0)
+            .map_or(new_recurring, |l| l.list_recurring_amount);
+        let old_base = hos_db::repo::fx::effective_base(
+            svc.base_recurring_amount,
             svc.recurring_amount,
-            new_recurring,
-            start,
-            end,
-            self.clock().today(),
             svc.currency,
-        )?;
+            fx.base,
+        );
+        let today = self.clock().today();
+        // A service priced from the base currency is prorated in it and the
+        // result converted (the invoice line keeps the base amount);
+        // an older service with a fixed price is prorated in its currency.
+        let (proration, base_amount) = match old_base {
+            Some(old) => {
+                let p = pricing::prorate(old, new_base, start, end, today, fx.base)?;
+                let base_amount = p.amount;
+                (
+                    pricing::Proration {
+                        credit: fx.convert(p.credit),
+                        charge: fx.convert(p.charge),
+                        amount: fx.convert(p.amount),
+                        ..p
+                    },
+                    Some(base_amount),
+                )
+            }
+            None => (
+                pricing::prorate(
+                    svc.recurring_amount,
+                    new_recurring,
+                    start,
+                    end,
+                    today,
+                    svc.currency,
+                )?,
+                None,
+            ),
+        };
         Ok(PlanChangeQuote {
             service_id,
             from_product_id: svc.product_id,
@@ -798,6 +835,8 @@ impl Billing {
             billing_cycle: cycle,
             new_recurring_amount: new_recurring,
             proration,
+            base_new_recurring_amount: Some(new_base),
+            base_amount,
         })
     }
 
@@ -895,6 +934,7 @@ impl Billing {
                         item_type: InvoiceItemType::Upgrade,
                         service_id: Some(service_id),
                         taxable: to_product.is_taxable,
+                        base_unit_price: q.base_amount,
                         ..NewInvoiceItem::manual(&description, q.proration.amount)
                     }],
                     taxes: taxes
@@ -927,6 +967,7 @@ impl Billing {
                 currency: svc.currency,
                 amount: q.proration.amount,
                 new_recurring_amount: q.new_recurring_amount,
+                base_new_recurring_amount: q.base_new_recurring_amount,
                 config_selections: svc.config_selections.clone(),
             },
         )
@@ -1106,13 +1147,21 @@ impl Billing {
                 reason: "plan change is no longer pending".into(),
             });
         }
+        // The new price follows the current rate when known in the base currency.
+        let new_recurring = match up.base_new_recurring_amount {
+            Some(base) => hos_db::repo::fx::rate_opt(&mut *tx, tenant_id, svc.currency)
+                .await?
+                .map_or(up.new_recurring_amount, |fx| fx.convert(base)),
+            None => up.new_recurring_amount,
+        };
         billing_support::change_service_plan(
             &mut *tx,
             tenant_id,
             svc.id,
             up.to_product_id,
             up.to_cycle,
-            up.new_recurring_amount,
+            new_recurring,
+            up.base_new_recurring_amount,
             None,
         )
         .await?;
@@ -1764,12 +1813,27 @@ impl Billing {
                 d.client_id,
                 d.currency,
                 start.max(self.clock().today()),
-                vec![crate::automation::domain_renewal_item(
-                    &d,
-                    years,
-                    start,
-                    d.recurring_amount * Decimal::from(years),
-                )],
+                vec![
+                    crate::automation::domain_renewal_item(
+                        &d,
+                        years,
+                        start,
+                        d.recurring_amount * Decimal::from(years),
+                    )
+                    .with_base(
+                        hos_db::repo::fx::rate_opt(self.pool(), tenant_id, d.currency)
+                            .await?
+                            .and_then(|fx| {
+                                hos_db::repo::fx::effective_base(
+                                    d.base_recurring_amount,
+                                    d.recurring_amount,
+                                    d.currency,
+                                    fx.base,
+                                )
+                            })
+                            .map(|b| b * Decimal::from(years)),
+                    ),
+                ],
             )
             .await?;
         tx.commit().await?;

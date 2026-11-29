@@ -127,6 +127,13 @@ pub fn new_state(pool: PgPool, config: AppConfig, mut web: WebConfig) -> AppStat
     }
     let state = AppState::new(pool, config, web).expect("state");
     state.billing.registry().set_mock_integrations_allowed(true);
+    // Tests never reach the exchange-rate service: rates stay as stored
+    // unless a test installs its own source.
+    state
+        .billing
+        .set_rate_source(std::sync::Arc::new(hos_billing::fx::StaticRates::failing(
+            "network disabled in tests",
+        )));
     state
 }
 

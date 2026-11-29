@@ -81,7 +81,7 @@ in-memory per process (see DEPLOYMENT.md, scaling).
 | Area | Endpoints |
 |---|---|
 | Meta | `GET /ping` (public), `GET /me`, `GET /stats/dashboard` |
-| Catalog | `GET /catalog` (public, `?currency=`; groups → products → prices + configurable options), `GET /tlds` (public), `GET /products`, `GET /products/{id}` |
+| Catalog | `GET /catalog` (public, `?currency=`; groups → products → prices + configurable options; amounts in another currency than the main one are converted with the current exchange rate), `GET /tlds` (public), `GET /products`, `GET /products/{id}` |
 | Clients | `GET/POST /clients`, `GET/PATCH /clients/{id}` |
 | Orders | `GET/POST /orders`, `POST /orders/quote`, `GET /orders/{id}` |
 | Quotes | `GET /quotes`, `GET /quotes/{id}` (staff `quotes.view`; a client key sees its own sent quotes), `POST /quotes/{id}/accept · decline` (client; a second answer → `409`) |

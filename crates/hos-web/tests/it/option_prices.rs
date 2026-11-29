@@ -1,13 +1,14 @@
-//! Configurable option prices per currency. Option values are priced in
-//! every currency separately (no conversion), like products:
+//! Configurable option prices. Like every price they are entered in the
+//! base currency only and converted with the exchange rate for the others:
 //!
-//! * the admin forms show and accept `price_<CUR>_<cycle>` for every active
-//!   currency; the older un-prefixed `price_<cycle>` still means the default
-//!   currency, an absent field leaves a price alone, an empty one clears it;
-//! * pricing refuses a value the cart currency does not price for the cycle
-//!   while another currency does (never free), keeps a value no currency
-//!   prices free, and treats an explicit zero in one currency as free in all;
-//! * the storefront does not offer a value priced only in other currencies.
+//! * the admin forms show and accept `price_<BASE>_<cycle>` only; the older
+//!   un-prefixed `price_<cycle>` still means the base currency, fields of
+//!   other currencies are ignored, an absent field leaves a price alone, an
+//!   empty one clears it;
+//! * pricing converts the base price (product and option together) into the
+//!   cart currency; a cycle the value has no price for is free, an explicit
+//!   zero is free;
+//! * the storefront offers every value in every currency.
 
 use crate::biz_support::{post, staff};
 use crate::common::TestApp;
@@ -22,7 +23,7 @@ use http::StatusCode;
 use rust_decimal::Decimal;
 use serde_json::json;
 
-/// The tenant's default currency and a second, active one.
+/// The base currency and a second, active one at rate 0.04 (manual).
 async fn currencies(app: &TestApp) -> (Currency, Currency) {
     let default = catalog::list_currencies(app.pool(), app.tenant_id, true)
         .await
@@ -45,7 +46,7 @@ async fn currencies(app: &TestApp) -> (Currency, Currency) {
             prefix: String::new(),
             suffix: format!(" {}", other.as_str()),
             decimals: 2,
-            exchange_rate: Decimal::ONE,
+            exchange_rate: Decimal::new(4, 2),
             is_default: false,
             sort_order: 5,
         },
@@ -58,11 +59,11 @@ async fn currencies(app: &TestApp) -> (Currency, Currency) {
     (default, other)
 }
 
-/// A product group page `/opsiyon-sunucular/opsiyon-vps` priced monthly and
-/// annually in both currencies, with an option group "RAM" attached.
+/// A product page `/opsiyon-sunucular/opsiyon-vps` priced monthly (500) and
+/// annually (5000) in the base currency, with an option group "RAM".
 async fn product_with_option(
     app: &TestApp,
-    (default, other): (Currency, Currency),
+    default: Currency,
 ) -> (ProductId, ConfigOptionGroupId, ConfigOptionId) {
     let group = catalog::create_product_group(
         app.pool(),
@@ -92,23 +93,18 @@ async fn product_with_option(
     )
     .await
     .expect("product");
-    for (cur, monthly, annual) in [(default, 600, 6000), (other, 20, 200)] {
-        for (cycle, price) in [
-            (BillingCycle::Monthly, monthly),
-            (BillingCycle::Annual, annual),
-        ] {
-            catalog::set_product_price(
-                app.pool(),
-                app.tenant_id,
-                product.id,
-                cur,
-                cycle,
-                Decimal::from(price),
-                Decimal::ZERO,
-            )
-            .await
-            .expect("price");
-        }
+    for (cycle, price) in [(BillingCycle::Monthly, 500), (BillingCycle::Annual, 5000)] {
+        catalog::set_product_price(
+            app.pool(),
+            app.tenant_id,
+            product.id,
+            default,
+            cycle,
+            Decimal::from(price),
+            Decimal::ZERO,
+        )
+        .await
+        .expect("price");
     }
     let options = catalog::create_config_option_group(app.pool(), app.tenant_id, "Kaynak", None)
         .await
@@ -188,17 +184,18 @@ async fn stored(
 }
 
 #[tokio::test]
-async fn option_value_prices_are_edited_in_every_currency() {
+async fn option_value_prices_are_entered_in_the_base_currency() {
     let Some(mut app) = TestApp::new().await else {
         return;
     };
     let (default, other) = currencies(&app).await;
-    let (_product, group, ram) = product_with_option(&app, (default, other)).await;
+    let (_product, group, ram) = product_with_option(&app, default).await;
     let csrf = staff(&mut app, "owner").await;
     let (d, o) = (default.as_str(), other.as_str());
     let page = format!("/admin/catalog/options/{group}");
 
-    // A new value with prices in both currencies.
+    // A new value: the base price is stored, another currency's field is
+    // ignored (it is derived from the base price).
     let r = post(
         &mut app,
         &format!("/admin/catalog/options/{group}/options/{ram}/values"),
@@ -208,7 +205,6 @@ async fn option_value_prices_are_edited_in_every_currency() {
             ("value", "8192"),
             (&format!("price_{d}_monthly"), "100"),
             (&format!("price_{o}_monthly"), "4"),
-            (&format!("price_{o}_annual"), ""),
         ],
     )
     .await;
@@ -221,85 +217,74 @@ async fn option_value_prices_are_edited_in_every_currency() {
         .and_then(|r| r.value_id)
         .expect("value created");
     let m = BillingCycle::Monthly;
-    let hundred = Decimal::from(100);
     assert_eq!(
         stored(&app, group, vid).await,
-        {
-            let mut v = vec![(default, m, hundred), (other, m, Decimal::from(4))];
-            v.sort_by_key(|(c, _, _)| c.as_str().to_owned());
-            v
-        },
-        "both currencies stored"
+        vec![(default, m, Decimal::from(100))],
+        "only the base price is stored"
     );
 
-    // The form shows one row per active currency with its stored prices.
+    // The form shows the base currency only.
     let res = app.get(&page).await;
     assert_eq!(res.status, StatusCode::OK, "{}", res.body);
-    for (name, value) in [
-        (format!("price_{d}_monthly"), "100"),
-        (format!("price_{o}_monthly"), "4"),
-        (format!("price_{o}_annual"), ""),
-    ] {
-        assert!(
-            res.body
-                .contains(&format!("name=\"{name}\" value=\"{value}\"")),
-            "{name} = {value:?} shown"
-        );
-    }
     assert!(
-        res.body.contains(&format!("name=\"setup_{o}_monthly\"")),
-        "setup fees kept per currency"
+        res.body
+            .contains(&format!("name=\"price_{d}_monthly\" value=\"100\"")),
+        "base price shown"
     );
+    assert!(res.body.contains(&format!("name=\"setup_{d}_monthly\"")));
     assert!(
-        !res.body.contains("name=\"price_monthly\""),
-        "no legacy names"
+        !res.body.contains(&format!("name=\"price_{o}_")),
+        "no field for another currency"
     );
 
-    // Older forms: the un-prefixed fields are the default currency and
-    // leave the other currency alone.
+    // Older forms: the un-prefixed fields are the base currency.
     let prices = format!("/admin/catalog/options/{group}/values/{vid}/prices");
     let r = post(&mut app, &prices, &csrf, &[("price_monthly", "120")]).await;
     assert_eq!(r.status, StatusCode::SEE_OTHER);
-    let rows = stored(&app, group, vid).await;
-    assert!(rows.contains(&(default, m, Decimal::from(120))), "{rows:?}");
-    assert!(rows.contains(&(other, m, Decimal::from(4))), "{rows:?}");
+    assert_eq!(
+        stored(&app, group, vid).await,
+        vec![(default, m, Decimal::from(120))]
+    );
 
-    // Prefixed fields: an empty one clears, a new one adds; the default
-    // currency is untouched when its fields are absent.
+    // An empty field clears, a new one adds; an absent one is left alone.
     let r = post(
         &mut app,
         &prices,
         &csrf,
         &[
-            (&format!("price_{o}_monthly"), ""),
-            (&format!("price_{o}_quarterly"), "10.5"),
-            (&format!("setup_{o}_quarterly"), "2"),
+            (&format!("price_{d}_quarterly"), "10.5"),
+            (&format!("setup_{d}_quarterly"), "2"),
         ],
     )
     .await;
     assert_eq!(r.status, StatusCode::SEE_OTHER);
     let rows = stored(&app, group, vid).await;
-    assert!(
-        !rows.iter().any(|(c, cy, _)| *c == other && *cy == m),
-        "{rows:?}"
-    );
-    assert!(
-        rows.contains(&(other, BillingCycle::Quarterly, Decimal::new(105, 1))),
-        "{rows:?}"
-    );
     assert!(rows.contains(&(default, m, Decimal::from(120))), "{rows:?}");
+    assert!(
+        rows.contains(&(default, BillingCycle::Quarterly, Decimal::new(105, 1))),
+        "{rows:?}"
+    );
+    let r = post(
+        &mut app,
+        &prices,
+        &csrf,
+        &[(&format!("price_{d}_quarterly"), "")],
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER);
+    assert_eq!(
+        stored(&app, group, vid).await,
+        vec![(default, m, Decimal::from(120))]
+    );
 
-    // An invalid amount in any currency changes nothing.
+    // An invalid amount changes nothing.
     let before = stored(&app, group, vid).await;
     for bad in ["-1", "abc"] {
         let r = post(
             &mut app,
             &prices,
             &csrf,
-            &[
-                (&format!("price_{d}_monthly"), "130"),
-                (&format!("price_{o}_monthly"), bad),
-            ],
+            &[(&format!("price_{d}_monthly"), bad)],
         )
         .await;
         assert_eq!(r.status, StatusCode::SEE_OTHER);
@@ -310,22 +295,18 @@ async fn option_value_prices_are_edited_in_every_currency() {
 }
 
 #[tokio::test]
-async fn option_value_without_price_in_the_cart_currency_is_not_free() {
+async fn option_value_prices_follow_the_exchange_rate() {
     let Some(mut app) = TestApp::new().await else {
         return;
     };
     let (default, other) = currencies(&app).await;
-    let (product, _group, ram) = product_with_option(&app, (default, other)).await;
+    let (product, _group, ram) = product_with_option(&app, default).await;
     let m = BillingCycle::Monthly;
-    // Sorted first, so the configure page would preselect it.
-    let only_default = value(&app, ram, "opt-only-default", 0).await;
-    price(&app, only_default, default, m, 100).await;
-    let both = value(&app, ram, "opt-both-currencies", 1).await;
-    price(&app, both, default, m, 100).await;
-    price(&app, both, other, m, 4).await;
-    let zero = value(&app, ram, "opt-zero-in-default", 2).await;
+    let priced = value(&app, ram, "opt-priced", 0).await;
+    price(&app, priced, default, m, 100).await;
+    let zero = value(&app, ram, "opt-zero", 1).await;
     price(&app, zero, default, m, 0).await;
-    let unpriced = value(&app, ram, "opt-never-priced", 3).await;
+    let unpriced = value(&app, ram, "opt-never-priced", 2).await;
 
     let quote = |cur: Currency, cycle: BillingCycle, vid: ConfigOptionValueId| {
         let billing = app.state.billing.clone();
@@ -350,44 +331,34 @@ async fn option_value_without_price_in_the_cart_currency_is_not_free() {
         }
     };
 
-    // Priced in the default currency only: charged there, refused (never
-    // free) in the other one.
-    assert_eq!(
-        quote(default, m, only_default).await.unwrap(),
-        Decimal::from(700)
-    );
-    let err = quote(other, m, only_default)
-        .await
-        .expect_err("not free in the other currency");
-    let msg = err.to_string();
-    assert!(
-        msg.contains("opt-only-default")
-            && msg.contains("not available")
-            && msg.contains(other.as_str()),
-        "{msg}"
-    );
-    // A cycle no currency prices stays free in every currency.
+    // (500 + 100) in the base currency; × 0.04 in the other one.
+    assert_eq!(quote(default, m, priced).await.unwrap(), Decimal::from(600));
+    assert_eq!(quote(other, m, priced).await.unwrap(), Decimal::from(24));
+    // A cycle the value has no price for is free: 5000 × 0.04.
     let a = BillingCycle::Annual;
-    assert_eq!(
-        quote(other, a, only_default).await.unwrap(),
-        Decimal::from(200)
-    );
-    assert_eq!(
-        quote(default, a, only_default).await.unwrap(),
-        Decimal::from(6000)
-    );
-    // Priced in both: each currency its own price.
-    assert_eq!(quote(other, m, both).await.unwrap(), Decimal::from(24));
-    assert_eq!(quote(default, m, both).await.unwrap(), Decimal::from(700));
-    // An explicit zero is free in any currency; no price rows at all = free.
+    assert_eq!(quote(other, a, priced).await.unwrap(), Decimal::from(200));
+    // An explicit zero and no price rows at all are free in every currency.
     assert_eq!(quote(other, m, zero).await.unwrap(), Decimal::from(20));
     assert_eq!(quote(other, m, unpriced).await.unwrap(), Decimal::from(20));
     assert_eq!(
         quote(default, m, unpriced).await.unwrap(),
-        Decimal::from(600)
+        Decimal::from(500)
     );
 
-    // The storefront does not offer the value in the other currency.
+    // A new rate (with a margin) applies at once.
+    sqlx::query(
+        "update currencies set exchange_rate = 0.05, margin_percent = 10
+          where tenant_id = $1 and code = $2",
+    )
+    .bind(app.tenant_id)
+    .bind(other)
+    .execute(app.pool())
+    .await
+    .unwrap();
+    // 600 × 0.05 × 1.1 = 33
+    assert_eq!(quote(other, m, priced).await.unwrap(), Decimal::from(33));
+
+    // The storefront offers every value in the other currency too.
     app.cookies
         .insert("hos_currency".into(), other.as_str().into());
     for path in [
@@ -396,18 +367,10 @@ async fn option_value_without_price_in_the_cart_currency_is_not_free() {
     ] {
         let res = app.get(path).await;
         assert_eq!(res.status, StatusCode::OK, "{path}: {}", res.body);
-        assert!(
-            !res.body.contains("opt-only-default"),
-            "{path}: not offered"
-        );
-        assert!(res.body.contains("opt-both-currencies"), "{path}: offered");
-        assert!(res.body.contains("opt-never-priced"), "{path}: free value");
+        for v in ["opt-priced", "opt-zero", "opt-never-priced"] {
+            assert!(res.body.contains(v), "{path}: {v} offered");
+        }
     }
-    // …but still is in the default currency.
-    app.cookies
-        .insert("hos_currency".into(), default.as_str().into());
-    let res = app.get("/opsiyon-sunucular/opsiyon-vps").await;
-    assert!(res.body.contains("opt-only-default"));
 
     app.cleanup().await;
 }

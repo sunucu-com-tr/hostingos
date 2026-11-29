@@ -944,7 +944,71 @@ pub enum PriceTarget {
     ConfigValue,
 }
 
-/// One price per currency × cycle; `None` = cycle disabled.
+/// Whether `currency` is the base currency of `t` (the only one prices are
+/// kept for; others are derived with the exchange rate).
+async fn is_base(conn: &mut PgConnection, t: TenantId, currency: &str) -> DbResult<bool> {
+    Ok(
+        sqlx::query_scalar::<_, bool>(&format!("select $2 = {}", super::fx::BASE_CURRENCY_SQL))
+            .bind(t)
+            .bind(currency)
+            .fetch_one(&mut *conn)
+            .await?,
+    )
+}
+
+/// A price imported in another currency than the base one: kept in
+/// `currency_price_archive` (nothing reads it; `hostingos currency
+/// set-base` can make that currency the base one with these prices).
+#[allow(clippy::too_many_arguments)]
+async fn archive_price(
+    conn: &mut PgConnection,
+    t: TenantId,
+    kind: &str,
+    item_id: Uuid,
+    currency: &str,
+    cycle: Option<&str>,
+    tld: Option<(&str, i16)>,
+    price: Option<(Decimal, Decimal)>,
+) -> DbResult<()> {
+    let (action, years) = tld.map_or((None, None), |(a, y)| (Some(a), Some(y)));
+    sqlx::query(
+        "delete from currency_price_archive
+          where tenant_id = $1 and kind = $2 and item_id = $3 and currency = $4
+            and billing_cycle is not distinct from $5 and action is not distinct from $6
+            and years is not distinct from $7",
+    )
+    .bind(t)
+    .bind(kind)
+    .bind(item_id)
+    .bind(currency)
+    .bind(cycle)
+    .bind(action)
+    .bind(years)
+    .execute(&mut *conn)
+    .await?;
+    if let Some((p, s)) = price {
+        sqlx::query(
+            "insert into currency_price_archive
+                    (tenant_id, kind, item_id, currency, billing_cycle, action, years, price, setup_fee, is_enabled)
+             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, true)",
+        )
+        .bind(t)
+        .bind(kind)
+        .bind(item_id)
+        .bind(currency)
+        .bind(cycle)
+        .bind(action)
+        .bind(years)
+        .bind(p)
+        .bind(s)
+        .execute(&mut *conn)
+        .await?;
+    }
+    Ok(())
+}
+
+/// One price per currency × cycle; `None` = cycle disabled. Prices in
+/// another currency than the base one go to `currency_price_archive`.
 pub async fn upsert_price(
     conn: &mut PgConnection,
     t: TenantId,
@@ -954,6 +1018,14 @@ pub async fn upsert_price(
     cycle: &str,
     price: Option<(Decimal, Decimal)>,
 ) -> DbResult<()> {
+    if !is_base(conn, t, currency).await? {
+        let kind = match target {
+            PriceTarget::Product => "product",
+            PriceTarget::Addon => "addon",
+            PriceTarget::ConfigValue => "option_value",
+        };
+        return archive_price(conn, t, kind, owner_id, currency, Some(cycle), None, price).await;
+    }
     match target {
         PriceTarget::Product => {
             let (p, s) = price.unwrap_or((Decimal::ZERO, Decimal::ZERO));
@@ -1311,7 +1383,8 @@ pub async fn upsert_tld(
     run_upsert(q, conn, "tlds").await
 }
 
-/// One TLD price (`None` removes it).
+/// One TLD price (`None` removes it). Prices in another currency than the
+/// base one go to `currency_price_archive`.
 pub async fn upsert_tld_price(
     conn: &mut PgConnection,
     t: TenantId,
@@ -1321,6 +1394,20 @@ pub async fn upsert_tld_price(
     years: i16,
     price: Option<Decimal>,
 ) -> DbResult<()> {
+    if !is_base(conn, t, currency).await? {
+        let price = price.map(|p| (p, Decimal::ZERO));
+        return archive_price(
+            conn,
+            t,
+            "tld",
+            tld_id,
+            currency,
+            None,
+            Some((action, years)),
+            price,
+        )
+        .await;
+    }
     match price {
         Some(p) => {
             sqlx::query(

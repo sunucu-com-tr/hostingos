@@ -334,6 +334,7 @@
     "due": "Due",
     "empty": "No invoices found",
     "empty_text": "No invoices match this filter.",
+    "fx_floating": "Prices are set in {base}: this amount follows the exchange rate until the invoice is paid, and the rate is fixed with the payment.",
     "installment_n": "{count} installments",
     "installments_for": "Installments with {gateway}",
     "installments_invalid": "Choose a valid number of installments.",

@@ -439,6 +439,14 @@ message endpoint) is described in [API.md](API.md#incoming-e-mail-ticket-piping)
 4. **Configure** payment gateways, servers, registrars and mail under
    Integrations, then products and prices in the catalogue. Add further
    staff accounts under Staff, each with a role.
+
+   The currency given to `setup` is the main currency: every price is
+   entered in it, and the other currencies under Billing → Currencies are
+   converted with their exchange rate (automatic TCMB forex selling rate,
+   checked twice a day, or manual) plus an optional margin. To make another
+   currency the main one, run `hostingos currency set-base <CODE>` (a dry
+   run) and then `hostingos currency set-base <CODE> --apply` before the
+   first order.
 5. **Server pages.** Only the owner sees Server in the admin menu:
    `/admin/server` shows the version, uptime, database, migrations and
    health; `/admin/server/updates` holds the update checks, installing an
@@ -579,6 +587,48 @@ only move forward and are applied before the new version serves requests.
 In-place installs refuse releases that are not signed with a trusted key.
 No signing key exists yet, so this path works from the first signed
 release on. Details: [UPDATES.md](UPDATES.md).
+
+### Prices in one main currency (migration 0054)
+
+From this version every price is entered in the main currency (the
+default currency under Billing → Currencies); other currencies are
+converted with the exchange rate plus an optional margin. The migration:
+
+- keeps the prices in the main currency as they are;
+- moves prices entered in other currencies to an archive table: they are
+  no longer shown or charged, but `hostingos currency set-base` can bring
+  them back (below);
+- switches the other currencies the central bank (TCMB) publishes to its
+  automatic forex selling rate (checked at 09:05 and 16:05, and with
+  "Update rates now"; margin 0) and leaves the others manual at their
+  current rate;
+- leaves invoices, payments and services as they are: unpaid invoices in
+  another currency keep their amounts, services in another currency renew
+  at their current price.
+
+After the upgrade a product, add-on, option value or TLD without a price
+in the main currency cannot be ordered until it has one. Check Billing →
+Currencies (rate source, margin, last update) and the prices.
+
+To sell with another main currency, for example a company created with
+TRY whose USD prices are the real ones, switch before the first order,
+invoice or payment:
+
+```sh
+hostingos currency set-base USD           # dry run: shows what would change
+hostingos currency set-base USD --apply   # makes the change
+```
+
+(Compose: `docker compose --env-file .env.production run --rm app currency
+set-base USD`.) Prices entered earlier in the new main currency are used;
+the others are converted from the old main currency at the current rate,
+and every rate is rebased (TRY then follows USD). Fixed coupon amounts and
+minimum order amounts are converted; amounts in the billing settings (late
+fee, add-funds limits, affiliate amounts) are listed for you to review.
+The storefront's default currency (Settings → Localization) stays as it
+is. The command, like "Make main currency" on the currencies page, refuses
+once the company has invoices, payments, credit, orders, services, domains
+or quotes.
 
 ## Troubleshooting
 

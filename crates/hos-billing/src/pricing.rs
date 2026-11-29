@@ -374,12 +374,24 @@ pub struct Quote {
     pub tax_total: Decimal,
     pub total: Decimal,
     pub recurring: Vec<RecurringTotal>,
+    /// Conversion factor from the base currency (`None`: the quote is in the
+    /// base currency).
+    pub fx_rate: Option<Decimal>,
+    /// The same quote in the base currency, when this one was converted
+    /// from it ([`convert_quote`]): line `i` here is line `i` there.
+    #[serde(skip)]
+    pub base: Option<Box<Quote>>,
 }
 
 impl Quote {
     /// Total as money.
     pub fn total_money(&self) -> Money {
         Money::new(self.total, self.currency)
+    }
+
+    /// Line `i` in the base currency, when the quote was converted.
+    pub fn base_line(&self, i: usize) -> Option<&QuoteLine> {
+        self.base.as_ref().and_then(|b| b.lines.get(i))
     }
 
     /// Tax lines for `hos_db::repo::invoices::NewInvoice::taxes`.
@@ -613,50 +625,19 @@ pub fn price(input: &PricingInput) -> Result<Quote, CoreError> {
     }
 
     // 4. taxes exactly as the invoice computes them
-    let mut totals_lines = Vec::with_capacity(lines.len() * 3);
-    for l in &lines {
-        totals_lines.push(TotalsLine {
-            amount: l.base_amount,
-            taxable: l.taxable,
-            is_discount: false,
-        });
-        if !l.setup_fee.is_zero() {
-            totals_lines.push(TotalsLine {
-                amount: l.setup_fee,
-                taxable: l.taxable,
-                is_discount: false,
-            });
-        }
-        if !l.discount.is_zero() {
-            totals_lines.push(TotalsLine {
-                amount: -l.discount,
-                taxable: l.taxable,
-                is_discount: true,
-            });
-        }
-    }
-    let totals_taxes: Vec<TotalsTax> = input
+    let rates: Vec<QuoteTax> = input
         .taxes
         .iter()
-        .map(|t| TotalsTax {
-            rate: t.rate,
-            is_compound: t.is_compound,
-        })
-        .collect();
-    let totals = compute_totals(cur, &totals_lines, &totals_taxes);
-    let taxes = input
-        .taxes
-        .iter()
-        .zip(&totals.taxes)
-        .map(|(t, (base, amount))| QuoteTax {
+        .map(|t| QuoteTax {
             tax_rule_id: t.tax_rule_id,
             name: t.name.clone(),
             rate: t.rate,
             is_compound: t.is_compound,
-            taxable_amount: *base,
-            tax_amount: *amount,
+            taxable_amount: Decimal::ZERO,
+            tax_amount: Decimal::ZERO,
         })
         .collect();
+    let (totals, taxes) = quote_taxes(cur, &lines, &rates);
 
     // 5. recurring summary
     let mut recurring: Vec<RecurringTotal> = Vec::new();
@@ -702,7 +683,144 @@ pub fn price(input: &PricingInput) -> Result<Quote, CoreError> {
         tax_total: totals.tax_total,
         total: totals.total,
         recurring,
+        fx_rate: None,
+        base: None,
     })
+}
+
+/// Tax lines of `lines` exactly as the invoice computes them (base amount,
+/// setup fee and discount of each line are separate invoice lines).
+fn quote_taxes(
+    currency: Currency,
+    lines: &[QuoteLine],
+    taxes: &[QuoteTax],
+) -> (hos_db::repo::invoices::InvoiceTotals, Vec<QuoteTax>) {
+    let mut totals_lines = Vec::with_capacity(lines.len() * 3);
+    for l in lines {
+        totals_lines.push(TotalsLine {
+            amount: l.base_amount,
+            taxable: l.taxable,
+            is_discount: false,
+        });
+        if !l.setup_fee.is_zero() {
+            totals_lines.push(TotalsLine {
+                amount: l.setup_fee,
+                taxable: l.taxable,
+                is_discount: false,
+            });
+        }
+        if !l.discount.is_zero() {
+            totals_lines.push(TotalsLine {
+                amount: -l.discount,
+                taxable: l.taxable,
+                is_discount: true,
+            });
+        }
+    }
+    let totals_taxes: Vec<TotalsTax> = taxes
+        .iter()
+        .map(|t| TotalsTax {
+            rate: t.rate,
+            is_compound: t.is_compound,
+        })
+        .collect();
+    let totals = compute_totals(currency, &totals_lines, &totals_taxes);
+    let out = taxes
+        .iter()
+        .zip(&totals.taxes)
+        .map(|(t, (base, amount))| QuoteTax {
+            taxable_amount: *base,
+            tax_amount: *amount,
+            ..t.clone()
+        })
+        .collect();
+    (totals, out)
+}
+
+/// A quote priced in the base currency, converted to `fx.target`.
+///
+/// Every line component is converted on its own, exactly as the invoice
+/// derives its lines from their base amounts: unit price
+/// `fx.convert(unit)` (line amount `round(quantity × unit)`), setup fee and
+/// discount `fx.convert(…)`; renewal prices `fx.convert(…)`. Taxes are then
+/// computed on the converted lines like the invoice computes them, so the
+/// converted total is the total of the invoice created from it. The base
+/// quote is kept in [`Quote::base`].
+pub fn convert_quote(base: Quote, fx: &hos_core::fx::FxRate) -> Quote {
+    if fx.is_identity() {
+        return base;
+    }
+    let cur = fx.target;
+    let lines: Vec<QuoteLine> = base
+        .lines
+        .iter()
+        .map(|l| {
+            let unit = fx.convert(l.unit_price);
+            let base_amount = round_money(Decimal::from(l.quantity) * unit, cur);
+            let setup_fee = fx.convert(l.setup_fee);
+            let discount = fx.convert(l.discount);
+            QuoteLine {
+                unit_price: unit,
+                base_amount,
+                setup_fee,
+                discount,
+                amount: base_amount + setup_fee - discount,
+                list_recurring_amount: fx.convert(l.list_recurring_amount),
+                recurring_amount: fx.convert(l.recurring_amount),
+                config_options: l
+                    .config_options
+                    .iter()
+                    .map(|c| ConfigOptionCharge {
+                        price: fx.convert(c.price),
+                        setup_fee: fx.convert(c.setup_fee),
+                        ..c.clone()
+                    })
+                    .collect(),
+                ..l.clone()
+            }
+        })
+        .collect();
+    let (totals, taxes) = quote_taxes(cur, &lines, &base.taxes);
+    let mut recurring: Vec<RecurringTotal> = Vec::new();
+    for l in &lines {
+        let months = match (l.billing_cycle, l.years) {
+            (Some(c), _) => c.months(),
+            (None, Some(y)) if y > 0 => u32::try_from(y).ok().map(|y| y * 12),
+            _ => None,
+        };
+        let Some(months) = months else { continue };
+        if l.recurring_amount.is_zero() {
+            continue;
+        }
+        match recurring.iter_mut().find(|r| r.months == months) {
+            Some(r) => r.amount += l.recurring_amount,
+            None => recurring.push(RecurringTotal {
+                months,
+                amount: l.recurring_amount,
+            }),
+        }
+    }
+    recurring.sort_by_key(|r| r.months);
+    let coupon = base.coupon.clone().map(|c| AppliedCoupon {
+        discount: lines.iter().map(|l| l.discount).sum(),
+        ..c
+    });
+    Quote {
+        currency: cur,
+        setup_total: lines.iter().map(|l| l.setup_fee).sum(),
+        lines,
+        coupon,
+        coupon_error: base.coupon_error.clone(),
+        prices_include_tax: base.prices_include_tax,
+        subtotal: totals.subtotal,
+        discount_total: totals.discount_total,
+        taxes,
+        tax_total: totals.tax_total,
+        total: totals.total,
+        recurring,
+        fx_rate: Some(fx.factor),
+        base: Some(Box::new(base)),
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1415,6 +1533,8 @@ impl Billing {
             },
         };
         let taxes = tax_rates(conn, tenant_id, &tax_ctx).await?;
+        // Everything is priced in the base currency, then converted.
+        let fx = hos_db::repo::fx::rate(&mut *conn, tenant_id, req.currency).await?;
 
         let parents: Vec<Option<usize>> = req.items.iter().map(|i| i.parent).collect();
         let order = parent_first_order(&parents)?;
@@ -1424,7 +1544,7 @@ impl Billing {
         }
         let mut resolver = Resolver {
             tenant_id,
-            currency: req.currency,
+            currency: fx.base,
             locale,
             settings: &settings,
             products: HashMap::new(),
@@ -1451,6 +1571,17 @@ impl Billing {
                                 hos_db::repo::bundles::coupon_items(&mut *conn, tenant_id, c.id)
                                     .await?;
                         }
+                        // A fixed amount defined in another currency (before
+                        // prices moved to the base currency) is applied as its
+                        // base-currency equivalent at today's rate.
+                        if let Some(cc) = spec.currency.filter(|cc| *cc != fx.base)
+                            && let Some(cfx) =
+                                hos_db::repo::fx::rate_opt(&mut *conn, tenant_id, cc).await?
+                        {
+                            spec.value /= cfx.factor;
+                            spec.min_order_amount = spec.min_order_amount.map(|m| m / cfx.factor);
+                            spec.currency = Some(fx.base);
+                        }
                         (Some(spec), None)
                     }
                     Err(e) => (None, Some(e)),
@@ -1459,7 +1590,7 @@ impl Billing {
             _ => (None, None),
         };
         let mut quote = price(&PricingInput {
-            currency: req.currency,
+            currency: fx.base,
             lines,
             coupon,
             taxes,
@@ -1468,7 +1599,7 @@ impl Billing {
         if quote.coupon_error.is_none() {
             quote.coupon_error = coupon_error;
         }
-        Ok(quote)
+        Ok(convert_quote(quote, &fx))
     }
 }
 
@@ -1648,6 +1779,45 @@ mod tests {
         // Tax on the rounded base: 2.02 × 20 % = 0.404 → 0.40.
         assert_eq!(q.tax_total, dec!(0.40));
         assert_eq!(q.total, dec!(2.42));
+    }
+
+    #[test]
+    fn converted_quote_matches_the_invoice_lines() {
+        // 999.90 TRY + 49.90 setup, 10 % off everything, 20 % KDV; USD at
+        // 0.0197256167 with a 2.5 % margin (factor 0.0202187571).
+        let p = ProductId::new();
+        let mut line = PriceLine::product(p, BillingCycle::Monthly, dec!(999.90));
+        line.setup_fee = dec!(49.90);
+        let mut i = input(vec![line], kdv(), false);
+        let mut c = CouponSpec::simple("ALL", DiscountType::Percent, dec!(10));
+        c.applies_to_setup = true;
+        c.recurring = true;
+        i.coupon = Some(c);
+        let base = price(&i).unwrap();
+        let fx =
+            hos_core::fx::FxRate::new(Currency::TRY, Currency::USD, dec!(0.0197256167), dec!(2.5))
+                .unwrap();
+        assert_eq!(fx.factor, dec!(0.0202187571));
+        let q = convert_quote(base.clone(), &fx);
+        assert_eq!(q.currency, Currency::USD);
+        assert_eq!(q.fx_rate, Some(fx.factor));
+        let l = &q.lines[0];
+        // Every component converted on its own, as the invoice lines are.
+        assert_eq!(l.unit_price, dec!(20.22));
+        assert_eq!(l.setup_fee, dec!(1.01));
+        assert_eq!(l.discount, fx.convert(base.lines[0].discount));
+        assert_eq!(l.discount, dec!(2.12));
+        assert_eq!(l.recurring_amount, fx.convert(dec!(899.91)));
+        // Taxes on the converted lines: (20.22 + 1.01 − 2.12) × 20 %.
+        assert_eq!(q.subtotal, dec!(19.11));
+        assert_eq!(q.tax_total, dec!(3.82));
+        assert_eq!(q.total, dec!(22.93));
+        assert_eq!(q.coupon.as_ref().unwrap().discount, dec!(2.12));
+        assert_eq!(q.base_line(0).unwrap().unit_price, dec!(999.90));
+        // The identity conversion changes nothing.
+        let same = convert_quote(base.clone(), &hos_core::fx::FxRate::identity(Currency::TRY));
+        assert_eq!(same.total, base.total);
+        assert!(same.fx_rate.is_none() || same.fx_rate == Some(Decimal::ONE));
     }
 
     #[test]

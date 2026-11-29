@@ -395,7 +395,14 @@ async fn addon_offers(
     current: &[service_repo::ServiceAddonRow],
 ) -> AppResult<Vec<AddonOffer>> {
     let mut out = Vec::new();
-    for c in catalog::addons_for_product(&state.pool, tenant.id, s.product_id, s.currency).await? {
+    for c in catalog::addons_for_product(
+        &mut *state.pool.acquire().await?,
+        tenant.id,
+        s.product_id,
+        s.currency,
+    )
+    .await?
+    {
         let a = &c.addon;
         if current.iter().any(|x| {
             x.addon_id == a.id

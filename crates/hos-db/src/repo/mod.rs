@@ -42,6 +42,7 @@
 //! | [`downloads`] | download_categories, downloads, download_files, download_products |
 //! | [`bundles`] | product_bundles, product_bundle_items (+ their coupons) |
 //! | [`mail_inbound`] | mail_inbound_settings, ticket_reply_tokens, mail_inbound_messages (e-mail piping) |
+//! | [`fx`] | base currency, exchange-rate settings / checks of currencies, currency_price_archive, re-pricing of recurring amounts, base-currency switch |
 //! | [`updates`] | update_state, update_releases, update_runs, update_trusted_keys, platform_notifications (self-update, maintenance flag, update advisory lock) |
 
 pub mod admin;
@@ -60,6 +61,7 @@ pub mod domains;
 pub mod downloads;
 pub mod einvoice;
 pub mod fraud;
+pub mod fx;
 pub mod idempotency;
 pub mod identity;
 pub mod import;

@@ -12,9 +12,10 @@ use hos_core::domain::IntegrationCategory;
 use hos_core::ids::{CouponId, IntegrationId, ProductId, TaxRuleId};
 use hos_core::money::{BillingCycle, Currency};
 use hos_db::Page;
-use hos_db::enums::DiscountType;
+use hos_db::enums::{DiscountType, RateSource};
 use hos_db::repo::admin::{self as arepo, AttemptRow, CouponUpdate};
 use hos_db::repo::catalog::{self, CouponInput, CouponRow, CurrencyInput, CurrencyRow, TaxRuleRow};
+use hos_db::repo::fx::{self as fxrepo, RateSettings};
 use hos_db::repo::integrations::{self, IntegrationRow};
 use hos_db::repo::webhooks::WebhookInRow;
 use rust_decimal::Decimal;
@@ -25,6 +26,7 @@ use uuid::Uuid;
 use super::common::{self, Audit, FormData, Ui as _, done, failed};
 use crate::error::{AppError, AppResult};
 use crate::extract::{PageQuery, RequirePermission, perm};
+use crate::flash::{self, SetFlash};
 use crate::state::AppState;
 use crate::tenant::Tenant;
 use crate::view::{PageCtx, Pager, render};
@@ -45,6 +47,7 @@ pub(super) fn routes() -> Router<AppState> {
             "/admin/billing/currencies",
             get(currencies).post(currency_save),
         )
+        .route("/admin/billing/currencies/refresh", post(currency_refresh))
         .route(
             "/admin/billing/currencies/{code}/default",
             post(currency_default),
@@ -310,7 +313,13 @@ async fn coupon_page(
     .into_iter()
     .map(|p| (p.id.to_string(), p.name))
     .collect();
-    let currencies = catalog::list_currencies(&state.pool, tenant.id, false).await?;
+    // Fixed amounts are entered in the base currency (an older coupon keeps
+    // showing its own currency).
+    let currencies = catalog::list_currencies(&state.pool, tenant.id, false)
+        .await?
+        .into_iter()
+        .filter(|c| c.is_default || c.code.as_str() == form.currency)
+        .collect();
     let page = CouponFormPage {
         ctx,
         id,
@@ -681,8 +690,51 @@ async fn tax_delete(
 struct CurrenciesPage {
     ctx: PageCtx,
     rows: Vec<CurrencyRow>,
+    /// The base (main) currency: every price is entered in it.
+    base: Currency,
 }
 crate::page!(CurrenciesPage);
+
+impl CurrenciesPage {
+    /// Whether the central bank publishes a rate of `c` against the base.
+    fn tcmb_ok(&self, c: &CurrencyRow) -> bool {
+        fxrepo::tcmb_supported(c.code) && fxrepo::tcmb_supported(self.base)
+    }
+
+    /// `(value, label)` pairs of the rate sources `c` may use.
+    fn sources(&self, c: &CurrencyRow) -> Vec<(String, String)> {
+        let mut out = vec![(
+            RateSource::Manual.as_str().to_owned(),
+            self.t("admin.currencies.source_manual"),
+        )];
+        if self.tcmb_ok(c) {
+            out.push((
+                RateSource::Tcmb.as_str().to_owned(),
+                self.t("admin.currencies.source_tcmb"),
+            ));
+        }
+        out
+    }
+
+    /// Label of the rate source of `c`.
+    fn source_label(&self, c: &CurrencyRow) -> String {
+        self.t(match c.rate_source {
+            RateSource::Tcmb => "admin.currencies.source_tcmb",
+            RateSource::Manual => "admin.currencies.source_manual",
+        })
+    }
+
+    /// The rate clients are charged with (rate plus margin).
+    fn applied(&self, c: &CurrencyRow) -> String {
+        c.fx_from(self.base)
+            .map(|f| f.factor.normalize().to_string())
+            .unwrap_or_default()
+    }
+
+    fn has_margin(&self, c: &CurrencyRow) -> bool {
+        !c.margin_percent.is_zero()
+    }
+}
 
 async fn currencies(
     State(state): State<AppState>,
@@ -691,11 +743,14 @@ async fn currencies(
     mut ctx: PageCtx,
 ) -> AppResult<Response> {
     let rows = catalog::list_currencies(&state.pool, tenant.id, false).await?;
+    let base = fxrepo::base_currency(&state.pool, tenant.id).await?;
     let title = ctx.t("admin.currencies.title");
     common::page(&mut ctx, &staff, &title, &[]);
-    render(&CurrenciesPage { ctx, rows })
+    render(&CurrenciesPage { ctx, rows, base })
 }
 
+/// Adds a currency or changes its format and rate settings (the add form
+/// and the rate form of each row).
 async fn currency_save(
     State(state): State<AppState>,
     tenant: Tenant,
@@ -708,11 +763,66 @@ async fn currency_save(
     let Ok(code) = f.text("code", 3).to_uppercase().parse::<Currency>() else {
         return Ok(failed(&ctx, back, ctx.t("admin.currencies.invalid_code")));
     };
-    let rate = match f.decimal("exchange_rate") {
-        Ok(Some(r)) if r > Decimal::ZERO => r,
+    let existing = catalog::get_currency(&state.pool, tenant.id, code).await?;
+    let is_default = existing.as_ref().is_some_and(|c| c.is_default);
+    let source = match f.text("rate_source", 16).as_str() {
+        "" => existing
+            .as_ref()
+            .map_or(RateSource::Manual, |c| c.rate_source),
+        s => match s.parse::<RateSource>() {
+            Ok(s) => s,
+            Err(_) => return Ok(failed(&ctx, back, ctx.t("admin.common.invalid_value"))),
+        },
+    };
+    let margin = match f.decimal("margin_percent") {
+        Ok(Some(m)) if (Decimal::ZERO..=Decimal::ONE_HUNDRED).contains(&m) => m,
+        Ok(None) => existing
+            .as_ref()
+            .map_or(Decimal::ZERO, |c| c.margin_percent),
+        _ => return Ok(failed(&ctx, back, ctx.t("admin.currencies.invalid_margin"))),
+    };
+    let manual_rate = match f.decimal("exchange_rate") {
+        Ok(Some(r)) if r > Decimal::ZERO => Some(r),
+        Ok(None) => None,
         _ => return Ok(failed(&ctx, back, ctx.t("admin.common.invalid_amount"))),
     };
-    let existing = catalog::get_currency(&state.pool, tenant.id, code).await?;
+    if source == RateSource::Tcmb && !is_default {
+        let base = fxrepo::base_currency(&state.pool, tenant.id).await?;
+        if !fxrepo::tcmb_supported(code) || !fxrepo::tcmb_supported(base) {
+            return Ok(failed(
+                &ctx,
+                back,
+                ctx.tv2(
+                    "admin.currencies.tcmb_unsupported",
+                    "code",
+                    code,
+                    "base",
+                    base,
+                ),
+            ));
+        }
+    }
+    // The rate a new currency starts with: the one entered, else (automatic)
+    // the one the central bank publishes now. An existing currency keeps its
+    // rate here; a change goes through `set_currency_rate` below, which
+    // re-prices what follows it.
+    let initial_rate = match (&existing, manual_rate, source) {
+        (Some(c), _, _) => c.exchange_rate,
+        (None, Some(r), _) => r,
+        (None, None, RateSource::Tcmb) => match state.billing.source_rate(tenant.id, code).await? {
+            Ok(r) => r,
+            Err(e) => {
+                return Ok(failed(
+                    &ctx,
+                    back,
+                    ctx.tv("admin.currencies.rate_unavailable", "error", e),
+                ));
+            }
+        },
+        (None, None, RateSource::Manual) => {
+            return Ok(failed(&ctx, back, ctx.t("admin.currencies.rate_required")));
+        }
+    };
     let decimals = match f.int("decimals") {
         Ok(Some(d @ 0..=4)) => i16::try_from(d).unwrap_or(2),
         Ok(None) => existing.as_ref().map_or_else(
@@ -748,11 +858,32 @@ async fn currency_save(
         },
         name,
         decimals,
-        exchange_rate: rate,
-        is_default: existing.as_ref().is_some_and(|c| c.is_default),
+        exchange_rate: initial_rate,
+        is_default,
         sort_order: existing.as_ref().map_or(0, |c| c.sort_order),
     };
-    let row = catalog::upsert_currency(&state.pool, tenant.id, &input).await?;
+    catalog::upsert_currency(&state.pool, tenant.id, &input).await?;
+    if !is_default {
+        let settings = RateSettings {
+            source,
+            margin_percent: margin,
+            manual_rate: if source == RateSource::Manual {
+                manual_rate
+            } else {
+                None
+            },
+        };
+        if let Err(e) = state
+            .billing
+            .set_currency_rate(tenant.id, code, &settings)
+            .await
+        {
+            return Ok(failed(&ctx, back, common::failure_text(&ctx, &e)?));
+        }
+    }
+    let row = catalog::get_currency(&state.pool, tenant.id, code)
+        .await?
+        .ok_or(AppError::NotFound)?;
     au.log(
         &state,
         if existing.is_some() {
@@ -761,12 +892,73 @@ async fn currency_save(
             "currency.create"
         },
         None,
-        json!({"code": row.code, "rate": row.exchange_rate.to_string()}),
+        json!({
+            "code": row.code,
+            "rate": row.exchange_rate.to_string(),
+            "source": row.rate_source.as_str(),
+            "margin_percent": row.margin_percent.to_string(),
+        }),
     )
     .await?;
+    if row.rate_source == RateSource::Tcmb
+        && let Some(e) = row.rate_error.as_deref()
+    {
+        return Ok(failed(
+            &ctx,
+            back,
+            ctx.tv("admin.currencies.saved_check_failed", "error", e),
+        ));
+    }
     Ok(done(&ctx, back, "admin.common.saved"))
 }
 
+/// `POST /admin/billing/currencies/refresh` — checks the automatic rates now.
+async fn currency_refresh(
+    State(state): State<AppState>,
+    tenant: Tenant,
+    RequirePermission { .. }: RequirePermission<perm::BillingManage>,
+    au: Audit,
+    ctx: PageCtx,
+) -> AppResult<Response> {
+    let back = "/admin/billing/currencies";
+    let report = state.billing.refresh_rates(tenant.id).await?;
+    au.log(
+        &state,
+        "currency.refresh",
+        None,
+        json!({
+            "checked": report.checked,
+            "changed": report.changed.len(),
+            "invoices_repriced": report.invoices_repriced,
+            "error": report.error,
+        }),
+    )
+    .await?;
+    if let Some(e) = report.error {
+        return Ok(failed(
+            &ctx,
+            back,
+            ctx.tv("admin.currencies.refresh_failed", "error", e),
+        ));
+    }
+    if report.checked == 0 {
+        return Ok(failed(&ctx, back, ctx.t("admin.currencies.refresh_none")));
+    }
+    Ok(flash::redirect(
+        &ctx.url(back),
+        SetFlash::success(ctx.tv2(
+            "admin.currencies.refreshed",
+            "checked",
+            report.checked,
+            "changed",
+            report.changed.len(),
+        )),
+    ))
+}
+
+/// `POST /admin/billing/currencies/{code}/default` — makes `code` the base
+/// currency. Refused once the company has financial records; the prices
+/// entered earlier in `code` are used, the others converted with its rate.
 async fn currency_default(
     State(state): State<AppState>,
     tenant: Tenant,
@@ -775,6 +967,7 @@ async fn currency_default(
     Path(code): Path<String>,
     ctx: PageCtx,
 ) -> AppResult<Response> {
+    let back = "/admin/billing/currencies";
     let code: Currency = code.parse().map_err(|_| AppError::NotFound)?;
     let cur = catalog::get_currency(&state.pool, tenant.id, code)
         .await?
@@ -782,18 +975,64 @@ async fn currency_default(
     if !cur.is_active {
         return Ok(failed(
             &ctx,
-            "/admin/billing/currencies",
+            back,
             ctx.t("admin.currencies.inactive_default"),
         ));
     }
-    catalog::set_default_currency(&state.pool, tenant.id, code).await?;
-    au.log(&state, "currency.default", None, json!({"code": code}))
-        .await?;
-    Ok(done(
-        &ctx,
-        "/admin/billing/currencies",
-        "admin.common.saved",
-    ))
+    let report = match state
+        .billing
+        .switch_base_currency(tenant.id, code, true)
+        .await
+    {
+        Ok(r) => r,
+        Err(e) => return Ok(failed(&ctx, back, common::failure_text(&ctx, &e)?)),
+    };
+    if !report.applied {
+        let what = report
+            .blockers
+            .iter()
+            .map(|(what, n)| {
+                format!(
+                    "{n} {}",
+                    ctx.t(&format!(
+                        "admin.currencies.blocker.{}",
+                        what.replace(' ', "_")
+                    ))
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        return Ok(failed(
+            &ctx,
+            back,
+            ctx.tv("admin.currencies.switch_refused", "records", what),
+        ));
+    }
+    au.log(
+        &state,
+        "currency.default",
+        None,
+        json!({
+            "from": report.from,
+            "to": report.to,
+            "prices_kept": report.prices_kept,
+            "prices_converted": report.prices_converted,
+            "coupons_converted": report.coupons_converted,
+        }),
+    )
+    .await?;
+    let mut text = ctx.tv2(
+        "admin.currencies.switched",
+        "kept",
+        report.prices_kept,
+        "converted",
+        report.prices_converted,
+    );
+    if !report.money_settings.is_empty() {
+        text.push(' ');
+        text.push_str(&ctx.t("admin.currencies.switched_review"));
+    }
+    Ok(flash::redirect(&ctx.url(back), SetFlash::success(text)))
 }
 
 async fn currency_active(

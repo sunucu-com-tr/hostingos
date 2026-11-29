@@ -21,6 +21,7 @@
 use chrono::{DateTime, Datelike, NaiveDate, Utc};
 use hos_core::CoreError;
 use hos_core::domain::InvoiceStatus;
+use hos_core::fx::FxRate;
 use hos_core::ids::{
     ClientId, DomainId, IntegrationId, InvoiceId, InvoiceItemId, OrderItemId, ServiceAddonId,
     ServiceId, TaxRuleId, TenantId,
@@ -31,6 +32,7 @@ use sqlx::{Acquire, FromRow, PgConnection, PgExecutor, Postgres, QueryBuilder};
 
 use super::Json;
 use super::catalog::TaxRuleRow;
+use super::fx;
 use crate::enums::InvoiceItemType;
 use crate::error::{DbResult, like_contains, not_found};
 use crate::ids::{InvoiceSequenceId, InvoiceTaxLineId};
@@ -76,12 +78,42 @@ pub struct InvoiceRow {
     pub external_ref: Option<String>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+    /// Base currency of the company when the invoice was created (null on
+    /// invoices older than migration 0054).
+    pub base_currency: Option<Currency>,
+    /// Factor base → `currency` of the amounts (1 in the base currency).
+    pub fx_rate: Option<Decimal>,
+    /// When the rate was fixed (payment, e-invoice); `None`: lines with a
+    /// base amount follow the current rate while the invoice is open.
+    pub fx_locked_at: Option<DateTime<Utc>>,
 }
+
+/// Statuses in which lines priced in the base currency follow the rate.
+pub const FLOATING_STATUSES: [InvoiceStatus; 4] = [
+    InvoiceStatus::Draft,
+    InvoiceStatus::Unpaid,
+    InvoiceStatus::PaymentPending,
+    InvoiceStatus::Collections,
+];
 
 impl InvoiceRow {
     /// Open and past due as of `today`.
     pub fn is_overdue(&self, today: NaiveDate) -> bool {
         self.status.is_overdue(self.due_date, today)
+    }
+
+    /// Whether the invoice is in another currency than the base one and its
+    /// rate is not fixed yet: lines with a base amount follow the rate.
+    pub fn fx_floating(&self) -> bool {
+        self.fx_locked_at.is_none()
+            && FLOATING_STATUSES.contains(&self.status)
+            && self.base_currency.is_some_and(|b| b != self.currency)
+    }
+
+    /// The conversion the amounts were computed with, when known.
+    pub fn fx(&self) -> Option<FxRate> {
+        let base = self.base_currency?;
+        FxRate::with_factor(base, self.currency, self.fx_rate?).ok()
     }
 
     /// Balance as [`Money`].
@@ -116,6 +148,10 @@ pub struct InvoiceItemRow {
     pub sort_order: i32,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+    /// Unit price in the base currency: `unit_price` is derived from it
+    /// while the invoice's rate floats. `None`: typed in the invoice
+    /// currency (fixed).
+    pub base_unit_price: Option<Decimal>,
 }
 
 /// `invoice_tax_lines` row.
@@ -150,6 +186,11 @@ pub struct InvoiceSequenceRow {
 }
 
 /// One line of a new invoice. `amount = round(quantity × unit_price)`.
+///
+/// With `base_unit_price` the line is priced in the base currency: on an
+/// invoice in another currency `unit_price` is ignored and derived from it
+/// with the invoice's rate ([`create_invoice`], [`add_invoice_items`]), and
+/// follows the rate until the invoice is locked.
 #[derive(Debug, Clone)]
 pub struct NewInvoiceItem {
     pub item_type: InvoiceItemType,
@@ -163,6 +204,7 @@ pub struct NewInvoiceItem {
     pub taxable: bool,
     pub period_start: Option<NaiveDate>,
     pub period_end: Option<NaiveDate>,
+    pub base_unit_price: Option<Decimal>,
 }
 
 impl NewInvoiceItem {
@@ -180,7 +222,17 @@ impl NewInvoiceItem {
             taxable: true,
             period_start: None,
             period_end: None,
+            base_unit_price: None,
         }
+    }
+
+    /// The same line priced in the base currency when `base` is known
+    /// (`unit_price` is then derived from it on an invoice in another
+    /// currency).
+    #[must_use]
+    pub fn with_base(mut self, base: Option<Decimal>) -> Self {
+        self.base_unit_price = base;
+        self
     }
 
     /// A taxable service renewal line for `[period_start, period_end]`.
@@ -397,6 +449,37 @@ pub async fn configure_invoice_sequence(
 // create / modify
 // ---------------------------------------------------------------------------
 
+/// How lines with a base amount are written on an invoice.
+#[derive(Debug, Clone, Copy)]
+enum BaseLines {
+    /// The invoice is in the base currency: `unit_price` as given.
+    Identity,
+    /// Floating invoice: `unit_price = fx.convert(base)`, base kept.
+    Floating(FxRate),
+    /// Fixed invoice (locked, or older than the base currency): converted
+    /// once with `fx`, base dropped.
+    Fixed(FxRate),
+    /// The invoice currency has no rate: lines with a base amount are refused.
+    Unknown,
+}
+
+impl BaseLines {
+    /// `(unit_price, base_unit_price)` of a line.
+    fn apply(self, it: &NewInvoiceItem) -> DbResult<(Decimal, Option<Decimal>)> {
+        let Some(base) = it.base_unit_price else {
+            return Ok((it.unit_price, None));
+        };
+        match self {
+            Self::Identity => Ok((base, None)),
+            Self::Floating(fx) => Ok((fx.convert(base), Some(base))),
+            Self::Fixed(fx) => Ok((fx.convert(base), None)),
+            Self::Unknown => Err(CoreError::validation(
+                "the invoice currency has no exchange rate: the line cannot be converted",
+            )),
+        }
+    }
+}
+
 async fn insert_items(
     conn: &mut PgConnection,
     tenant_id: TenantId,
@@ -404,36 +487,45 @@ async fn insert_items(
     currency: Currency,
     first_sort: i32,
     items: &[NewInvoiceItem],
+    base_lines: BaseLines,
 ) -> DbResult<Vec<InvoiceItemRow>> {
     if items.is_empty() {
         return Ok(Vec::new());
     }
+    let priced = items
+        .iter()
+        .map(|it| base_lines.apply(it))
+        .collect::<DbResult<Vec<_>>>()?;
     let mut qb: QueryBuilder<'_, Postgres> = QueryBuilder::new(
         "insert into invoice_items (id, tenant_id, invoice_id, item_type, service_id, service_addon_id, domain_id,
                                     order_item_id, description, quantity, unit_price, amount, taxable,
-                                    period_start, period_end, sort_order) ",
+                                    period_start, period_end, sort_order, base_unit_price) ",
     );
-    qb.push_values(items.iter().enumerate(), |mut b, (i, it)| {
-        let amount = Money::new(it.quantity * it.unit_price, currency)
-            .round()
-            .amount;
-        b.push_bind(InvoiceItemId::new())
-            .push_bind(tenant_id)
-            .push_bind(invoice_id)
-            .push_bind(it.item_type)
-            .push_bind(it.service_id)
-            .push_bind(it.service_addon_id)
-            .push_bind(it.domain_id)
-            .push_bind(it.order_item_id)
-            .push_bind(it.description.clone())
-            .push_bind(it.quantity)
-            .push_bind(it.unit_price)
-            .push_bind(amount)
-            .push_bind(it.taxable)
-            .push_bind(it.period_start)
-            .push_bind(it.period_end)
-            .push_bind(first_sort + i32::try_from(i).unwrap_or(i32::MAX));
-    });
+    qb.push_values(
+        items.iter().zip(priced).enumerate(),
+        |mut b, (i, (it, (unit_price, base)))| {
+            let amount = Money::new(it.quantity * unit_price, currency)
+                .round()
+                .amount;
+            b.push_bind(InvoiceItemId::new())
+                .push_bind(tenant_id)
+                .push_bind(invoice_id)
+                .push_bind(it.item_type)
+                .push_bind(it.service_id)
+                .push_bind(it.service_addon_id)
+                .push_bind(it.domain_id)
+                .push_bind(it.order_item_id)
+                .push_bind(it.description.clone())
+                .push_bind(it.quantity)
+                .push_bind(unit_price)
+                .push_bind(amount)
+                .push_bind(it.taxable)
+                .push_bind(it.period_start)
+                .push_bind(it.period_end)
+                .push_bind(first_sort + i32::try_from(i).unwrap_or(i32::MAX))
+                .push_bind(base);
+        },
+    );
     qb.push(" returning *");
     Ok(qb
         .build_query_as::<InvoiceItemRow>()
@@ -578,10 +670,19 @@ pub async fn create_invoice(
         InvoiceStatus::Draft
     };
     let id = InvoiceId::new();
+    // The current rate base → invoice currency; lines with a base amount are
+    // converted with it and follow it while the invoice floats.
+    let base = fx::base_currency(&mut *tx, tenant_id).await?;
+    let rate = fx::rate_opt(&mut *tx, tenant_id, new.currency).await?;
+    let base_lines = match rate {
+        Some(fx) if fx.is_identity() => BaseLines::Identity,
+        Some(fx) => BaseLines::Floating(fx),
+        None => BaseLines::Unknown,
+    };
     sqlx::query(
         "insert into invoices (id, tenant_id, client_id, number, seq, status, currency, issue_date, due_date,
-                               payment_integration_id, billing_snapshot, notes)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
+                               payment_integration_id, billing_snapshot, notes, base_currency, fx_rate)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)",
     )
     .bind(id)
     .bind(tenant_id)
@@ -595,9 +696,20 @@ pub async fn create_invoice(
     .bind(new.payment_integration_id)
     .bind(&new.billing_snapshot)
     .bind(&new.notes)
+    .bind(base)
+    .bind(rate.map(|r| r.factor))
     .execute(&mut *tx)
     .await?;
-    insert_items(&mut tx, tenant_id, id, new.currency, 0, &new.items).await?;
+    insert_items(
+        &mut tx,
+        tenant_id,
+        id,
+        new.currency,
+        0,
+        &new.items,
+        base_lines,
+    )
+    .await?;
     insert_tax_lines(&mut tx, tenant_id, id, &new.taxes).await?;
     let invoice = recalc_locked(&mut tx, tenant_id, id, new.currency).await?;
     tx.commit().await?;
@@ -662,8 +774,9 @@ pub async fn add_invoice_items(
     items: &[NewInvoiceItem],
 ) -> DbResult<InvoiceRow> {
     let mut tx = sqlx::Connection::begin(&mut *conn).await?;
-    let (currency, status) = lock_invoice(&mut tx, tenant_id, id).await?;
-    ensure_editable(status)?;
+    let inv = lock_invoice_row(&mut tx, tenant_id, id).await?;
+    ensure_editable(inv.status)?;
+    let currency = inv.currency;
     let next_sort: i32 = sqlx::query_scalar(
         "select coalesce(max(sort_order) + 1, 0) from invoice_items where tenant_id = $1 and invoice_id = $2",
     )
@@ -671,10 +784,174 @@ pub async fn add_invoice_items(
     .bind(id)
     .fetch_one(&mut *tx)
     .await?;
-    insert_items(&mut tx, tenant_id, id, currency, next_sort, items).await?;
+    // A floating invoice converts at its own (current) factor; a fixed one
+    // converts base amounts once with today's rate.
+    let base_lines = if inv.base_currency.is_some_and(|b| b == currency) {
+        BaseLines::Identity
+    } else if let (true, Some(fx)) = (inv.fx_floating(), inv.fx()) {
+        BaseLines::Floating(fx)
+    } else {
+        match fx::rate_opt(&mut *tx, tenant_id, currency).await? {
+            Some(fx) if fx.is_identity() => BaseLines::Identity,
+            Some(fx) => BaseLines::Fixed(fx),
+            None => BaseLines::Unknown,
+        }
+    };
+    insert_items(
+        &mut tx, tenant_id, id, currency, next_sort, items, base_lines,
+    )
+    .await?;
     let row = recalc_locked(&mut tx, tenant_id, id, currency).await?;
     tx.commit().await?;
     Ok(row)
+}
+
+/// Locks and returns an invoice row.
+async fn lock_invoice_row(
+    conn: &mut PgConnection,
+    tenant_id: TenantId,
+    id: InvoiceId,
+) -> DbResult<InvoiceRow> {
+    sqlx::query_as::<_, InvoiceRow>(
+        "select * from invoices where tenant_id = $1 and id = $2 for update",
+    )
+    .bind(tenant_id)
+    .bind(id)
+    .fetch_optional(&mut *conn)
+    .await?
+    .ok_or_else(|| not_found("invoice", id))
+}
+
+/// Re-prices a floating invoice at `fx` (base → invoice currency): every
+/// line with a base amount gets `unit_price = fx.convert(base)`, then the
+/// totals and taxes are recomputed. Lines without a base amount keep their
+/// amounts. Returns the updated invoice, or `None` when the invoice is not
+/// floating (paid, cancelled, rate locked, base currency, other currency)
+/// or already at that factor.
+pub async fn reprice_invoice(
+    conn: &mut PgConnection,
+    tenant_id: TenantId,
+    id: InvoiceId,
+    fx: &FxRate,
+) -> DbResult<Option<InvoiceRow>> {
+    let mut tx = sqlx::Connection::begin(&mut *conn).await?;
+    let inv = lock_invoice_row(&mut tx, tenant_id, id).await?;
+    if !inv.fx_floating()
+        || fx.is_identity()
+        || inv.currency != fx.target
+        || inv.base_currency != Some(fx.base)
+        || inv.fx_rate == Some(fx.factor)
+    {
+        tx.commit().await?;
+        return Ok(None);
+    }
+    let lines: Vec<(InvoiceItemId, Decimal, Decimal)> = sqlx::query_as(
+        "select id, quantity, base_unit_price from invoice_items
+         where tenant_id = $1 and invoice_id = $2 and base_unit_price is not null",
+    )
+    .bind(tenant_id)
+    .bind(id)
+    .fetch_all(&mut *tx)
+    .await?;
+    // Nothing follows the rate: the amounts (and the rate they were made
+    // with) stay as they are.
+    if lines.is_empty() {
+        tx.commit().await?;
+        return Ok(None);
+    }
+    {
+        let ids: Vec<InvoiceItemId> = lines.iter().map(|l| l.0).collect();
+        let units: Vec<Decimal> = lines.iter().map(|l| fx.convert(l.2)).collect();
+        let amounts: Vec<Decimal> = lines
+            .iter()
+            .zip(&units)
+            .map(|(l, u)| Money::new(l.1 * *u, inv.currency).round().amount)
+            .collect();
+        sqlx::query(
+            "update invoice_items i set unit_price = u.unit, amount = u.amount
+             from unnest($2::uuid[], $3::numeric[], $4::numeric[]) as u(id, unit, amount)
+             where i.tenant_id = $1 and i.id = u.id",
+        )
+        .bind(tenant_id)
+        .bind(&ids)
+        .bind(&units)
+        .bind(&amounts)
+        .execute(&mut *tx)
+        .await?;
+    }
+    sqlx::query("update invoices set fx_rate = $3 where tenant_id = $1 and id = $2")
+        .bind(tenant_id)
+        .bind(id)
+        .bind(fx.factor)
+        .execute(&mut *tx)
+        .await?;
+    let row = recalc_locked(&mut tx, tenant_id, id, inv.currency).await?;
+    tx.commit().await?;
+    Ok(Some(row))
+}
+
+/// Ids of the floating invoices in `currency` (open, rate not locked,
+/// another currency than the base one, at least one line with a base
+/// amount) whose factor differs from `factor`.
+pub async fn floating_invoices(
+    db: impl PgExecutor<'_>,
+    tenant_id: TenantId,
+    currency: Currency,
+    factor: Decimal,
+) -> DbResult<Vec<InvoiceId>> {
+    Ok(sqlx::query_scalar::<_, InvoiceId>(
+        "select i.id from invoices i
+         where i.tenant_id = $1 and i.currency = $2 and i.fx_locked_at is null
+           and i.status in ('draft', 'unpaid', 'payment_pending', 'collections')
+           and i.base_currency is not null and i.base_currency <> i.currency
+           and i.fx_rate is distinct from $3
+           and exists (select 1 from invoice_items l
+                       where l.invoice_id = i.id and l.base_unit_price is not null)
+         order by i.id",
+    )
+    .bind(tenant_id)
+    .bind(currency)
+    .bind(factor)
+    .fetch_all(db)
+    .await?)
+}
+
+/// Whether `client` has an open invoice whose amounts follow the rate (the
+/// client pages refresh a stale rate before showing it).
+pub async fn client_has_floating(
+    db: impl PgExecutor<'_>,
+    tenant_id: TenantId,
+    client_id: ClientId,
+) -> DbResult<bool> {
+    Ok(sqlx::query_scalar::<_, bool>(
+        "select exists (select 1 from invoices i
+                         where i.tenant_id = $1 and i.client_id = $2 and i.fx_locked_at is null
+                           and i.status in ('draft', 'unpaid', 'payment_pending', 'collections')
+                           and i.base_currency is not null and i.base_currency <> i.currency)",
+    )
+    .bind(tenant_id)
+    .bind(client_id)
+    .fetch_one(db)
+    .await?)
+}
+
+/// Fixes the rate of an invoice: its amounts never follow the rate again
+/// (e-invoice issued, payment recorded). Idempotent; `true` when it was
+/// floating until now.
+pub async fn lock_invoice_rate(
+    db: impl PgExecutor<'_>,
+    tenant_id: TenantId,
+    id: InvoiceId,
+) -> DbResult<bool> {
+    let res = sqlx::query(
+        "update invoices set fx_locked_at = now()
+         where tenant_id = $1 and id = $2 and fx_locked_at is null",
+    )
+    .bind(tenant_id)
+    .bind(id)
+    .execute(db)
+    .await?;
+    Ok(res.rows_affected() == 1)
 }
 
 /// Removes a line from a draft / unpaid invoice and recalculates.
@@ -789,6 +1066,16 @@ pub struct InvoiceDetail {
     pub invoice: InvoiceRow,
     pub items: Vec<InvoiceItemRow>,
     pub tax_lines: Vec<InvoiceTaxLineRow>,
+}
+
+impl InvoiceDetail {
+    /// The base currency when some amounts still follow the exchange rate
+    /// (open invoice in another currency, rate not fixed yet).
+    pub fn follows_rate(&self) -> Option<Currency> {
+        (self.invoice.fx_floating() && self.items.iter().any(|i| i.base_unit_price.is_some()))
+            .then_some(self.invoice.base_currency)
+            .flatten()
+    }
 }
 
 /// Invoice + lines + taxes (three queries on one connection).
@@ -949,6 +1236,7 @@ pub async fn transition_invoice(
     let res = sqlx::query(
         "update invoices set status = $4,
                 paid_at = case when $4 = 'paid' then coalesce(paid_at, now()) else paid_at end,
+                fx_locked_at = case when $4 = 'paid' then coalesce(fx_locked_at, now()) else fx_locked_at end,
                 cancelled_at = case when $4 = 'cancelled' then now() else cancelled_at end,
                 refunded_at = case when $4 in ('refunded', 'partially_refunded') then now() else refunded_at end
          where tenant_id = $1 and id = $2 and status = any($3)",
