@@ -26,11 +26,11 @@
     <div class="cell-grid cell-grid--3 cell-grid--rows-4">
       {%- for p in posts %}
       <article class="post-card">
-        <p class="article-meta">
-          {%- if p.pinned %}<span class="badge badge--accent">{{ t("storefront.announcements.pinned") }}</span>{% endif %}
+        <div class="article-meta">
+          {% if p.pinned %}<span class="badge badge--accent">{{ t("storefront.announcements.pinned") }}</span>{% endif %}
           <time datetime="{{ iso(p.published_at) }}">{{ date(p.published_at) }}</time>
           <span>{{ tn("storefront.blog.minutes", p.minutes) }}</span>
-        </p>
+        </div>
         <h2 class="h4"><a href="{{ p.href }}">{{ p.title }}</a></h2>
         <p>{{ p.excerpt }}</p>
         <p class="cluster">

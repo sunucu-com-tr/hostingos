@@ -9,7 +9,9 @@
     <div class="hero__columns">
       <div class="hero__main">
         <p class="hero__lead">{{ hero_lead }}</p>
+        {%- if domains %}
         <div class="hero__search">{% call cat::domain_search("") %}{% endcall %}</div>
+        {%- endif %}
         {% include "themes/_hero_actions.html" %}
       </div>
       <div class="hero__aside">

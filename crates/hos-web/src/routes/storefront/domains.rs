@@ -298,11 +298,21 @@ pub(super) async fn search(
     };
     let origin = ctx.origin.clone();
     let abs = format!("{origin}{}", ctx.url("/domains"));
-    let mut page = SeoPage::new(title.clone(), "/domains").description(lead.clone());
+    let prices_changed = domains::tld_prices_updated_at(&state.pool, tenant.id).await?;
+    let mut page = SeoPage::new(title.clone(), "/domains")
+        .description(lead.clone())
+        .modified(
+            copy.as_ref()
+                .map(|c| c.page.updated_at)
+                .into_iter()
+                .chain(prices_changed),
+        );
     if let Some(faq) = super::catalog::faq_node(&abs, super::blocks::faq_entries(&blocks)) {
         page = page.node(&faq);
     }
-    page.noindex = !q.is_empty();
+    // Search results are not pages of their own; without a priced TLD
+    // there is nothing to sell here.
+    page.noindex = !q.is_empty() || !ctx.store().sells_domains;
     seo::apply(&mut ctx, page).await?;
     render(&SearchPage {
         ctx,
@@ -393,12 +403,18 @@ struct WhoisPage {
     ctx: PageCtx,
     q: String,
     result: WhoisView,
+    /// Title and lead (the `whois` CMS page or the defaults).
+    title: String,
+    lead: String,
+    /// The copy's blocks after its lead (what WHOIS / RDAP is, FAQ …).
+    blocks: Vec<super::blocks::Block>,
 }
 crate::page!(WhoisPage);
 
 /// `GET /whois?domain=`.
 pub(super) async fn whois(
     State(state): State<AppState>,
+    tenant: Tenant,
     ip: ClientIp,
     Query(query): Query<WhoisQuery>,
     mut ctx: PageCtx,
@@ -434,9 +450,40 @@ pub(super) async fn whois(
             }
         }
     }
-    let mut page = SeoPage::new(ctx.t("storefront.whois.title"), "/whois")
-        .description(ctx.t("storefront.whois.lead"));
-    page.noindex = !q.is_empty();
+    // Editable copy: the `whois` CMS page (seeded in tr + en), merged in
+    // like the copy of `/contact`.
+    let copy = super::landing::load(&state, &tenant, &ctx, "whois").await?;
+    let title = copy
+        .as_ref()
+        .map(|c| c.page.title.clone())
+        .unwrap_or_else(|| ctx.t("storefront.whois.title"));
+    let mut blocks = copy
+        .as_ref()
+        .map(super::landing::Landing::body)
+        .unwrap_or_default();
+    let lead = super::blocks::take_lead(&mut blocks);
+    let lead = if lead.is_empty() {
+        ctx.t("storefront.whois.lead")
+    } else {
+        lead
+    };
+    let abs = format!("{}{}", ctx.origin, ctx.url("/whois"));
+    let mut page = SeoPage::new(title.clone(), "/whois")
+        .description(lead.clone())
+        .modified(copy.as_ref().map(|c| c.page.updated_at));
+    if let Some(faq) = super::catalog::faq_node(&abs, super::blocks::faq_entries(&blocks)) {
+        page = page.node(&faq);
+    }
+    // A lookup result is not a page of its own; the lookup belongs to the
+    // domain business and leaves the index with it.
+    page.noindex = !q.is_empty() || !ctx.store().sells_domains;
     seo::apply(&mut ctx, page).await?;
-    render(&WhoisPage { ctx, q, result })
+    render(&WhoisPage {
+        ctx,
+        q,
+        result,
+        title,
+        lead,
+        blocks,
+    })
 }

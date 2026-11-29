@@ -226,6 +226,14 @@ async fn groups(
     })
 }
 
+/// The error text when a product group may not use `slug`: the slug of a
+/// route page's copy (`contact`, `domains`, `whois` …) or of an area / route
+/// (`kb`, `blog`, `cart` …) — the group page would never be reachable.
+fn reserved_group_slug(ctx: &PageCtx, slug: &str) -> Option<String> {
+    crate::routes::storefront::group_slug_conflict(slug)
+        .map(|route| ctx.tv2("admin.catalog.slug_reserved", "slug", slug, "route", route))
+}
+
 fn read_group(f: &FormData, other: Locale) -> Result<ProductGroupInput, &'static str> {
     let name = f.text("name", 120);
     if name.is_empty() {
@@ -279,6 +287,9 @@ async fn group_create(
         Ok(i) => i,
         Err(k) => return Ok(failed(&ctx, back, ctx.t(k))),
     };
+    if let Some(msg) = reserved_group_slug(&ctx, &input.slug) {
+        return Ok(failed(&ctx, back, msg));
+    }
     match catalog::create_product_group(&state.pool, tenant.id, &input).await {
         Ok(g) => {
             au.log(
@@ -312,6 +323,9 @@ async fn group_update(
         Ok(i) => i,
         Err(k) => return Ok(failed(&ctx, back, ctx.t(k))),
     };
+    if let Some(msg) = reserved_group_slug(&ctx, &input.slug) {
+        return Ok(failed(&ctx, back, msg));
+    }
     let id = ProductGroupId::from(id);
     match arepo::update_product_group(&state.pool, tenant.id, id, &input).await {
         Ok(true) => {}

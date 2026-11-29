@@ -810,10 +810,12 @@ fn check_readability(
         .and_then(|l| l.split(['-', '_']).next())
         .and_then(|l| l.to_ascii_lowercase().parse::<Locale>().ok())
         .unwrap_or(opts.locale);
+    // One paragraph per line: a paragraph that does not end with a full
+    // stop (a label, a line before a code block) still ends its sentence.
     let body = if f.paragraphs.is_empty() {
         f.main_text.clone()
     } else {
-        f.paragraphs.join(" ")
+        f.paragraphs.join("\n")
     };
     let Some(score) = readability(&body, locale) else {
         return;

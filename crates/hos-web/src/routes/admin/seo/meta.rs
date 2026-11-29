@@ -1,7 +1,9 @@
 //! `/admin/seo/meta*` — hand-written `seo_meta` of the storefront home page,
-//! product groups and products (tr / en side by side, live SERP preview),
-//! without touching the catalog screens. Content pages edit their metadata
-//! in the content editor.
+//! the fixed route pages (`/kb`, `/blog`, `/announcements`, `/domains`,
+//! `/whois`, `/status`, `/contact`), knowledge base categories, product
+//! groups and products (tr / en side by side, live SERP preview), without
+//! touching the catalog screens. Content pages edit their metadata in the
+//! content editor.
 
 use std::collections::BTreeSet;
 
@@ -14,7 +16,9 @@ use hos_core::domain::Locale;
 use hos_core::ids::{ProductGroupId, ProductId};
 use hos_db::Page;
 use hos_db::enums::SeoEntityType;
+use hos_db::ids::KbCategoryId;
 use hos_db::repo::catalog::{self, ProductFilter, translation};
+use hos_db::repo::content;
 use hos_db::repo::seo::{self as seo_repo, SeoTarget};
 use serde_json::json;
 use uuid::Uuid;
@@ -34,7 +38,74 @@ pub(super) fn routes() -> Router<AppState> {
     Router::new()
         .route("/admin/seo/meta", get(list))
         .route("/admin/seo/meta/home", get(edit_home).post(save_home))
+        .route(
+            "/admin/seo/meta/route/{key}",
+            get(edit_route).post(save_route),
+        )
         .route("/admin/seo/meta/{kind}/{id}", get(edit).post(save))
+}
+
+/// Fixed storefront routes with editable metadata: `(key, unprefixed path,
+/// title key, description key)` — the keys are the page's own defaults.
+pub const ROUTES: &[(&str, &str, &str, &str)] = &[
+    ("kb", "/kb", "storefront.kb.title", "storefront.kb.lead"),
+    (
+        "blog",
+        "/blog",
+        "storefront.blog.title",
+        "storefront.blog.lead",
+    ),
+    (
+        "announcements",
+        "/announcements",
+        "storefront.announcements.title",
+        "storefront.announcements.lead",
+    ),
+    (
+        "domains",
+        "/domains",
+        "storefront.domains.title",
+        "storefront.domains.lead",
+    ),
+    (
+        "whois",
+        "/whois",
+        "storefront.whois.title",
+        "storefront.whois.lead",
+    ),
+    (
+        "status",
+        "/status",
+        "netstatus.public.title",
+        "netstatus.public.description",
+    ),
+    (
+        "contact",
+        "/contact",
+        "storefront.contact.title",
+        "storefront.contact.lead",
+    ),
+];
+
+/// `(route, locale)` pairs of fixed routes with a hand-written title or
+/// description.
+async fn described_routes(
+    state: &AppState,
+    tenant: &Tenant,
+) -> AppResult<BTreeSet<(String, Locale)>> {
+    Ok(
+        seo_repo::list_seo_meta(&state.pool, tenant.id, Some(SeoEntityType::Route))
+            .await?
+            .into_iter()
+            .filter(|m| {
+                m.description
+                    .as_deref()
+                    .is_some_and(|d| !d.trim().is_empty())
+                    || m.title.as_deref().is_some_and(|d| !d.trim().is_empty())
+            })
+            .filter_map(|m| m.route.map(|r| (r, m.locale)))
+            .collect(),
+    )
 }
 
 /// A row of the metadata list.
@@ -136,6 +207,31 @@ async fn list(
         en: home.contains(&(None, Locale::En)),
         hidden: false,
     }];
+    let routes_meta = described_routes(&state, &tenant).await?;
+    for (key, path, title_key, _) in ROUTES {
+        rows.push(MetaRow {
+            kind: "route",
+            name: ctx.t(title_key),
+            sub: (*path).to_owned(),
+            href: format!("/admin/seo/meta/route/{key}"),
+            tr: routes_meta.contains(&((*path).to_owned(), Locale::Tr)),
+            en: routes_meta.contains(&((*path).to_owned(), Locale::En)),
+            hidden: false,
+        });
+    }
+    let categories_meta = described(&state, &tenant, SeoEntityType::KbCategory).await?;
+    for c in content::list_kb_categories_admin(&state.pool, tenant.id).await? {
+        let id: Uuid = c.category.id.into();
+        rows.push(MetaRow {
+            kind: "kb_category",
+            name: c.category.name.clone(),
+            sub: format!("/kb/category/{}", c.category.slug),
+            href: format!("/admin/seo/meta/kb_category/{id}"),
+            tr: categories_meta.contains(&(Some(id), Locale::Tr)),
+            en: categories_meta.contains(&(Some(id), Locale::En)),
+            hidden: c.category.is_hidden,
+        });
+    }
     let groups = catalog::list_product_groups(&state.pool, tenant.id, true).await?;
     for g in &groups {
         let id: Uuid = g.id.into();
@@ -223,6 +319,35 @@ struct Target {
     action: String,
 }
 
+/// A fixed route (`ROUTES`): defaults are the page's own title and
+/// description texts in each language.
+fn route_target(state: &AppState, tenant: &Tenant, key: &str) -> AppResult<Target> {
+    let (key, path, title_key, desc_key) = ROUTES
+        .iter()
+        .find(|(k, ..)| *k == key)
+        .copied()
+        .ok_or(AppError::NotFound)?;
+    let default = tenant.default_locale;
+    Ok(Target {
+        seo: SeoTarget::Route(path.to_owned()),
+        entity: None,
+        name: state.i18n.t(default, title_key),
+        kind_key: "route",
+        defaults: locales(default)
+            .iter()
+            .map(|l| {
+                (
+                    *l,
+                    state.i18n.t(*l, title_key),
+                    state.i18n.t(*l, desc_key),
+                    path.to_owned(),
+                )
+            })
+            .collect(),
+        action: format!("/admin/seo/meta/route/{key}"),
+    })
+}
+
 async fn target(
     state: &AppState,
     tenant: &Tenant,
@@ -288,6 +413,34 @@ async fn target(
                     })
                     .collect(),
                 action: format!("/admin/seo/meta/product_group/{id}"),
+            })
+        }
+        ("kb_category", Some(id)) => {
+            let c = content::get_kb_category(&state.pool, tenant.id, KbCategoryId::from(id))
+                .await?
+                .ok_or(AppError::NotFound)?;
+            Ok(Target {
+                seo: SeoTarget::Entity(SeoEntityType::KbCategory, id),
+                entity: None,
+                name: c.name.clone(),
+                kind_key: "kb_category",
+                defaults: locales(default)
+                    .iter()
+                    .map(|l| {
+                        (
+                            *l,
+                            tr_or(&c.translations, *l, "name", &c.name),
+                            tr_or(
+                                &c.translations,
+                                *l,
+                                "description",
+                                c.description.as_deref().unwrap_or(""),
+                            ),
+                            format!("/kb/category/{}", c.slug),
+                        )
+                    })
+                    .collect(),
+                action: format!("/admin/seo/meta/kb_category/{id}"),
             })
         }
         ("product", Some(id)) => {
@@ -413,26 +566,21 @@ async fn show(
     tenant: &Tenant,
     staff: &CurrentStaff,
     ctx: PageCtx,
-    kind: &str,
-    id: Option<Uuid>,
+    t: &Target,
 ) -> AppResult<Response> {
-    let t = target(state, tenant, &ctx, kind, id).await?;
-    let page = editor(state, tenant, staff, ctx, &t, None, FormErrors::default()).await?;
+    let page = editor(state, tenant, staff, ctx, t, None, FormErrors::default()).await?;
     render(&page)
 }
 
-#[allow(clippy::too_many_arguments)]
 async fn store(
     state: &AppState,
     tenant: &Tenant,
     staff: &CurrentStaff,
     au: Audit,
     ctx: PageCtx,
-    kind: &str,
-    id: Option<Uuid>,
+    t: &Target,
     f: &FormData,
 ) -> AppResult<Response> {
-    let t = target(state, tenant, &ctx, kind, id).await?;
     let mut errors = FormErrors::default();
     let mut metas = Vec::new();
     for l in locales(tenant.default_locale) {
@@ -442,17 +590,21 @@ async fn store(
         metas.push((l, m));
     }
     if errors.any() {
-        let page = editor(state, tenant, staff, ctx, &t, Some(metas), errors).await?;
+        let page = editor(state, tenant, staff, ctx, t, Some(metas), errors).await?;
         return render_status(http::StatusCode::UNPROCESSABLE_ENTITY, &page);
     }
     for (l, m) in &metas {
         save_meta(state, tenant, &t.seo, *l, m).await?;
     }
+    let route = match &t.seo {
+        SeoTarget::Route(r) => Some(r.clone()),
+        _ => None,
+    };
     au.log(
         state,
         "seo.meta",
         t.entity,
-        json!({"kind": t.kind_key, "titles": metas.iter().map(|(l, m)| (l.as_str(), m.title.clone())).collect::<Vec<_>>()}),
+        json!({"kind": t.kind_key, "route": route, "titles": metas.iter().map(|(l, m)| (l.as_str(), m.title.clone())).collect::<Vec<_>>()}),
     )
     .await?;
     Ok(common::done(&ctx, &t.action, "admin.common.saved"))
@@ -464,7 +616,8 @@ async fn edit_home(
     RequirePermission { staff, .. }: RequirePermission<perm::SeoManage>,
     ctx: PageCtx,
 ) -> AppResult<Response> {
-    show(&state, &tenant, &staff, ctx, "home", None).await
+    let t = target(&state, &tenant, &ctx, "home", None).await?;
+    show(&state, &tenant, &staff, ctx, &t).await
 }
 
 async fn save_home(
@@ -475,7 +628,32 @@ async fn save_home(
     ctx: PageCtx,
     f: FormData,
 ) -> AppResult<Response> {
-    store(&state, &tenant, &staff, au, ctx, "home", None, &f).await
+    let t = target(&state, &tenant, &ctx, "home", None).await?;
+    store(&state, &tenant, &staff, au, ctx, &t, &f).await
+}
+
+async fn edit_route(
+    State(state): State<AppState>,
+    tenant: Tenant,
+    RequirePermission { staff, .. }: RequirePermission<perm::SeoManage>,
+    Path(key): Path<String>,
+    ctx: PageCtx,
+) -> AppResult<Response> {
+    let t = route_target(&state, &tenant, &key)?;
+    show(&state, &tenant, &staff, ctx, &t).await
+}
+
+async fn save_route(
+    State(state): State<AppState>,
+    tenant: Tenant,
+    RequirePermission { staff, .. }: RequirePermission<perm::SeoManage>,
+    au: Audit,
+    Path(key): Path<String>,
+    ctx: PageCtx,
+    f: FormData,
+) -> AppResult<Response> {
+    let t = route_target(&state, &tenant, &key)?;
+    store(&state, &tenant, &staff, au, ctx, &t, &f).await
 }
 
 async fn edit(
@@ -488,7 +666,8 @@ async fn edit(
     if kind == "home" {
         return Err(AppError::NotFound);
     }
-    show(&state, &tenant, &staff, ctx, &kind, Some(id)).await
+    let t = target(&state, &tenant, &ctx, &kind, Some(id)).await?;
+    show(&state, &tenant, &staff, ctx, &t).await
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -504,5 +683,6 @@ async fn save(
     if kind == "home" {
         return Err(AppError::NotFound);
     }
-    store(&state, &tenant, &staff, au, ctx, &kind, Some(id), &f).await
+    let t = target(&state, &tenant, &ctx, &kind, Some(id)).await?;
+    store(&state, &tenant, &staff, au, ctx, &t, &f).await
 }

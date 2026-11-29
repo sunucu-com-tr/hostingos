@@ -1,7 +1,7 @@
 {
   "announcements": {
     "back": "Tüm duyurular",
-    "lead": "Hizmetlerimizle ilgili güncellemeler ve bakım duyuruları.",
+    "lead": "Hizmetlerdeki yenilikler, planlı bakım çalışmaları ve hizmetlerinizi etkileyen fiyat ya da politika değişiklikleri hakkındaki duyurular.",
     "pinned": "Sabit",
     "title": "Duyurular"
   },
@@ -9,7 +9,7 @@
     "back": "Tüm yazılar",
     "empty_text": "Yeni yazılar için daha sonra tekrar uğrayın.",
     "empty_title": "Henüz yazı yok",
-    "lead": "Hosting, alan adları ve web dünyasından rehberler ve haberler.",
+    "lead": "Web hosting, alan adları, sunucu yönetimi ve web sitesi işletmek üzerine rehberler, pratik ipuçları ve sektörden haberler içeren yazılar.",
     "minutes": {
       "one": "{count} dk okuma",
       "other": "{count} dk okuma"
@@ -62,7 +62,7 @@
       "subject": "Konu en az 3 karakter olmalı."
     },
     "kb_hint": "Cevabı hemen bulabilirsiniz",
-    "lead": "Sorularınızı iletin; ekibimiz en kısa sürede yanıt versin.",
+    "lead": "Satış, teknik destek ya da faturalandırmayla ilgili sorularınızı bu formla iletin; mesajınız ilgili ekibe ulaşır ve size yanıt verilir.",
     "message": "Mesajınız",
     "name": "Ad soyad",
     "phone": "Telefon",
@@ -90,7 +90,7 @@
     "col_tld": "Uzantı",
     "col_transfer": "Transfer",
     "invalid": "Geçerli bir alan adı ya da anahtar kelime girin.",
-    "lead": "Markanıza uygun alan adını bulun; uygun uzantıları ve fiyatları anında görün.",
+    "lead": "Markanıza uygun alan adını arayın; her uzantının kayıt, transfer ve yenileme fiyatlarını karşılaştırın ve boştaki adı hemen kaydedin.",
     "placeholder": "ornek.com.tr veya şirket adınız",
     "popular": "Popüler",
     "premium": "Premium",
@@ -180,7 +180,7 @@
     "faq": "Sıkça sorulan sorular",
     "faq_badge": "SSS",
     "helpful": "Bu makale işinize yaradı mı?",
-    "lead": "Hizmetlerinizi kullanmak için rehberler ve sık sorulan sorular.",
+    "lead": "Hizmetlerinizi kurmak, yönetmek ve karşılaştığınız sorunları çözmek için adım adım rehberler ve sık sorulan soruların yanıtları.",
     "no_results": "“{q}” için sonuç bulunamadı",
     "no_results_text": "Farklı kelimelerle aramayı deneyin ya da bize yazın.",
     "not_found_help": "Aradığınızı bulamadınız mı?",
@@ -250,7 +250,7 @@
     "disclaimer": "Bilgiler ilgili kayıt otoritesinin RDAP servisinden alınır.",
     "expires": "Bitiş tarihi",
     "label": "Alan adı",
-    "lead": "Bir alan adının kayıt bilgilerini RDAP üzerinden görüntüleyin.",
+    "lead": "Bir alan adının kayıtlı olup olmadığını öğrenin; kayıt kuruluşunu, kayıt ve bitiş tarihlerini ve ad sunucularını RDAP ile sorgulayın.",
     "nameservers": "Ad sunucuları",
     "register": "Hemen kaydet",
     "registered_text": "Bu alan adı kayıtlı.",

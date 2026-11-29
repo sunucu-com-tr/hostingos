@@ -57,6 +57,69 @@ impl SitePage {
     }
 }
 
+/// Title of the Turkish `/whois` copy.
+pub const WHOIS_TITLE_TR: &str = "Whois sorgulama";
+/// Title of the English `/whois` copy.
+pub const WHOIS_TITLE_EN: &str = "Whois lookup";
+
+/// Turkish `/whois` copy: what a WHOIS / RDAP lookup is and shows.
+pub const WHOIS_BODY_TR: &str = r##"WHOIS sorgulama, bir alan adının kayıtlı olup olmadığını, hangi kayıt kuruluşunda bulunduğunu ve kaydının ne zaman sona ereceğini gösteren bir hizmettir.
+
+Bu sayfa sorguyu, alan adı kayıt merkezlerinin ve kayıt kuruluşlarının yayımladığı RDAP (Registration Data Access Protocol) kayıtları üzerinden yapar. Sonuçta alan adının kayıt kuruluşunu, kayıt ve bitiş tarihlerini, ad sunucularını ve durum kodlarını görürsünüz.
+
+## WHOIS kaydında hangi bilgiler yer alır?
+
+- **Kayıt kuruluşu:** alan adının kaydını yöneten şirket.
+- **Kayıt ve bitiş tarihi:** alan adının ilk kaydedildiği ve yenilenmesi gereken tarih.
+- **Ad sunucuları:** alan adının DNS kayıtlarını yayınlayan sunucular.
+- **Durum kodları:** örneğin `clientTransferProhibited`, alan adının izinsiz transfere karşı kilitli olduğunu gösterir.
+
+Alan adı sahibinin adı, adresi ve iletişim bilgileri gibi kişisel veriler, KVKK ve GDPR gibi veri koruma kuralları nedeniyle çoğu kayıtta gizlenir.
+
+:::faq WHOIS hakkında sık sorulan sorular
+### WHOIS ile RDAP arasındaki fark nedir?
+RDAP, WHOIS'in yerini alan sorgulama protokolüdür. Aynı kayıt bilgilerini yapılandırılmış, makinelerin okuyabileceği bir biçimde sunar; bu sayfa sorguları RDAP ile yapar.
+
+### İstediğim alan adı kayıtlıysa ne yapabilirim?
+Kaydın bitiş tarihini not edebilir, farklı bir uzantı deneyebilir ya da kayıt kuruluşunun sunduğu iletişim kanallarıyla alan adı sahibine ulaşmayı deneyebilirsiniz.
+
+### Sorgu sonucu neden "bilinmiyor" görünüyor?
+Her kayıt merkezi RDAP hizmeti sunmaz; bazıları da yanıtladığı sorgu sayısını sınırlar. Bu durumda alan adını, uzantısından sorumlu kayıt merkezinin kendi sorgulama sayfasında kontrol edebilirsiniz.
+
+### Sorgulama ücretli mi?
+Hayır. Kötüye kullanımı önlemek için bir adresten kısa sürede yapılabilecek sorgu sayısı sınırlıdır.
+:::
+"##;
+
+/// English `/whois` copy.
+pub const WHOIS_BODY_EN: &str = r##"A WHOIS lookup is a service that shows whether a domain name is registered, which registrar manages it and when its registration expires.
+
+This page runs the lookup over RDAP (Registration Data Access Protocol), the structured successor of WHOIS published by domain registries and registrars. The result lists the registrar, the registration and expiry dates, the name servers and the status codes of the domain.
+
+## What does a WHOIS record contain?
+
+- **Registrar:** the company that manages the domain's registration.
+- **Registration and expiry dates:** when the domain was first registered and when it must be renewed.
+- **Name servers:** the servers that publish the domain's DNS records.
+- **Status codes:** for example `clientTransferProhibited`, which means the domain is locked against unauthorised transfers.
+
+Personal data such as the registrant's name, address and contact details is hidden in most records because of data protection rules such as the GDPR.
+
+:::faq Frequently asked questions about WHOIS
+### What is the difference between WHOIS and RDAP?
+RDAP is the lookup protocol that replaces WHOIS. It returns the same registration data in a structured, machine-readable form; this page uses RDAP for its lookups.
+
+### The domain I want is taken. What can I do?
+You can note when its registration expires, try another extension, or try to reach the owner through the contact channels the registrar provides.
+
+### Why does the lookup say the result is unknown?
+Not every registry offers RDAP, and some limit how many lookups they answer. In that case, check the domain on the lookup page of the registry responsible for its extension.
+
+### Is the lookup free?
+Yes. To prevent abuse, the number of lookups from one address in a short time is limited.
+:::
+"##;
+
 /// The default pages.
 pub const SITE_PAGES: &[SitePage] = &[
     // ------------------------------------------------------------------ home
@@ -780,6 +843,25 @@ If no incident is announced, open a ticket from your client area with the servic
 "##,
         },
     },
+    // ----------------------------------------------------------------- whois
+    // Copy of `/whois` (merged into the route like `contact`). Existing
+    // installations get the same rows from migration 0053, which must stay
+    // in sync with these bodies (test below).
+    SitePage {
+        template: "default",
+        nav: false,
+        footer: false,
+        tr: SiteDoc {
+            slug: "whois",
+            title: WHOIS_TITLE_TR,
+            body: WHOIS_BODY_TR,
+        },
+        en: SiteDoc {
+            slug: "whois",
+            title: WHOIS_TITLE_EN,
+            body: WHOIS_BODY_EN,
+        },
+    },
     // -------------------------------------------------------------- landings
     SitePage {
         template: "landing",
@@ -1355,6 +1437,18 @@ mod tests {
                     && p.chars()
                         .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
             })
+    }
+
+    /// Existing installations get the `/whois` copy from migration 0053:
+    /// it must be the text new companies are seeded with.
+    #[test]
+    fn migration_0053_carries_the_seeded_whois_copy() {
+        let sql = include_str!("../../migrations/0053_storefront_seo.sql");
+        assert!(sql.contains(&format!("$whois_tr${WHOIS_BODY_TR}$whois_tr$")));
+        assert!(sql.contains(&format!("$whois_en${WHOIS_BODY_EN}$whois_en$")));
+        assert!(sql.contains(&format!("'{WHOIS_TITLE_TR}'")));
+        assert!(sql.contains(&format!("'{WHOIS_TITLE_EN}'")));
+        assert!(sql.contains("on conflict (tenant_id, locale, slug) do nothing"));
     }
 
     #[test]

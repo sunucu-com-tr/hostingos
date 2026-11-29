@@ -165,30 +165,10 @@ impl Kind {
 
 /// Slugs a CMS page may not use (storefront and area routes). Not in the
 /// list by design: the copy slugs of routes (`home`, `domains`, `contact`,
-/// `status` / `durum`: `storefront::landing::RESERVED`, the page holds that
-/// route's copy) and product group slugs (the page is the group's landing).
-const RESERVED_PAGE_SLUGS: &[&str] = &[
-    "admin",
-    "api",
-    "announcements",
-    "assets",
-    "auth",
-    "blog",
-    "cart",
-    "checkout",
-    "client",
-    "en",
-    "healthz",
-    "internal",
-    "kb",
-    "lang",
-    "platform",
-    "readyz",
-    "static",
-    "tr",
-    "webhooks",
-    "whois",
-];
+/// `status` / `durum`, `whois`: `storefront::landing::RESERVED`, the page
+/// holds that route's copy) and product group slugs (the page is the
+/// group's landing).
+const RESERVED_PAGE_SLUGS: &[&str] = crate::routes::storefront::ROUTE_SEGMENTS;
 
 /// URL slug: lowercase ASCII letters / digits separated by single hyphens.
 pub fn valid_slug(s: &str) -> bool {
@@ -1618,9 +1598,9 @@ async fn save(
         }
     }
     let group_id = group_id.ok_or_else(|| AppError::internal("content saved without a group"))?;
-    if kind == Kind::Page {
-        state.store_chrome.invalidate_all();
-    }
+    // Pages feed the menus; posts and announcements decide whether the
+    // blog / announcements links are shown at all.
+    state.store_chrome.invalidate_all();
     let mut pinged = false;
     if !ping.is_empty() && indexnow_auto(&state, &tenant).await? {
         pinged = queue_indexnow(&state, &tenant, &ctx.origin, ping).await?;
@@ -1679,9 +1659,7 @@ async fn delete_group(
     if deleted.is_empty() {
         return Err(AppError::NotFound);
     }
-    if kind == Kind::Page {
-        state.store_chrome.invalidate_all();
-    }
+    state.store_chrome.invalidate_all();
     au.log(
         &state,
         &format!("{}.delete", kind.entity()),

@@ -33,6 +33,9 @@ pub struct KbCategoryRow {
     pub slug: String,
     pub name: String,
     pub description: Option<String>,
+    /// Longer Markdown introduction of the category page (default
+    /// language; others in `translations.<locale>.intro`).
+    pub intro: Option<String>,
     pub translations: Json,
     pub icon: Option<String>,
     pub is_hidden: bool,
@@ -443,6 +446,36 @@ pub async fn published_announcements<'a>(
         page,
     )
     .await
+}
+
+/// A storefront listing section.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Section {
+    /// `/blog` (`blog_posts`).
+    Blog,
+    /// `/announcements` (`announcements`).
+    Announcements,
+}
+
+/// Locales in which `section` has at least one published item (the
+/// storefront links, lists in the sitemap and indexes the section only
+/// there).
+pub async fn published_locales(
+    db: impl PgExecutor<'_>,
+    tenant_id: TenantId,
+    section: Section,
+) -> DbResult<Vec<Locale>> {
+    let table = match section {
+        Section::Blog => "blog_posts",
+        Section::Announcements => "announcements",
+    };
+    let sql = format!(
+        "select distinct locale from {table} where tenant_id = $1 and {PUBLISHED} order by locale"
+    );
+    Ok(sqlx::query_scalar::<_, Locale>(&sql)
+        .bind(tenant_id)
+        .fetch_all(db)
+        .await?)
 }
 
 /// A published announcement by locale + slug.
@@ -1415,7 +1448,9 @@ pub struct KbCategoryInput {
     pub slug: String,
     pub name: String,
     pub description: Option<String>,
-    /// `{"en": {"name": .., "description": ..}}`
+    /// Markdown introduction of the category page.
+    pub intro: Option<String>,
+    /// `{"en": {"name": .., "description": .., "intro": ..}}`
     pub translations: Json,
     pub icon: Option<String>,
     pub is_hidden: bool,
@@ -1458,8 +1493,8 @@ pub async fn create_kb_category_full(
     c: &KbCategoryInput,
 ) -> DbResult<KbCategoryRow> {
     sqlx::query_as::<_, KbCategoryRow>(
-        "insert into kb_categories (id, tenant_id, slug, name, description, translations, icon, is_hidden, sort_order)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9) returning *",
+        "insert into kb_categories (id, tenant_id, slug, name, description, translations, icon, is_hidden, sort_order, intro)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) returning *",
     )
     .bind(KbCategoryId::new())
     .bind(tenant_id)
@@ -1470,6 +1505,7 @@ pub async fn create_kb_category_full(
     .bind(&c.icon)
     .bind(c.is_hidden)
     .bind(c.sort_order)
+    .bind(&c.intro)
     .fetch_one(db)
     .await
     .map_err(conflict_on_unique("kb category"))
@@ -1484,7 +1520,7 @@ pub async fn update_kb_category(
 ) -> DbResult<Option<KbCategoryRow>> {
     sqlx::query_as::<_, KbCategoryRow>(
         "update kb_categories set slug = $3, name = $4, description = $5, translations = $6, icon = $7,
-                is_hidden = $8, sort_order = $9
+                is_hidden = $8, sort_order = $9, intro = $10
          where tenant_id = $1 and id = $2 returning *",
     )
     .bind(tenant_id)
@@ -1496,6 +1532,7 @@ pub async fn update_kb_category(
     .bind(&c.icon)
     .bind(c.is_hidden)
     .bind(c.sort_order)
+    .bind(&c.intro)
     .fetch_optional(db)
     .await
     .map_err(conflict_on_unique("kb category"))

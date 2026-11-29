@@ -69,6 +69,11 @@ pub const TEXTS: &[(&str, &str, &str)] = &[
         "There is FAQPage markup, but most of its questions are not visible on the page ({visible}/{questions}).",
     ),
     (
+        "geo.faq.no_section",
+        "FAQPage işaretlemesindeki sorular sayfada görünüyor ancak bir SSS bölümünde (başlık veya soru–yanıt akordeonu) toplanmamış.",
+        "The FAQPage questions are on the page but not grouped in an FAQ section (a heading or a question-and-answer accordion).",
+    ),
+    (
         "geo.faq.fail",
         "Sayfada SSS (sıkça sorulan sorular) bloğu yok.",
         "The page has no FAQ block.",

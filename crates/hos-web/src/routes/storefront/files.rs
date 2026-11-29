@@ -102,25 +102,34 @@ async fn sitemap_set(state: &AppState, tenant: &Tenant, ctx: &PageCtx) -> AppRes
     let image = |path: &str| SitemapImage {
         loc: ctx.theme.share_image_url(origin, path),
     };
-    let both = |path: &str, lastmod: Option<chrono::DateTime<chrono::Utc>>| -> Vec<SitemapUrl> {
-        let alternates: Vec<Alternate> = Locale::ALL
+    // A route in `locales` (each with its own lastmod), with hreflang
+    // alternates among them.
+    let some = |path: &str,
+                locales: &[(Locale, Option<chrono::DateTime<chrono::Utc>>)]|
+     -> Vec<SitemapUrl> {
+        let mut alternates: Vec<Alternate> = locales
             .iter()
-            .map(|l| Alternate::new(l.as_str(), abs(*l, path)))
-            .chain(std::iter::once(Alternate::new(
-                "x-default",
-                abs(default, path),
-            )))
+            .map(|(l, _)| Alternate::new(l.as_str(), abs(*l, path)))
             .collect();
-        Locale::ALL
+        if locales.iter().any(|(l, _)| *l == default) {
+            alternates.push(Alternate::new("x-default", abs(default, path)));
+        }
+        locales
             .iter()
-            .map(|l| {
+            .map(|(l, lastmod)| {
                 let mut u = SitemapUrl::new(abs(*l, path));
-                u.lastmod = lastmod;
-                u.alternates = alternates.clone();
+                u.lastmod = *lastmod;
+                if locales.len() > 1 {
+                    u.alternates = alternates.clone();
+                }
                 u.images = vec![image(path)];
                 u
             })
             .collect()
+    };
+    let both = |path: &str, lastmod: Option<chrono::DateTime<chrono::Utc>>| -> Vec<SitemapUrl> {
+        let all: Vec<_> = Locale::ALL.iter().map(|l| (*l, lastmod)).collect();
+        some(path, &all)
     };
 
     let catalog = catalog::catalog(&state.pool, tenant.id, tenant.default_currency, false).await?;
@@ -145,18 +154,57 @@ async fn sitemap_set(state: &AppState, tenant: &Tenant, ctx: &PageCtx) -> AppRes
         }
     }
 
+    // Newest item of a kind in a locale (lastmod of its listing).
+    let newest = |kind: &str, locale: Locale| {
+        entries
+            .iter()
+            .filter(|e| e.kind == kind && e.locale == Some(locale))
+            .map(|e| e.updated_at)
+            .max()
+    };
+    let with_copy =
+        |path: &str, at: Option<chrono::DateTime<chrono::Utc>>| merged.get(path).copied().max(at);
     let mut urls: Vec<SitemapUrl> = Vec::new();
-    for path in [
-        "/",
-        "/domains",
-        "/whois",
-        "/kb",
-        "/blog",
-        "/announcements",
-        "/contact",
-        "/status",
+    let mut routes = vec!["/", "/kb", "/contact", "/status"];
+    // Domain pages only while there is something to sell.
+    let sells_domains = hos_db::repo::domains::sells_domains(&state.pool, tenant.id).await?;
+    if sells_domains {
+        routes.extend(["/domains", "/whois"]);
+    }
+    let prices_changed = if sells_domains {
+        hos_db::repo::domains::tld_prices_updated_at(&state.pool, tenant.id).await?
+    } else {
+        None
+    };
+    for path in routes {
+        let lastmod = match path {
+            "/domains" => with_copy(path, prices_changed),
+            "/kb" => Locale::ALL
+                .iter()
+                .filter_map(|l| newest("kb_article", *l))
+                .max()
+                .max(merged.get(path).copied()),
+            _ => merged.get(path).copied(),
+        };
+        urls.extend(both(path, lastmod));
+    }
+    // Listings only in the languages that have published items.
+    for (path, kind, section) in [
+        ("/blog", "blog_post", content::Section::Blog),
+        (
+            "/announcements",
+            "announcement",
+            content::Section::Announcements,
+        ),
     ] {
-        urls.extend(both(path, merged.get(path).copied()));
+        let locales: Vec<_> = content::published_locales(&state.pool, tenant.id, section)
+            .await?
+            .into_iter()
+            .map(|l| (l, newest(kind, l)))
+            .collect();
+        if !locales.is_empty() {
+            urls.extend(some(path, &locales));
+        }
     }
     for c in content::kb_categories(&state.pool, tenant.id, default).await? {
         urls.extend(both(
@@ -458,14 +506,18 @@ pub(super) async fn llms(
             products.push(l);
         }
     }
-    products.push(
-        LlmsLink::new(ctx.t("storefront.nav.domains"), abs("/domains"))
-            .describe(ctx.t("storefront.domains.lead")),
-    );
-    sections.push(LlmsSection {
-        title: ctx.t("storefront.nav.products"),
-        links: products,
-    });
+    if ctx.store().sells_domains {
+        products.push(
+            LlmsLink::new(ctx.t("storefront.nav.domains"), abs("/domains"))
+                .describe(ctx.t("storefront.domains.lead")),
+        );
+    }
+    if !products.is_empty() {
+        sections.push(LlmsSection {
+            title: ctx.t("storefront.nav.products"),
+            links: products,
+        });
+    }
 
     let kb: Vec<LlmsLink> = content::kb_categories(&state.pool, tenant.id, locale)
         .await?
@@ -679,7 +731,8 @@ pub(super) async fn llms_full(
         url: Some(abs(&format!("/kb/{}", a.slug))),
         updated: Some(a.updated_at),
         title: a.title,
-        body: Body::Markdown(a.body),
+        // Content blocks (`:::faq` …) as headings and lists.
+        body: Body::Markdown(super::blocks::source_markdown(&a.body)),
     })
     .collect();
     let mut policies = Vec::new();

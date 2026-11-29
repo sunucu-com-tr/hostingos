@@ -105,6 +105,65 @@ async fn catalog_fixture(app: &TestApp) {
     .execute(app.pool())
     .await
     .expect("publish landing");
+    // Something to list and to sell: the blog and the domain pages are
+    // indexed only with content behind them (storefront_sections).
+    let tld = hos_db::repo::domains::upsert_tld(
+        app.pool(),
+        app.tenant_id,
+        &hos_db::repo::domains::TldInput::new("com.tr"),
+    )
+    .await
+    .expect("tld");
+    hos_db::repo::domains::set_tld_prices(
+        app.pool(),
+        app.tenant_id,
+        tld.id,
+        &[hos_db::repo::domains::TldPriceInput {
+            currency,
+            action: hos_db::enums::TldAction::Register,
+            years: 1,
+            price: Decimal::from(250),
+        }],
+    )
+    .await
+    .expect("tld price");
+    let group = uuid::Uuid::now_v7();
+    for (locale, slug, title) in [
+        (
+            hos_core::domain::Locale::Tr,
+            "alan-adi-secimi",
+            "Alan adı nasıl seçilir?",
+        ),
+        (
+            hos_core::domain::Locale::En,
+            "choosing-a-domain",
+            "How to choose a domain",
+        ),
+    ] {
+        hos_db::repo::content::create_blog_post(
+            app.pool(),
+            app.tenant_id,
+            &hos_db::repo::content::BlogPostInput {
+                slug: slug.into(),
+                locale,
+                translation_group_id: Some(group),
+                title: title.into(),
+                excerpt: None,
+                body: "Kısa ve akılda kalıcı bir alan adı seçin.".into(),
+                cover_image_url: None,
+                category: None,
+                tags: Vec::new(),
+                status: hos_db::enums::ContentStatus::Published,
+                published_at: Some(chrono::Utc::now()),
+                reading_minutes: None,
+                author_id: None,
+                author_name: None,
+            },
+        )
+        .await
+        .expect("blog post");
+    }
+    app.state.store_chrome.invalidate_all();
 }
 
 async fn use_template(app: &TestApp, key: &str) {
@@ -154,13 +213,16 @@ fn text(node: &Value, key: &str) -> String {
         .to_owned()
 }
 
-/// Askama's HTML escaping, enough to find a question in the markup.
-fn escaped(s: &str) -> String {
-    s.replace('&', "&amp;")
+/// Whether `text` appears in `body`, as is or HTML-escaped: Askama writes
+/// quotes as `&#34;` / `&#39;`, the Markdown renderer as `&quot;` / `&#x27;`.
+fn shows(body: &str, text: &str) -> bool {
+    let base = text
+        .replace('&', "&amp;")
         .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
-        .replace('\'', "&#x27;")
+        .replace('>', "&gt;");
+    body.contains(text)
+        || body.contains(&base.replace('"', "&#34;").replace('\'', "&#39;"))
+        || body.contains(&base.replace('"', "&quot;").replace('\'', "&#x27;"))
 }
 
 /// `attr="value"` occurrences of `attr` in the document.
@@ -321,7 +383,7 @@ fn assert_sound(res: &Res, label: &str, pair: Option<&str>) {
             );
             // FAQ markup only for questions the visitor can read.
             assert!(
-                body.contains(&escaped(&name)) || body.contains(&name),
+                shows(body, &name),
                 "{label}: FAQ question not visible: {name}"
             );
         }
@@ -432,7 +494,7 @@ async fn every_template_key_page_is_structurally_sound() {
         return;
     };
     catalog_fixture(&app).await;
-    let pages: [(&str, Option<&str>); 11] = [
+    let pages: [(&str, Option<&str>); 13] = [
         ("/", Some("/en/")),
         ("/en/", Some("/")),
         ("/web-hosting", Some("/en/web-hosting")),
@@ -447,6 +509,8 @@ async fn every_template_key_page_is_structurally_sound() {
         ("/hosting-turleri", Some("/en/hosting-types-compared")),
         ("/kb", Some("/en/kb")),
         ("/blog", Some("/en/blog")),
+        ("/whois", Some("/en/whois")),
+        ("/status", Some("/en/status")),
     ];
     for key in TEMPLATES {
         use_template(&app, key).await;

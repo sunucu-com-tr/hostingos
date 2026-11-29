@@ -1,18 +1,19 @@
 {% extends "layouts/storefront.html" %}
 {% import "components/ui.html" as ui %}
+{% import "components/blocks.html" as blk %}
 {% block content %}
 <article>
   <header class="page-hero">
     <div class="container page-hero__inner">
       {% call ui::breadcrumbs(crumbs) %}{% endcall %}
       <h1>{{ title }}</h1>
-      <p class="article-meta">
-        {%- if is_faq %}<span class="badge badge--info">{{ t("storefront.kb.faq_badge") }}</span>{% endif %}
+      <div class="article-meta">
+        {% if is_faq %}<span class="badge badge--info">{{ t("storefront.kb.faq_badge") }}</span>{% endif %}
         <span>{{ tv("storefront.content.by_support", "site", site_name) }}</span>
         <span>{{ t("storefront.content.updated") }} <time datetime="{{ iso(updated_at) }}">{{ date(updated_at) }}</time></span>
         <span>{{ tn("storefront.blog.minutes", minutes) }}</span>
         <a href="{{ md_href }}" rel="alternate" type="text/markdown">{{ t("storefront.content.markdown") }}</a>
-      </p>
+      </div>
     </div>
   </header>
   <div class="section section--tight">
@@ -24,7 +25,11 @@
       </nav>
       {%- endif %}
       <div class="stack-lg">
+        {%- if blocks.is_empty() %}
         <div class="prose">{{ body_html|safe }}</div>
+        {%- else %}
+        <div class="article-blocks">{% call blk::render(blocks) %}{% endcall %}</div>
+        {%- endif %}
         <form class="helpful" method="post" action="{{ url("/kb/" ~ slug ~ "/vote") }}" hx-post="{{ url("/kb/" ~ slug ~ "/vote") }}" hx-swap="outerHTML">
           {% call ui::csrf() %}{% endcall %}
           <span>{{ t("storefront.kb.helpful") }}</span>

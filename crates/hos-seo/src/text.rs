@@ -62,12 +62,131 @@ pub(crate) fn word_count(s: &str) -> usize {
     s.unicode_words().count()
 }
 
+/// Collapses whitespace like [`normalize_ws`] but keeps block boundaries: a
+/// run of whitespace that contains a line break becomes one `\n` (the page
+/// extractor puts line breaks between block elements), any other run one
+/// space.
+pub(crate) fn normalize_blocks(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut gap: Option<bool> = None; // Some(newline seen) while in whitespace
+    for c in s.chars() {
+        if c.is_whitespace() {
+            let nl = c == '\n';
+            gap = Some(gap.unwrap_or(false) || nl);
+            continue;
+        }
+        if let Some(nl) = gap.take()
+            && !out.is_empty()
+        {
+            out.push(if nl { '\n' } else { ' ' });
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// Abbreviations (lower-cased, without the final period) that never end a
+/// sentence: titles, company forms, "e.g." — Turkish and English.
+const ABBREVIATIONS: &[&str] = &[
+    "örn", "bkz", "yy", "dr", "prof", "doç", "sn", "ltd", "şti", "a.ş", "inc", "corp", "mr", "mrs",
+    "ms", "st", "e.g", "i.e", "cf", "approx", "fig",
+];
+/// List enders ("etc.", "vb."): a sentence end unless a lowercase word or a
+/// number follows.
+const LIST_ENDERS: &[&str] = &["etc", "vb", "vd", "vs"];
+/// Abbreviations used before numbers ("No. 5", "Tel. 0212 …").
+const NUMBER_PREFIXES: &[&str] = &["no", "nr", "tel"];
+
+/// Whether the period right after `head` is not a sentence end, given the
+/// first character `next` of the following word: an abbreviation, an
+/// initial (`A. Yılmaz`), or a number followed by a lowercase word (Turkish
+/// ordinals: `3. sayfada`).
+fn period_is_not_a_boundary(head: &str, next: char) -> bool {
+    let mut token: Vec<char> = head
+        .chars()
+        .rev()
+        .take_while(|c| c.is_alphanumeric() || *c == '.')
+        .collect();
+    token.reverse();
+    let token: String = token.into_iter().collect();
+    if token.is_empty() {
+        return false;
+    }
+    if token.chars().all(|c| c.is_ascii_digit()) {
+        return next.is_lowercase();
+    }
+    let lower = token.to_lowercase();
+    if ABBREVIATIONS.contains(&lower.as_str()) {
+        return true;
+    }
+    if LIST_ENDERS.contains(&lower.as_str()) {
+        return next.is_lowercase() || next.is_ascii_digit();
+    }
+    if NUMBER_PREFIXES.contains(&lower.as_str()) {
+        return next.is_ascii_digit();
+    }
+    let mut chars = token.chars();
+    matches!((chars.next(), chars.next()), (Some(c), None) if c.is_uppercase())
+}
+
 /// Sentences (trimmed, non-empty).
+///
+/// A sentence ends at `.`, `!`, `?` or `…` followed by whitespace and any
+/// letter or digit — also a lowercase one (`…dır. cPanel …`), which the
+/// Unicode default rules treat as an abbreviation — and at every line
+/// break (a block boundary, e.g. `çalıştırın:` before a code block).
+/// Abbreviations, initials and ordinal numbers (`3. sayfa`) do not end a
+/// sentence.
 pub(crate) fn sentences(s: &str) -> Vec<&str> {
-    s.unicode_sentences()
-        .map(str::trim)
-        .filter(|s| !s.is_empty() && s.chars().any(char::is_alphanumeric))
-        .collect()
+    let keep = |x: &&str| !x.is_empty() && x.chars().any(char::is_alphanumeric);
+    let mut out = Vec::new();
+    for block in s.split('\n') {
+        let mut start = 0;
+        let chars: Vec<(usize, char)> = block.char_indices().collect();
+        let mut i = 0;
+        while i < chars.len() {
+            let (at, c) = chars[i];
+            if !matches!(c, '.' | '!' | '?' | '…' | '。' | '？' | '！') {
+                i += 1;
+                continue;
+            }
+            // The whole run of terminal punctuation (`?!`, `...`) and closing quotes.
+            let mut j = i + 1;
+            while j < chars.len()
+                && matches!(
+                    chars[j].1,
+                    '.' | '!' | '?' | '…' | '"' | '\'' | '’' | '”' | ')' | '»'
+                )
+            {
+                j += 1;
+            }
+            let mut k = j;
+            while k < chars.len() && chars[k].1.is_whitespace() {
+                k += 1;
+            }
+            let spaced = k > j;
+            let Some(&(next_at, next)) = chars.get(k) else {
+                break;
+            };
+            // Anything but a continuation mark opens the next sentence
+            // ("… bir pakettir. %99,9 …", "… $5. Then …").
+            let opens = !matches!(next, ',' | ';' | ':' | ')' | ']' | '}' | '.' | '!' | '?');
+            let blocked = c == '.' && j == i + 1 && period_is_not_a_boundary(&block[..at], next);
+            if spaced && opens && !blocked {
+                let sentence = block[start..next_at].trim();
+                if keep(&sentence) {
+                    out.push(sentence);
+                }
+                start = next_at;
+            }
+            i = k.max(i + 1);
+        }
+        let rest = block[start..].trim();
+        if keep(&rest) {
+            out.push(rest);
+        }
+    }
+    out
 }
 
 /// Turkish syllable count: one syllable per vowel (exact for Turkish).
@@ -242,5 +361,44 @@ mod tests {
         assert_eq!(word_count("Merhaba dünya, 3 GB disk."), 5);
         assert_eq!(sentences("Bir. İki? Üç!").len(), 3);
         assert_eq!(normalize_ws("  a \n\t b  "), "a b");
+        assert_eq!(normalize_blocks("  a \n\t b  c \n"), "a\nb c");
+    }
+
+    /// Measured false results of the Unicode default sentence rules: no
+    /// break before a sentence that starts with a lowercase word (product
+    /// names such as cPanel), and none at a colon that introduces a code
+    /// block (a block boundary).
+    #[test]
+    fn sentences_break_before_lowercase_words_and_at_block_ends() {
+        assert_eq!(
+            sentences("Kurulum otomatiktir. cPanel hesabınız hemen açılır."),
+            vec!["Kurulum otomatiktir.", "cPanel hesabınız hemen açılır."]
+        );
+        assert_eq!(
+            sentences(
+                "Şu komutu çalıştırın:\nsudo apt update\nArdından sunucuyu yeniden başlatın."
+            ),
+            vec![
+                "Şu komutu çalıştırın:",
+                "sudo apt update",
+                "Ardından sunucuyu yeniden başlatın."
+            ]
+        );
+        // No false breaks: abbreviations, initials, ordinals, decimals.
+        assert_eq!(
+            sentences("Acme Ltd. Şti. 2006 yılında kuruldu. Fiyat 49.90 TL'dir.").len(),
+            2
+        );
+        assert_eq!(
+            sentences("Ayrıntılar 3. sayfadadır. Örn. DNS ayarları.").len(),
+            2
+        );
+        assert_eq!(
+            sentences("Use a CDN, e.g. Cloudflare. A. Smith wrote it.").len(),
+            2
+        );
+        assert_eq!(sentences("Files, images etc. New ones too.").len(), 2);
+        assert_eq!(sentences("Call No. 5 now. Then wait.").len(), 2);
+        assert_eq!(sentences("Is SSL free? Yes!").len(), 2);
     }
 }

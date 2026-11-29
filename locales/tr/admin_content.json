@@ -292,8 +292,10 @@
         "other": "{count} yerde"
       },
       "already_running": "Zaten çalışan bir denetim var.",
-      "capped": "Site haritasında {found} sayfa var; ilk sayfalar denetlendi.",
+      "capped": "Site haritası denetim sınırından büyük: sayfalar her sayfa türünden ve her dilden örnek alınarak seçildi.",
       "compare": "Önceki denetimle karşılaştırma",
+      "coverage": "Site haritasındaki {found} sayfanın {audited} tanesi denetlendi.",
+      "coverage_details": "Sayfa türüne ve dile göre",
       "empty_text": "İlk denetimi başlatın; başlık, açıklama, başlık yapısı, bağlantı ve yapılandırılmış veri sorunları listelenir.",
       "empty_title": "Henüz denetim yok",
       "failed": "Denetim tamamlanamadı.",
@@ -307,7 +309,18 @@
       "fixed": "Giderilen sorunlar",
       "fixed_new": "{fixed} sorun giderildi, {new} yeni sorun var.",
       "follow": "İlerlemeyi izle",
-      "lead": "Site haritasındaki sayfalar sunucu içinde işlenip denetlenir (en fazla {max} sayfa).",
+      "kinds": {
+        "announcement": "Duyurular",
+        "blog_post": "Blog yazıları",
+        "home": "Ana sayfa",
+        "kb_article": "Yardım makaleleri",
+        "kb_category": "Yardım kategorileri",
+        "other": "Diğer",
+        "page": "Sayfalar ve ürün grupları",
+        "product": "Ürünler",
+        "route": "Sabit sayfalar"
+      },
+      "lead": "Site haritasındaki sayfalar sunucu içinde işlenip denetlenir; {max} sayfadan büyük sitelerde her sayfa türünden ve her dilden örnek alınır.",
       "new_issues": "Yeni sorunlar",
       "no_pages": "Bu filtreye uyan sayfa yok.",
       "no_previous": "Karşılaştırılacak önceki denetim yok.",
@@ -484,10 +497,12 @@
       "kind": "Tür",
       "kinds": {
         "home": "Ana sayfa",
+        "kb_category": "Yardım kategorisi",
         "product": "Ürün",
-        "product_group": "Ürün grubu"
+        "product_group": "Ürün grubu",
+        "route": "Sabit sayfa"
       },
-      "lead": "Ana sayfa, ürün grupları ve ürünlerin arama sonucu metinleri.",
+      "lead": "Ana sayfanın, sabit sayfaların (yardım merkezi, blog, duyurular, alan adları, whois, hizmet durumu, iletişim), yardım kategorilerinin, ürün gruplarının ve ürünlerin arama sonucu metinleri.",
       "title": "Meta etiketleri"
     },
     "overview": {

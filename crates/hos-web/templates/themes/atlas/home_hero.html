@@ -14,7 +14,9 @@
       {%- endif %}
       <h1>{{ hero_title }}</h1>
       <p class="hero__lead">{{ hero_lead }}</p>
+      {%- if domains %}
       <div class="hero__search">{% call cat::domain_search("") %}{% endcall %}</div>
+      {%- endif %}
       {%- if !groups.is_empty() %}{% include "themes/_tld_chips.html" %}{% endif %}
       {% include "themes/_hero_actions.html" %}
     </div>

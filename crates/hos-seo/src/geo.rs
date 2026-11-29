@@ -11,9 +11,9 @@
 //! |---|---|---|
 //! | `direct_answer` | 15 | Opening paragraph that answers the topic in ≤ ~90 words |
 //! | `question_headings` | 10 | H2–H4 phrased as questions |
-//! | `faq` | 10 | Visible FAQ block (+ `FAQPage` schema whose questions are on the page) |
-//! | `definitions` | 8 | Concise "X is a …" / "X, … bir …dir." sentences |
-//! | `concrete_data` | 10 | Numbers, prices, units, tables |
+//! | `faq` | 10 | An FAQ section (heading or Q&A accordion) + `FAQPage` schema whose questions are on the page |
+//! | `definitions` | 8 | Concise "X is a … / refers to …" / "X, … bir …dir." sentences |
+//! | `concrete_data` | 10 | Numbers, prices, units, years, `7/24`, tables |
 //! | `entity_clarity` | 10 | Brand / product / location named clearly; Organization schema |
 //! | `freshness` | 8 | Dated within the last year (meta, JSON-LD or a `<time>` in the content) |
 //! | `authorship` | 8 | Accountable author / publisher + source / trust signals (E-E-A-T) |
@@ -303,10 +303,27 @@ fn faq_schema_questions(f: &PageFacts) -> Vec<String> {
     out
 }
 
-/// FAQ: full credit needs both a visible Q&A block and `FAQPage` markup
-/// whose questions appear in the page text. Markup for questions a reader
-/// cannot see is not rewarded (search engines treat it as spam and answer
-/// engines quote what is on the page).
+/// Whether a heading names an FAQ section ("Sıkça sorulan sorular", "SSS",
+/// "FAQ", "Frequently asked questions", "… soruları").
+fn is_faq_heading(heading: &str) -> bool {
+    let t = text::fold(heading);
+    let words: Vec<&str> = text::words(&t).collect();
+    words.iter().any(|w| matches!(*w, "sss" | "faq" | "faqs"))
+        || t.contains("sikca sorulan")
+        || t.contains("frequently asked")
+        || words
+            .iter()
+            .any(|w| w.starts_with("sorular") || *w == "questions")
+}
+
+/// FAQ: an actual FAQ section — a heading that names it, a Q&A accordion
+/// (`<details>` whose summaries are questions), or `FAQPage` markup whose
+/// questions are visible on the page. Question-phrased H2–H4s alone are
+/// not an FAQ: they are rewarded by `question_headings`, and counting them
+/// here too scored the same headings twice. Full credit needs the visible
+/// section and its `FAQPage` markup; markup for questions a reader cannot
+/// see is not rewarded (search engines treat it as spam and answer engines
+/// quote what is on the page).
 fn check_faq(f: &PageFacts) -> Check {
     let questions = faq_schema_questions(f);
     let schema = f.has_json_ld_type(&["FAQPage"]);
@@ -316,23 +333,8 @@ fn check_faq(f: &PageFacts) -> Check {
         .count();
     let schema_visible =
         schema && !questions.is_empty() && visible_questions * 2 >= questions.len();
-    let heading = f.headings.iter().any(|(_, t)| {
-        let t = text::fold(t);
-        t.contains("sss")
-            || t.contains("sikca sorulan")
-            || t.contains("faq")
-            || t.contains("frequently asked")
-            || t.contains("sorular")
-            || t.contains("questions")
-    });
-    let content = heading
-        || f.details >= 2
-        || f.headings
-            .iter()
-            .filter(|(lvl, t)| *lvl >= 2 && is_question(t))
-            .count()
-            >= 3;
-    let status = match (schema_visible, content) {
+    let section = f.headings.iter().any(|(_, t)| is_faq_heading(t)) || f.details_questions >= 2;
+    let status = match (schema_visible, section) {
         (true, true) => CheckStatus::Pass,
         (true, false) | (false, true) => CheckStatus::Warn,
         (false, false) if schema => CheckStatus::Warn,
@@ -349,33 +351,140 @@ fn check_faq(f: &PageFacts) -> Check {
     );
     if schema && !schema_visible {
         c.message_key = "geo.faq.hidden".into();
+    } else if schema_visible && !section {
+        c.message_key = "geo.faq.no_section".into();
     }
     c
 }
 
 static DEF_EN: OnceLock<Option<Regex>> = OnceLock::new();
+static DEF_EN_VERB: OnceLock<Option<Regex>> = OnceLock::new();
+static DEF_EN_CLAUSE: OnceLock<Option<Regex>> = OnceLock::new();
 static DEF_TR: OnceLock<Option<Regex>> = OnceLock::new();
+
+/// Subjects that never name the term being defined ("It is a good idea …").
+const EN_PRONOUNS: &[&str] = &[
+    "it", "this", "that", "these", "those", "there", "here", "we", "you", "they", "he", "she", "i",
+    "our", "your", "their", "its", "which", "what", "who",
+];
+
+/// English definition: "X is/are a/an/the/one of …", "X refers to /
+/// means / stands for / is short for / is defined as …" (any wording after
+/// the verb), or "X is/are <noun phrase> that/which/used to …". The subject
+/// must name something: "It is a good idea …" is not a definition.
+fn is_definition_en(sentence: &str) -> bool {
+    let first = text::words(sentence).next().unwrap_or("").to_lowercase();
+    if EN_PRONOUNS.contains(&first.as_str()) {
+        return false;
+    }
+    // The term: up to ~60 characters at the start of the sentence.
+    let article = re(
+        &DEF_EN,
+        r"(?i)^(?:an?\s+|the\s+)?[\p{L}\p{N}][\p{L}\p{N}\s\-'’().&/]{0,60}?\s+(?:is|are)\s+(?:an?\s|the\s|one of\s|a type of\s|a kind of\s|a form of\s|a set of\s|the process\s)",
+    );
+    let verb = re(
+        &DEF_EN_VERB,
+        r"(?i)^(?:an?\s+|the\s+)?[\p{L}\p{N}][\p{L}\p{N}\s\-'’().&/]{0,60}?\s+(?:refers? to|means|stands? for|is short for|are short for|is defined as|are defined as|is known as|denotes|describes)\s+\S",
+    );
+    let clause = re(
+        &DEF_EN_CLAUSE,
+        r"(?i)^(?:an?\s+|the\s+)?[\p{L}\p{N}][\p{L}\p{N}\s\-'’().&/]{0,60}?\s+(?:is|are)\s+[\p{L}\p{N}\s\-]{1,60}?\s(?:that|which|used to|used for|designed to|designed for)\s",
+    );
+    [article, verb, clause]
+        .into_iter()
+        .flatten()
+        .any(|r| r.is_match(sentence))
+}
+
+/// Predicates that end in the copula (`-DIr`) without being a definition:
+/// purpose ("… içindir"), negation ("… değildir"), comparison and
+/// adjectives of state or obligation.
+const TR_NON_DEFINING: &[&str] = &[
+    "için",
+    "değil",
+    "gibi",
+    "kadar",
+    "göre",
+    "ile",
+    "sorumlu",
+    "gerekli",
+    "zorunlu",
+    "mümkün",
+    "önemli",
+    "geçerli",
+    "hazır",
+    "uygun",
+    "dahil",
+    "açık",
+    "kapalı",
+    "ücretsiz",
+    "yeterli",
+    "aynı",
+    "farklı",
+    "kolay",
+    "zor",
+    "hızlı",
+    "güvenli",
+];
+
+/// Verb forms that carry the `-DIr` suffix but state an event or a duty,
+/// not what something is: "taşınmıştır", "kullanılmaktadır",
+/// "yapılacaktır", "yapılmalıdır".
+const TR_VERBAL_ENDINGS: &[&str] = &[
+    "mıştır",
+    "miştir",
+    "muştur",
+    "müştür",
+    "maktadır",
+    "mektedir",
+    "acaktır",
+    "ecektir",
+    "malıdır",
+    "melidir",
+];
+
+/// Turkish definition: "X, … bir …dır." / "X, … sistemdir." — the
+/// predicate is a noun with the copula, or a defining phrase ("anlamına
+/// gelir", "olarak tanımlanır", "demektir", "denir"). The term comes
+/// first: before a comma within the first six words, or the sentence uses
+/// the indefinite "bir" before the predicate.
+fn is_definition_tr(sentence: &str) -> bool {
+    let trimmed = sentence.trim().trim_end_matches(['.', '!']).trim_end();
+    let tr = re(
+        &DEF_TR,
+        r"(?i)(?:anlamına gelir|olarak tanımlanır|demektir|denir|denilir)$",
+    );
+    if tr.is_some_and(|r| r.is_match(trimmed)) {
+        return true;
+    }
+    let Some(last) = trimmed.split_whitespace().last() else {
+        return false;
+    };
+    let last = last.to_lowercase();
+    let stem = ["dır", "dir", "dur", "dür", "tır", "tir", "tur", "tür"]
+        .iter()
+        .find_map(|s| last.strip_suffix(s))
+        // "hizmet'tir", "VPS'tir"
+        .map(|s| s.trim_end_matches(['\'', '’']));
+    let Some(stem) = stem.filter(|s| s.chars().count() >= 2) else {
+        return false;
+    };
+    if TR_NON_DEFINING.contains(&stem) || TR_VERBAL_ENDINGS.iter().any(|e| last.ends_with(e)) {
+        return false;
+    }
+    let lower = format!(" {} ", text::fold(trimmed));
+    let term_first = trimmed
+        .split_once(',')
+        .is_some_and(|(head, _)| (1..=6).contains(&text::word_count(head)));
+    term_first || lower.contains(" bir ")
+}
 
 pub(crate) fn is_definition(sentence: &str) -> bool {
     let words = text::word_count(sentence);
     if !(4..=40).contains(&words) {
         return false;
     }
-    let en = re(
-        &DEF_EN,
-        r"(?i)^(?:an?\s+|the\s+)?[\p{L}\p{N}][\p{L}\p{N}\s\-'’().&/]{0,60}?\s+(?:is|are|refers to|means|stands for)\s+(?:an?\s|the\s|one of\s|a type of\s|the process\s)",
-    );
-    if en.is_some_and(|r| r.is_match(sentence)) {
-        return true;
-    }
-    let tr = re(
-        &DEF_TR,
-        r"(?i)(?:\p{L}+(?:dır|dir|dur|dür|tır|tir|tur|tür)|anlamına gelir|olarak tanımlanır|demektir|denir|denilir)\s*[.!]?\s*$",
-    );
-    let lower = text::fold(sentence);
-    tr.is_some_and(|r| r.is_match(sentence))
-        && (lower.contains(" bir ") || sentence.contains(','))
-        && sentence.find(',').is_none_or(|i| i < 80)
+    is_definition_en(sentence) || is_definition_tr(sentence)
 }
 
 fn check_definitions(f: &PageFacts) -> Check {
@@ -396,12 +505,31 @@ fn check_definitions(f: &PageFacts) -> Check {
 
 static FACTS: OnceLock<Option<Regex>> = OnceLock::new();
 
+/// Concrete facts in `s`: prices, percentages, numbers with a unit, round-
+/// the-clock availability (`7/24`, `24/7`) and years. A run of durations
+/// ("7 gün 24 saat", "1 yıl 3 ay") is one fact, like its short form
+/// "7/24"; a year counts once with or without "yılında"; a lone "x"
+/// ("2 x Intel") is not a unit.
 pub(crate) fn count_concrete_facts(s: &str) -> usize {
-    re(
+    let Some(r) = re(
         &FACTS,
-        r"(?i)(?:[$€£₺%]\s?\d[\d.,]*|\d[\d.,]*\s?(?:%|‰|tl\b|try\b|usd\b|eur\b|gbp\b|\$|€|₺|£|gb\b|tb\b|mb\b|kb\b|gbit|mbit|gbps|mbps|ms\b|vcpu|cpu\b|core|çekirdek|ghz|mhz|gün|ay\b|aylık|yıl|yıllık|saat|dakika|saniye|days?\b|months?\b|years?\b|hours?\b|minutes?\b|seconds?\b|sites?\b|hesap|accounts?\b|domains?\b|alan adı|e-posta|emails?\b|users?\b|kullanıcı|x\b))",
-    )
-    .map_or(0, |r| r.find_iter(s).count())
+        r"(?i)(?:\b(?:7/24|24/7)\b|[$€£₺%]\s?\d[\d.,]*|\d[\d.,]*\s?(?:(?P<dur>gün|hafta|saat|dakika|saniye|ay\b|yıl|days?\b|weeks?\b|hours?\b|minutes?\b|seconds?\b|months?\b|years?\b)|%|‰|tl\b|try\b|usd\b|eur\b|gbp\b|\$|€|₺|£|gb\b|tb\b|mb\b|kb\b|gbit|mbit|gbps|mbps|ms\b|vcpu|cpu\b|core|çekirdek|ghz|mhz|aylık|sites?\b|hesap|accounts?\b|domains?\b|alan adı|e-posta|emails?\b|users?\b|kullanıcı)|\b(?:19|20)\d{2}\b)",
+    ) else {
+        return 0;
+    };
+    let mut count = 0;
+    let mut prev_duration_end: Option<usize> = None;
+    for c in r.captures_iter(s) {
+        let Some(m) = c.get(0) else { continue };
+        let duration = c.name("dur").is_some();
+        let continues =
+            duration && prev_duration_end.is_some_and(|end| s[end..m.start()].trim().is_empty());
+        if !continues {
+            count += 1;
+        }
+        prev_duration_end = duration.then_some(m.end());
+    }
+    count
 }
 
 fn check_concrete_data(f: &PageFacts) -> Check {
@@ -662,6 +790,8 @@ const RICH_TYPES: &[&str] = &[
     "LocalBusiness",
     "WebSite",
     "WebPage",
+    "CollectionPage",
+    "ContactPage",
     "BreadcrumbList",
     "Product",
     "Offer",
@@ -972,5 +1102,108 @@ mod tests {
             count_concrete_facts("Fiyat 49,90 TL, 20 GB disk, %99.9 uptime, $5/mo"),
             4
         );
+    }
+
+    /// Turkish: any sentence ending in -dır/-dir with a comma counted as a
+    /// definition (purpose, negation, adjectives, verb tenses).
+    #[test]
+    fn turkish_definitions_need_a_defining_predicate() {
+        for not_def in [
+            "Bu paketler, küçük ve orta ölçekli kurumlar içindir.",
+            "Şirketimiz, üçüncü taraf hizmetlerindeki kesintilerden sorumlu değildir.",
+            "Evet, tüm paketlerde SSL sertifikası ücretsizdir.",
+            "Küçük bir blog için 10 GB disk alanı yeterlidir.",
+            "Sunucunuz, planlı bakım sonrasında yeniden başlatılmıştır.",
+            "Yedekler, her gece ayrı bir veri merkezine kopyalanmaktadır.",
+        ] {
+            assert!(!is_definition(not_def), "{not_def}");
+        }
+        for def in [
+            "VPS, fiziksel bir sunucunun sanal olarak bölünmesiyle oluşturulan bir sunucudur.",
+            "DNS, alan adlarını IP adreslerine çeviren sistemdir.",
+            "Web hosting, sitenizin dosyalarını internete açık bir sunucuda barındıran hizmettir.",
+            "SSL, tarayıcı ile sunucu arasındaki trafiği şifreleyen bir protokol'dür.",
+            "Uptime, bir hizmetin kesintisiz çalıştığı süre anlamına gelir.",
+        ] {
+            assert!(is_definition(def), "{def}");
+        }
+    }
+
+    /// English: only "X is a/an/the …" was accepted; "refers to",
+    /// "stands for" and "are <noun> that …" were missed, while a pronoun
+    /// subject ("It is a good idea …") was taken as a definition.
+    #[test]
+    fn english_definitions_beyond_is_a() {
+        for def in [
+            "A VPS is a virtual machine sold as a service by a hosting provider.",
+            "DNS stands for Domain Name System and maps names to addresses.",
+            "Web hosting refers to renting space on a server for a website.",
+            "SSL certificates are small data files that bind a cryptographic key to a domain.",
+            "Uptime is defined as the share of time a service is reachable.",
+        ] {
+            assert!(is_definition(def), "{def}");
+        }
+        for not_def in [
+            "It is a good idea to back up your site every day.",
+            "This is the plan most of our customers choose.",
+            "We are a team of engineers based in Istanbul.",
+            "Contact us for a custom quote.",
+        ] {
+            assert!(!is_definition(not_def), "{not_def}");
+        }
+    }
+
+    /// "7/24" scored 0 while "7 gün 24 saat" scored 2; "2006" 0 while
+    /// "2006 yılında" 1; a lone "x" ("2 x Intel") counted as a unit.
+    #[test]
+    fn concrete_data_counts_each_fact_once() {
+        assert_eq!(count_concrete_facts("7/24 teknik destek"), 1);
+        assert_eq!(count_concrete_facts("24/7 support"), 1);
+        assert_eq!(count_concrete_facts("7 gün 24 saat teknik destek"), 1);
+        assert_eq!(count_concrete_facts("1 yıl 3 ay garanti"), 1);
+        assert_eq!(count_concrete_facts("2006'dan beri hizmetteyiz"), 1);
+        assert_eq!(count_concrete_facts("2006 yılında kurulduk"), 1);
+        assert_eq!(count_concrete_facts("Founded in 2006."), 1);
+        assert_eq!(count_concrete_facts("2 x Intel Xeon işlemci"), 0);
+        // Separate facts stay separate.
+        assert_eq!(count_concrete_facts("20 GB disk 2 vCPU 4 GB RAM"), 3);
+        assert_eq!(count_concrete_facts("30 gün iade, 7/24 destek"), 2);
+    }
+
+    /// Question headings counted toward both `question_headings` and the
+    /// FAQ check. An FAQ needs an FAQ section; question headings alone
+    /// pass `question_headings` only.
+    #[test]
+    fn question_headings_are_not_an_faq() {
+        let html = r#"<html><body><main><h1>VPS</h1><p>Intro text here.</p>
+<h2>What is a VPS?</h2><p>A virtual server.</p>
+<h2>How do I choose a plan?</h2><p>By resources.</p>
+<h2>Which plan fits a shop?</h2><p>The medium one.</p></main></body></html>"#;
+        let r = analyze(&GeoInput {
+            now: now(),
+            ..GeoInput::new(html, Locale::En)
+        });
+        assert_eq!(status(&r, "question_headings"), CheckStatus::Pass);
+        assert_eq!(status(&r, "faq"), CheckStatus::Fail);
+        // A Q&A accordion is an FAQ section without a heading.
+        let html = r#"<html><body><main><h1>VPS</h1><p>Intro.</p>
+<details><summary>Is SSL free?</summary><p>Yes.</p></details>
+<details><summary>Do you migrate sites?</summary><p>Yes.</p></details></main></body></html>"#;
+        let r = analyze(&GeoInput {
+            now: now(),
+            ..GeoInput::new(html, Locale::En)
+        });
+        assert_eq!(status(&r, "faq"), CheckStatus::Warn);
+        let faq = r.checks.iter().find(|c| c.id == "faq").unwrap();
+        assert_eq!(faq.message_key, "geo.faq.warn");
+        // An accordion of non-questions is not.
+        let html = r#"<html><body><main><h1>VPS</h1><p>Intro.</p>
+<details><summary>Specifications</summary><p>4 GB.</p></details>
+<details><summary>Changelog</summary><p>v2.</p></details></main></body></html>"#;
+        let r = analyze(&GeoInput {
+            now: now(),
+            ..GeoInput::new(html, Locale::En)
+        });
+        assert_eq!(status(&r, "faq"), CheckStatus::Fail);
     }
 }

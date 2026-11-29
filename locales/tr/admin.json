@@ -435,7 +435,8 @@
     "view_store": "Mağazada gör",
     "visible": "Görünür",
     "welcome_default": "Ürün tipine göre varsayılan",
-    "welcome_email": "Hoş geldin e-postası"
+    "welcome_email": "Hoş geldin e-postası",
+    "slug_reserved": "“{slug}” kısa adı vitrinde {route} sayfasına ayrılmıştır; ürün grubu için başka bir kısa ad seçin."
   },
   "clients": {
     "add_login": "Giriş hesabı ekle",

@@ -104,7 +104,7 @@
   "public": {
     "title": "Service status",
     "lead": "Live state of our infrastructure, ongoing incidents and planned maintenance.",
-    "description": "Live service status, incidents and planned maintenance.",
+    "description": "The live status of each service, ongoing incidents, planned maintenance and the incident history of the last 14 days on one page.",
     "level": {
       "ok": "All systems operational",
       "maintenance": "Planned maintenance in progress",

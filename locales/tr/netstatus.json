@@ -104,7 +104,7 @@
   "public": {
     "title": "Hizmet durumu",
     "lead": "Altyapımızın anlık durumu, süren kesintiler ve planlı bakımlar.",
-    "description": "Hizmetlerin anlık durumu, kesintiler ve planlı bakım çalışmaları.",
+    "description": "Hizmetlerin anlık çalışma durumu, süren kesintiler, planlı bakım çalışmaları ve son 14 günün olay geçmişi tek bir sayfada.",
     "level": {
       "ok": "Tüm sistemler çalışıyor",
       "maintenance": "Planlı bakım sürüyor",

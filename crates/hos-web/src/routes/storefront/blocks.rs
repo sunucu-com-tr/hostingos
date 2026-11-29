@@ -166,15 +166,50 @@ const KINDS: &[&str] = &[
     "hero", "features", "steps", "faq", "compare", "spec", "pricing", "tlds", "cta", "note", "todo",
 ];
 
+/// Tracks fenced code (```` ``` ```` / `~~~`): directives inside a code
+/// sample are text.
+#[derive(Default)]
+struct Fence(Option<String>);
+
+impl Fence {
+    /// Feeds a line; whether it is inside (or delimits) a code fence.
+    fn code(&mut self, line: &str) -> bool {
+        let t = line.trim_start();
+        let marker: String = t.chars().take_while(|c| *c == '`' || *c == '~').collect();
+        let is_marker = marker.len() >= 3
+            && marker
+                .chars()
+                .all(|c| c == marker.chars().next().unwrap_or('`'));
+        match &self.0 {
+            Some(open) => {
+                if is_marker
+                    && marker.starts_with(open.as_str())
+                    && t[marker.len()..].trim().is_empty()
+                {
+                    self.0 = None;
+                }
+                true
+            }
+            None if is_marker => {
+                self.0 = Some(marker);
+                true
+            }
+            None => false,
+        }
+    }
+}
+
 /// Parses a page body (tokens already applied) into blocks.
 pub fn parse(body: &str) -> Vec<Block> {
     let mut out = Vec::new();
     let mut plain = String::new();
+    let mut fence = Fence::default();
     let mut lines = body.lines().peekable();
     while let Some(line) = lines.next() {
         let trimmed = line.trim();
-        let opener = trimmed
-            .strip_prefix(":::")
+        let opener = (!fence.code(line))
+            .then(|| trimmed.strip_prefix(":::"))
+            .flatten()
             .map(str::trim)
             .filter(|rest| !rest.is_empty());
         let Some(rest) = opener else {
@@ -190,8 +225,9 @@ pub fn parse(body: &str) -> Vec<Block> {
         };
         let mut inner = String::new();
         let mut closed = false;
+        let mut inner_fence = Fence::default();
         for l in lines.by_ref() {
-            if l.trim() == ":::" {
+            if !inner_fence.code(l) && l.trim() == ":::" {
                 closed = true;
                 break;
             }
@@ -414,6 +450,65 @@ pub fn faq_entries(blocks: &[Block]) -> Vec<(String, String)> {
         .collect()
 }
 
+/// Splits the first paragraph off the first Markdown block (the lead of a
+/// landing or a route's copy) and returns it as plain text; the block keeps
+/// the rest (or goes when nothing is left).
+pub fn take_lead(list: &mut Vec<Block>) -> String {
+    let Some(first) = list.first_mut().filter(|b| b.kind == "markdown") else {
+        return String::new();
+    };
+    let source = first.source.clone();
+    let mut parts = source.splitn(2, "\n\n");
+    let head = parts.next().unwrap_or("").trim();
+    if head.is_empty() || head.starts_with('#') || head.starts_with('|') || head.starts_with('-') {
+        return String::new();
+    }
+    let rest = parts.next().unwrap_or("").trim().to_owned();
+    let lead = markdown::plain_text(head);
+    if rest.is_empty() {
+        list.remove(0);
+    } else {
+        first.html = markdown::render(&rest);
+        first.source = rest;
+    }
+    lead
+}
+
+/// Whether the body uses a block directive (anything but plain Markdown).
+pub fn has_directives(list: &[Block]) -> bool {
+    list.iter().any(|b| b.kind != "markdown")
+}
+
+/// Table of contents of a block list: the H2 / H3 of its Markdown segments
+/// and the titles of the other blocks (same anchors as the rendered page).
+pub fn toc(list: &[Block]) -> Vec<markdown::Heading> {
+    let mut out = Vec::new();
+    for b in list.iter().filter(|b| b.kind != "todo") {
+        if b.kind == "markdown" {
+            out.extend(markdown::render_with_toc(&b.source).1);
+        } else if !b.title.is_empty() {
+            out.push(markdown::Heading {
+                level: 2,
+                text: b.title.clone(),
+                id: b.id.clone(),
+            });
+        }
+    }
+    out
+}
+
+/// A body that may use blocks as plain Markdown (the `.md` twin and
+/// llms-full.txt of a knowledge base article): unchanged without
+/// directives, otherwise rendered by [`to_markdown`] without `todo` blocks.
+pub fn source_markdown(body: &str) -> String {
+    let list = parse(body);
+    if !has_directives(&list) {
+        return body.to_owned();
+    }
+    let list: Vec<Block> = list.into_iter().filter(|b| b.kind != "todo").collect();
+    to_markdown(&list, "")
+}
+
 /// Group slugs referenced by `pricing` blocks.
 pub fn pricing_groups(blocks: &[Block]) -> Vec<String> {
     blocks
@@ -591,6 +686,35 @@ mod tests {
         assert_eq!(b[0].kind, "markdown");
         let b = parse(":::cta Go\n[x](javascript:alert(1))\n:::");
         assert_eq!(b[0].links[0].href, "#");
+    }
+
+    #[test]
+    fn directives_inside_code_fences_are_text() {
+        let body = "Intro.\n\n```text\n:::faq Not a block\n### Q?\nA\n:::\n```\n\n:::note Real\nA note with code:\n\n```\n:::\n```\n:::\n";
+        let b = parse(body);
+        let kinds: Vec<&str> = b.iter().map(|x| x.kind).collect();
+        assert_eq!(kinds, ["markdown", "note"], "{b:?}");
+        assert!(b[0].source.contains(":::faq Not a block"));
+        assert!(b[1].source.contains("```\n:::\n```"), "{}", b[1].source);
+        assert!(!has_directives(&parse(
+            "Plain **text**.\n\n```\n:::faq x\n:::\n```"
+        )));
+        assert_eq!(source_markdown("Plain text."), "Plain text.");
+        let md = source_markdown(
+            ":::faq Questions\n### Is SSL free?\nYes.\n:::\n\n:::todo Staff\nHidden.\n:::",
+        );
+        assert!(
+            md.contains("## Questions") && md.contains("### Is SSL free?"),
+            "{md}"
+        );
+        assert!(!md.contains(":::") && !md.contains("Hidden"), "{md}");
+        let toc = toc(&parse(
+            "## Setup\n\nText.\n\n:::faq Questions\n### Q?\nA.\n:::",
+        ));
+        assert_eq!(
+            toc.iter().map(|h| h.id.as_str()).collect::<Vec<_>>(),
+            ["setup", "questions"]
+        );
     }
 
     #[test]

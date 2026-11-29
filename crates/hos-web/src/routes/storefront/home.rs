@@ -108,6 +108,9 @@ struct HomePage {
     blocks: Vec<Block>,
     /// Whether `blocks` end with their own call to action.
     has_cta: bool,
+    /// The company sells domains (a priced TLD): the hero shows the
+    /// domain search and the extension prices.
+    domains: bool,
 }
 crate::page!(HomePage);
 
@@ -161,7 +164,14 @@ pub(super) async fn show(
         .map(landing::Landing::body)
         .unwrap_or_default();
 
-    let tld_rows = domains::tld_price_table(pool, tenant.id, currency).await?;
+    // Nothing to sell, nothing to search: without a priced TLD the hero
+    // has no domain search and no extension list.
+    let sells_domains = ctx.store().sells_domains;
+    let tld_rows = if sells_domains {
+        domains::tld_price_table(pool, tenant.id, currency).await?
+    } else {
+        Vec::new()
+    };
     let tlds = tld_rows
         .iter()
         .filter(|r| r.is_featured)
@@ -231,17 +241,34 @@ pub(super) async fn show(
         Vec::new()
     };
     let faqs: Vec<FaqItem> = faq_rows
-        .into_iter()
+        .iter()
         .map(|a| FaqItem {
             answer_html: markdown::render(&a.body),
             answer_text: markdown::plain_text(&a.body),
-            question: a.title,
+            question: a.title.clone(),
         })
         .collect();
 
-    let posts = content::published_blog_posts(pool, tenant.id, locale, None, Page::number(1, 3))
-        .await?
-        .items
+    let post_rows =
+        content::published_blog_posts(pool, tenant.id, locale, None, Page::number(1, 3))
+            .await?
+            .items;
+    // The page changes when its copy, a plan or a listed item does.
+    let modified: Vec<DateTime<Utc>> = home_page
+        .iter()
+        .map(|l| l.page.updated_at)
+        .chain(catalog.iter().flat_map(|g| {
+            std::iter::once(g.group.updated_at)
+                .chain(g.products.iter().map(|p| p.product.updated_at))
+        }))
+        .chain(
+            post_rows
+                .iter()
+                .map(|p| p.published_at.unwrap_or(p.created_at).max(p.updated_at)),
+        )
+        .chain(faq_rows.iter().map(|a| a.updated_at))
+        .collect();
+    let posts = post_rows
         .into_iter()
         .map(|p| PostCard {
             href: ctx.url(format!("/blog/{}", p.slug)),
@@ -285,7 +312,8 @@ pub(super) async fn show(
     };
     let mut page = SeoPage::new(seo_title, "/")
         .description(description)
-        .target(SeoTarget::Home);
+        .target(SeoTarget::Home)
+        .modified(modified);
     page.home = true;
     let faq_entries: Vec<FaqEntry> = if cms_faq.is_empty() {
         faqs.iter()
@@ -356,6 +384,7 @@ pub(super) async fn show(
         hero_links,
         blocks: sections,
         has_cta,
+        domains: sells_domains,
         ctx,
         hero_title,
         summary,

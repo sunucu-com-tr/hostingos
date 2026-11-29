@@ -5,7 +5,7 @@
   {%- if view.is_empty() %}
     <div class="card"><div class="card__body">
     {% call ui::empty("cart", t("cart.empty_title"), t("cart.empty_text")) %}
-      <div class="btn-row"><a class="btn btn--primary" href="{{ url("/") }}">{{ t("cart.browse") }}</a><a class="btn btn--soft" href="{{ url("/domains") }}">{{ t("cart.search_domain") }}</a></div>
+      <div class="btn-row"><a class="btn btn--primary" href="{{ url("/") }}">{{ t("cart.browse") }}</a>{% if store().sells_domains %}<a class="btn btn--soft" href="{{ url("/domains") }}">{{ t("cart.search_domain") }}</a>{% endif %}</div>
     {% endcall %}
     </div></div>
   {%- else %}

@@ -1,7 +1,7 @@
 {
   "announcements": {
     "back": "All announcements",
-    "lead": "Service updates and maintenance notices.",
+    "lead": "Notices about service updates, planned maintenance and changes to prices or policies that affect the services and accounts you use.",
     "pinned": "Pinned",
     "title": "Announcements"
   },
@@ -9,7 +9,7 @@
     "back": "All posts",
     "empty_text": "Check back soon for new posts.",
     "empty_title": "No posts yet",
-    "lead": "Guides and news about hosting, domains and the web.",
+    "lead": "Articles with guides, practical tips and industry news about web hosting, domain names, server management and running a website.",
     "minutes": {
       "one": "{count} min read",
       "other": "{count} min read"
@@ -62,7 +62,7 @@
       "subject": "The subject must be at least 3 characters."
     },
     "kb_hint": "You may find the answer right away",
-    "lead": "Send us your question and our team will get back to you shortly.",
+    "lead": "Send your questions about sales, technical support or billing through this form; your message reaches the right team and you get a reply.",
     "message": "Your message",
     "name": "Full name",
     "phone": "Phone",
@@ -90,7 +90,7 @@
     "col_tld": "Extension",
     "col_transfer": "Transfer",
     "invalid": "Enter a valid domain name or keyword.",
-    "lead": "Find the right domain for your brand and see available extensions and prices instantly.",
+    "lead": "Search for a domain name that fits your brand, compare the registration, transfer and renewal prices of each extension and register it.",
     "placeholder": "example.com or your brand name",
     "popular": "Popular",
     "premium": "Premium",
@@ -180,7 +180,7 @@
     "faq": "Frequently asked questions",
     "faq_badge": "FAQ",
     "helpful": "Was this article helpful?",
-    "lead": "Guides and answers for using your services.",
+    "lead": "Step-by-step guides and answers to frequently asked questions for setting up, managing and troubleshooting the services you use.",
     "no_results": "No results for “{q}”",
     "no_results_text": "Try different words or contact us.",
     "not_found_help": "Couldn't find what you need?",
@@ -250,7 +250,7 @@
     "disclaimer": "Data is retrieved from the registry's RDAP service.",
     "expires": "Expires on",
     "label": "Domain name",
-    "lead": "See a domain's registration data via RDAP.",
+    "lead": "Find out whether a domain name is registered and look up its registrar, registration and expiry dates and name servers via RDAP.",
     "nameservers": "Nameservers",
     "register": "Register it now",
     "registered_text": "This domain is registered.",

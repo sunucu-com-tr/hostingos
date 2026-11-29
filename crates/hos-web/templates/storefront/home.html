@@ -85,7 +85,9 @@
       <article class="feature-card"><span class="icon-tile">{{ icon("shield") }}</span><h3>{{ t("storefront.home.why_secure_title") }}</h3><p>{{ t("storefront.home.why_secure_text") }}</p></article>
       <article class="feature-card"><span class="icon-tile">{{ icon("life-buoy") }}</span><h3>{{ t("storefront.home.why_support_title") }}</h3><p>{{ t("storefront.home.why_support_text") }}</p></article>
       <article class="feature-card"><span class="icon-tile">{{ icon("receipt") }}</span><h3>{{ t("storefront.home.why_billing_title") }}</h3><p>{{ t("storefront.home.why_billing_text") }}</p></article>
+      {%- if domains %}
       <article class="feature-card"><span class="icon-tile">{{ icon("globe") }}</span><h3>{{ t("storefront.home.why_domains_title") }}</h3><p>{{ t("storefront.home.why_domains_text") }}</p></article>
+      {%- endif %}
       <article class="feature-card"><span class="icon-tile">{{ icon("terminal") }}</span><h3>{{ t("storefront.home.why_panel_title") }}</h3><p>{{ t("storefront.home.why_panel_text") }}</p></article>
     </div>
   </div>
@@ -124,7 +126,10 @@
     <div class="cell-grid cell-grid--3 cell-grid--rows-3">
       {%- for p in posts %}
       <article class="post-card">
-        <p class="article-meta"><time datetime="{{ iso(p.published_at) }}">{{ date(p.published_at) }}</time><span>{{ tn("storefront.blog.minutes", p.minutes) }}</span></p>
+        <div class="article-meta">
+          <time datetime="{{ iso(p.published_at) }}">{{ date(p.published_at) }}</time>
+          <span>{{ tn("storefront.blog.minutes", p.minutes) }}</span>
+        </div>
         <h3><a href="{{ p.href }}">{{ p.title }}</a></h3>
         <p>{{ p.excerpt }}</p>
       </article>

@@ -7,10 +7,11 @@ use axum::response::{IntoResponse, Response};
 use chrono::{DateTime, Utc};
 use hos_db::enums::{KbArticleKind, SeoEntityType};
 use hos_db::repo::content::{self, ContentTable, KbArticleRow};
-use hos_seo::jsonld::{Article, ArticleKind, Entity, HowTo, HowToStep};
+use hos_seo::jsonld::{Article, ArticleKind, Entity, HowTo, HowToStep, WebPageKind};
 use hos_seo::llms::{Body, Document, page_markdown};
 use serde::Deserialize;
 
+use super::blocks::{self, Block};
 use super::files;
 use super::localized;
 use crate::error::{AppError, AppResult};
@@ -81,10 +82,17 @@ pub(super) async fn index(
 ) -> AppResult<Response> {
     ctx.load_store().await?;
     let (locale, default) = (ctx.locale, ctx.default_locale);
-    let categories = content::kb_categories(&state.pool, tenant.id, locale)
+    let category_rows: Vec<_> = content::kb_categories(&state.pool, tenant.id, locale)
         .await?
         .into_iter()
         .filter(|c| c.article_count > 0)
+        .collect();
+    let mut modified: Vec<DateTime<Utc>> = category_rows
+        .iter()
+        .map(|c| c.category.updated_at)
+        .collect();
+    let categories = category_rows
+        .into_iter()
         .map(|c| CategoryCard {
             name: localized(
                 &c.category.name,
@@ -105,7 +113,7 @@ pub(super) async fn index(
             count: c.article_count,
         })
         .collect();
-    let popular = content::published_kb_articles(
+    let popular_rows = content::published_kb_articles(
         &state.pool,
         tenant.id,
         locale,
@@ -114,17 +122,23 @@ pub(super) async fn index(
         hos_db::Page::number(1, 8),
     )
     .await?
-    .items
-    .iter()
-    .map(|a| article_link(&ctx, a))
-    .collect();
+    .items;
+    let popular = popular_rows.iter().map(|a| article_link(&ctx, a)).collect();
     let faq_rows = content::faq_entries(&state.pool, tenant.id, locale, 8).await?;
+    modified.extend(
+        popular_rows
+            .iter()
+            .chain(faq_rows.iter())
+            .map(|a| a.updated_at),
+    );
     let faqs: Vec<(String, String)> = faq_rows
         .iter()
         .map(|a| (a.title.clone(), markdown::render(&a.body)))
         .collect();
-    let mut page =
-        SeoPage::new(ctx.t("storefront.kb.title"), "/kb").description(ctx.t("storefront.kb.lead"));
+    let mut page = SeoPage::new(ctx.t("storefront.kb.title"), "/kb")
+        .description(ctx.t("storefront.kb.lead"))
+        .kind(WebPageKind::CollectionPage)
+        .modified(modified);
     if !faq_rows.is_empty() {
         page = page.node(&hos_seo::jsonld::FaqPage {
             id: Some(format!("{}{}#faq", ctx.origin, ctx.url("/kb"))),
@@ -192,6 +206,8 @@ struct CategoryPage {
     ctx: PageCtx,
     name: String,
     description: String,
+    /// The category's longer Markdown introduction (rendered), or empty.
+    intro_html: String,
     articles: Vec<ArticleLink>,
     pager: Pager,
     crumbs: Vec<Crumb>,
@@ -225,6 +241,8 @@ pub(super) async fn category(
     let pager = Pager::new(&paged, &ctx.url(&path), &[]);
     let articles = paged.items.iter().map(|a| article_link(&ctx, a)).collect();
     let name = localized(&cat.name, &cat.translations, locale, default, "name");
+    // The short description is the lead and the meta description; the
+    // intro is the category page's own longer text.
     let description = localized(
         cat.description.as_deref().unwrap_or_default(),
         &cat.translations,
@@ -232,8 +250,22 @@ pub(super) async fn category(
         default,
         "description",
     );
+    let intro = localized(
+        cat.intro.as_deref().unwrap_or_default(),
+        &cat.translations,
+        locale,
+        default,
+        "intro",
+    );
+    let intro_html = if intro.trim().is_empty() {
+        String::new()
+    } else {
+        markdown::render(&intro)
+    };
     let page = SeoPage::new(name.clone(), path)
         .description(description.clone())
+        .kind(WebPageKind::CollectionPage)
+        .modified(std::iter::once(cat.updated_at).chain(paged.items.iter().map(|a| a.updated_at)))
         .target(SeoTarget::Entity(
             SeoEntityType::KbCategory,
             cat.id.into_uuid(),
@@ -249,6 +281,7 @@ pub(super) async fn category(
         ctx,
         name,
         description,
+        intro_html,
         articles,
         pager,
         crumbs,
@@ -261,7 +294,10 @@ struct ArticlePage {
     ctx: PageCtx,
     title: String,
     slug: String,
+    /// The body as one Markdown document (no block directives) …
     body_html: String,
+    /// … or as content blocks (`:::faq` …; empty for plain articles).
+    blocks: Vec<Block>,
     toc: Vec<Heading>,
     updated_at: DateTime<Utc>,
     minutes: u32,
@@ -294,7 +330,7 @@ pub(super) async fn article(
             title: a.title.clone(),
             url: Some(url),
             updated: Some(a.updated_at),
-            body: Body::Markdown(a.body.clone()),
+            body: Body::Markdown(blocks::source_markdown(&a.body)),
         };
         return Ok(files::markdown_response(page_markdown(&doc, locale)));
     }
@@ -309,7 +345,32 @@ pub(super) async fn article(
             }
         });
     }
-    let (body_html, toc) = markdown::render_with_toc(&a.body);
+    // Articles may use the content blocks of CMS pages (`:::faq`, `:::steps`
+    // …, routes::storefront::blocks); a plain article renders as before.
+    let editor = ctx.can("content.manage");
+    let mut list: Vec<Block> = blocks::parse(&a.body)
+        .into_iter()
+        .filter(|b| b.kind != "todo" || editor)
+        .collect();
+    let (body_html, toc, text, steps_source) = if blocks::has_directives(&list) {
+        super::landing::resolve(&state, &tenant, &ctx, &mut list, None).await?;
+        let markdown_only = list
+            .iter()
+            .filter(|b| b.kind == "markdown")
+            .map(|b| b.source.as_str())
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        (
+            String::new(),
+            blocks::toc(&list),
+            blocks::plain_text(&list),
+            markdown_only,
+        )
+    } else {
+        list.clear();
+        let (html, toc) = markdown::render_with_toc(&a.body);
+        (html, toc, markdown::plain_text(&a.body), a.body.clone())
+    };
     let category = match a.category_id {
         Some(cid) => content::kb_categories(&state.pool, tenant.id, locale)
             .await?
@@ -339,7 +400,7 @@ pub(super) async fn article(
         .excerpt
         .clone()
         .filter(|e| !e.trim().is_empty())
-        .unwrap_or_else(|| markdown::plain_text(&a.body));
+        .unwrap_or_else(|| text.clone());
     let mut page = SeoPage::new(a.title.clone(), path.clone())
         .description(description.clone())
         .target(SeoTarget::Entity(
@@ -387,9 +448,13 @@ pub(super) async fn article(
         in_language: Some(locale.as_str().to_owned()),
         keywords: a.tags.clone(),
         section: category.as_ref().map(|c| c.category.name.clone()),
-        word_count: u32::try_from(markdown::plain_text(&a.body).split_whitespace().count()).ok(),
+        word_count: u32::try_from(text.split_whitespace().count()).ok(),
     });
-    let steps = markdown::ordered_steps(&a.body);
+    // FAQ markup only for the questions of a visible `:::faq` block.
+    if let Some(faq) = super::catalog::faq_node(&url, blocks::faq_entries(&list)) {
+        page = page.node(&faq);
+    }
+    let steps = markdown::ordered_steps(&steps_source);
     if steps.len() >= 2 {
         page = page.node(&HowTo {
             id: Some(format!("{url}#howto")),
@@ -431,6 +496,7 @@ pub(super) async fn article(
         title: a.title,
         slug: a.slug,
         body_html,
+        blocks: list,
         toc,
         updated_at: a.updated_at,
         related,

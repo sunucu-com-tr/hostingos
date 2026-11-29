@@ -7,12 +7,12 @@
       {% call ui::breadcrumbs(crumbs) %}{% endcall %}
       <h1>{{ title }}</h1>
       {%- if !lead.is_empty() %}<p class="lead">{{ lead }}</p>{% endif %}
-      <p class="article-meta">
+      <div class="article-meta">
         <time datetime="{{ iso(published_at) }}">{{ date(published_at) }}</time>
-        {%- if !author.is_empty() %}<span>{{ author }}</span>{% endif %}
+        {% if !author.is_empty() %}<span>{{ author }}</span>{% endif %}
         <span>{{ tn("storefront.blog.minutes", minutes) }}</span>
-        {%- if !md_href.is_empty() %}<a href="{{ md_href }}" rel="alternate" type="text/markdown">{{ t("storefront.content.markdown") }}</a>{% endif %}
-      </p>
+        {% if !md_href.is_empty() %}<a href="{{ md_href }}" rel="alternate" type="text/markdown">{{ t("storefront.content.markdown") }}</a>{% endif %}
+      </div>
     </div>
   </header>
   {%- if !cover.is_empty() %}

@@ -21,16 +21,22 @@
             {%- endfor %}
           </div>
           <div class="mega__foot">
+            {%- if sc.sells_domains %}
             <a href="{{ url("/domains") }}">{{ icon("globe") }}<span>{{ t("storefront.nav.domains") }}</span></a>
             <a href="{{ url("/whois") }}">{{ icon("search") }}<span>{{ t("storefront.nav.whois") }}</span></a>
+            {%- endif %}
             <a href="{{ url("/contact") }}">{{ icon("mail") }}<span>{{ t("storefront.nav.sales") }}</span></a>
           </div>
         </div>
       </details>
       {%- endif %}
+      {%- if sc.sells_domains %}
       <a class="site-nav__link" href="{{ url("/domains") }}"{% if is_current("/domains") %} aria-current="page"{% endif %}>{{ t("storefront.nav.domains") }}</a>
+      {%- endif %}
       <a class="site-nav__link" href="{{ url("/kb") }}"{% if is_current("/kb") %} aria-current="page"{% endif %}>{{ t("storefront.nav.kb") }}</a>
+      {%- if sc.has_blog %}
       <a class="site-nav__link" href="{{ url("/blog") }}"{% if is_current("/blog") %} aria-current="page"{% endif %}>{{ t("storefront.nav.blog") }}</a>
+      {%- endif %}
       {%- for p in sc.nav_pages %}
       <a class="site-nav__link" href="{{ p.href }}"{% if path == p.href %} aria-current="page"{% endif %}>{{ p.label }}</a>
       {%- endfor %}
@@ -66,9 +72,9 @@
           {%- for g in sc.groups %}<a class="nav-mobile__product" href="{{ g.href }}"><span class="mega__icon">{{ icon(g.icon) }}</span><span>{{ g.label }}</span></a>{% endfor %}
           {%- endif %}
           <p class="nav-mobile__label">{{ t("storefront.nav.explore") }}</p>
-          <a href="{{ url("/domains") }}">{{ t("storefront.nav.domains") }}</a>
+          {%- if sc.sells_domains %}<a href="{{ url("/domains") }}">{{ t("storefront.nav.domains") }}</a>{% endif %}
           <a href="{{ url("/kb") }}">{{ t("storefront.nav.kb") }}</a>
-          <a href="{{ url("/blog") }}">{{ t("storefront.nav.blog") }}</a>
+          {%- if sc.has_blog %}<a href="{{ url("/blog") }}">{{ t("storefront.nav.blog") }}</a>{% endif %}
           {%- for p in sc.nav_pages %}<a href="{{ p.href }}">{{ p.label }}</a>{% endfor %}
           <a href="{{ url("/contact") }}">{{ t("storefront.nav.contact") }}</a>
           <p class="nav-mobile__label">{{ t("storefront.footer.client_area") }}</p>

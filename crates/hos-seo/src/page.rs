@@ -41,7 +41,7 @@ pub(crate) struct PageFacts {
     pub paragraphs: Vec<String>,
     /// First paragraph after the H1 (or first paragraph).
     pub lead_paragraph: Option<String>,
-    /// Visible text of the content area.
+    /// Visible text of the content area; block boundaries are `\n`.
     pub main_text: String,
     pub word_count: usize,
     pub links: Vec<Link>,
@@ -51,6 +51,8 @@ pub(crate) struct PageFacts {
     pub tables: usize,
     pub lists: usize,
     pub details: usize,
+    /// `<details>` whose `<summary>` is a question (a Q&A accordion).
+    pub details_questions: usize,
     pub time_datetimes: Vec<String>,
     pub rel_author: usize,
     pub has_byline: bool,
@@ -140,7 +142,12 @@ fn inside_noise(el: &ElementRef<'_>, root: &ElementRef<'_>) -> bool {
 fn visible_text(el: ElementRef<'_>, out: &mut String) {
     for child in el.children() {
         if let Some(t) = child.value().as_text() {
-            out.push_str(t);
+            // Line breaks in the source are spaces; `\n` marks block
+            // boundaries only (pushed below).
+            out.extend(
+                t.chars()
+                    .map(|c| if c == '\n' || c == '\r' { ' ' } else { c }),
+            );
         } else if let Some(c) = ElementRef::wrap(child) {
             if is_noise(&c) {
                 continue;
@@ -160,12 +167,15 @@ fn visible_text(el: ElementRef<'_>, out: &mut String) {
                     | "sub"
                     | "time"
             );
+            // Block boundaries become line breaks, so sentence splitting
+            // (text::sentences) never runs a heading, a list item or a code
+            // block into the text before it.
             if block {
-                out.push(' ');
+                out.push('\n');
             }
             visible_text(c, out);
             if block {
-                out.push(' ');
+                out.push('\n');
             }
         }
     }
@@ -175,6 +185,57 @@ fn el_text(el: ElementRef<'_>) -> String {
     let mut s = String::new();
     visible_text(el, &mut s);
     text::normalize_ws(&s)
+}
+
+/// Visible text without the parts a metadata line is made of: dates,
+/// links, badges and buttons.
+fn prose_text(el: ElementRef<'_>, out: &mut String) {
+    for child in el.children() {
+        if let Some(t) = child.value().as_text() {
+            out.push_str(t);
+        } else if let Some(c) = ElementRef::wrap(child) {
+            let v = c.value();
+            if is_noise(&c)
+                || matches!(v.name(), "a" | "time" | "button")
+                || v.classes()
+                    .any(|k| k == "badge" || k.starts_with("badge--"))
+            {
+                out.push(' ');
+                continue;
+            }
+            out.push(' ');
+            prose_text(c, out);
+            out.push(' ');
+        }
+    }
+}
+
+/// A metadata line (date, author, reading time, "Markdown" link) rather
+/// than prose — never the page's opening paragraph. Recognised by its
+/// markup (a class naming it meta / byline / dateline, `itemprop` date or
+/// author) or by its content: a `<time>` with hardly any words around it,
+/// or a line made mostly of links.
+fn is_meta_line(el: &ElementRef<'_>) -> bool {
+    let v = el.value();
+    let marked = v.classes().any(|c| {
+        let c = c.to_ascii_lowercase();
+        c.contains("meta") || c.contains("byline") || c.contains("dateline")
+    }) || v.attr("itemprop").is_some_and(|p| {
+        let p = p.to_ascii_lowercase();
+        p.starts_with("date") || p == "author"
+    });
+    if marked {
+        return true;
+    }
+    let total = text::word_count(&el_text(*el));
+    if total == 0 {
+        return false;
+    }
+    let mut prose = String::new();
+    prose_text(*el, &mut prose);
+    let prose_words = text::word_count(&prose);
+    let has_time = sel("time").is_some_and(|s| el.select(&s).next().is_some());
+    (has_time && prose_words < 6) || prose_words * 4 < total
 }
 
 pub(crate) fn analyze(html: &str) -> PageFacts {
@@ -287,7 +348,9 @@ pub(crate) fn analyze(html: &str) -> PageFacts {
         .filter(|p| !p.is_empty())
         .collect();
 
-    // Lead paragraph: first <p> after the first <h1> in document order.
+    // Lead paragraph: first prose <p> after the first <h1> in document
+    // order (a date / author line under the title is metadata, not the
+    // opening paragraph).
     let mut seen_h1 = false;
     let mut first_p = None;
     let mut lead = None;
@@ -300,7 +363,7 @@ pub(crate) fn analyze(html: &str) -> PageFacts {
                 "h1" => seen_h1 = true,
                 _ => {
                     let t = el_text(e);
-                    if t.is_empty() {
+                    if t.is_empty() || is_meta_line(&e) {
                         continue;
                     }
                     if first_p.is_none() {
@@ -316,7 +379,9 @@ pub(crate) fn analyze(html: &str) -> PageFacts {
     }
     f.lead_paragraph = lead.or(first_p);
 
-    f.main_text = el_text(root);
+    let mut raw = String::new();
+    visible_text(root, &mut raw);
+    f.main_text = text::normalize_blocks(&raw);
     f.word_count = text::word_count(&f.main_text);
 
     // Every link counts (navigation included) except hidden ones.
@@ -344,7 +409,18 @@ pub(crate) fn analyze(html: &str) -> PageFacts {
         .collect();
     f.tables = within("table").len();
     f.lists = within("ul, ol").len();
-    f.details = within("details").len();
+    let details = within("details");
+    f.details = details.len();
+    f.details_questions = sel("summary").map_or(0, |s| {
+        details
+            .iter()
+            .filter(|d| {
+                d.select(&s)
+                    .next()
+                    .is_some_and(|q| crate::geo::is_question(&el_text(q)))
+            })
+            .count()
+    });
     // Only dates in the content area: a date in navigation or the footer
     // says nothing about the page.
     f.time_datetimes = within("time[datetime]")
@@ -404,5 +480,65 @@ mod tests {
         assert_eq!(f.time_datetimes, vec!["2025-01-01"]);
         assert!(f.links.iter().any(|l| l.href == "/n"));
         assert!(f.links.iter().any(|l| l.href == "https://b.example"));
+    }
+
+    /// The date line under a CMS page / KB article / blog title was taken
+    /// as the opening paragraph, so the "direct answer" check read
+    /// "Güncellendi: 12 Kasım 2026 Markdown". A metadata line is skipped
+    /// whether it is marked as such or only made of a date and links.
+    #[test]
+    fn metadata_line_is_not_the_opening_paragraph() {
+        let body =
+            "Web hosting, sitenizin dosyalarını internete açık bir sunucuda barındıran hizmettir.";
+        for meta in [
+            // Older markup: a <p class="article-meta"> under the H1.
+            r#"<p class="article-meta"><span>Güncellendi: <time datetime="2026-11-12">12 Kasım 2026</time></span><a href="/x.md">Markdown</a></p>"#,
+            // A KB article line with a badge, a byline and reading time.
+            r#"<p class="article-meta"><span class="badge badge--info">SSS</span> <span>Acme destek ekibi</span> <span>Güncellendi: <time datetime="2026-11-12">12 Kasım 2026</time></span> <span>3 dk okuma</span> <a href="/x.md">Markdown</a></p>"#,
+            // Unmarked: only a date and a link.
+            r#"<p>Updated <time datetime="2026-11-12">12 Nov 2026</time> · <a href="/x.md">Markdown</a></p>"#,
+            // Unmarked: a line of links.
+            r#"<p><a href="/a">Plans</a> · <a href="/b">Pricing</a> · <a href="/c">Contact</a></p>"#,
+        ] {
+            let html = format!(
+                "<html><body><main><article><header><h1>Web hosting</h1>{meta}</header><p>{body}</p></article></main></body></html>"
+            );
+            let f = analyze(&html);
+            assert_eq!(f.lead_paragraph.as_deref(), Some(body), "{meta}");
+        }
+        // The current markup: metadata in a <div>, items separated by
+        // whitespace, so the text reads "2026 Markdown", not "2026Markdown".
+        let html = format!(
+            "<html><body><main><h1>X</h1><div class=\"article-meta\">\n<span>Güncellendi: <time datetime=\"2026-11-12\">12 Kasım 2026</time></span>\n<a href=\"/x.md\">Markdown</a>\n</div><p>{body}</p></main></body></html>"
+        );
+        let f = analyze(&html);
+        assert_eq!(f.lead_paragraph.as_deref(), Some(body));
+        assert!(f.main_text.contains("2026 Markdown"), "{}", f.main_text);
+        // Prose that links a lot is still prose.
+        let linked = r#"<p><a href="/h">Web hosting</a>, <a href="/v">VPS</a> ve <a href="/d">alan adı</a> hizmetleri sunan bir şirketiz.</p>"#;
+        let f = analyze(&format!(
+            "<html><body><main><h1>X</h1>{linked}</main></body></html>"
+        ));
+        assert!(
+            f.lead_paragraph
+                .is_some_and(|l| l.starts_with("Web hosting"))
+        );
+    }
+
+    #[test]
+    fn block_boundaries_separate_sentences_in_the_main_text() {
+        let f = analyze(
+            "<html><body><main><h1>Kurulum</h1><p>Şu komutu çalıştırın:</p><pre><code>sudo apt update</code></pre><ul><li>Bir</li><li>İki</li></ul></main></body></html>",
+        );
+        assert_eq!(
+            text::sentences(&f.main_text),
+            vec![
+                "Kurulum",
+                "Şu komutu çalıştırın:",
+                "sudo apt update",
+                "Bir",
+                "İki"
+            ]
+        );
     }
 }

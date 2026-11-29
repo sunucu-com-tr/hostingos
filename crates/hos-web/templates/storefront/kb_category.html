@@ -8,8 +8,12 @@
     {%- if !description.is_empty() %}<p class="lead">{{ description }}</p>{% endif %}
   </div>
 </section>
+
 <section class="section section--tight">
   <div class="container container--narrow stack">
+    {%- if !intro_html.is_empty() %}
+    <div class="prose">{{ intro_html|safe }}</div>
+    {%- endif %}
     {%- if articles.is_empty() %}
     {% call ui::empty("book", t("storefront.kb.empty_title"), t("storefront.kb.empty_text")) %}{% endcall %}
     {%- else %}

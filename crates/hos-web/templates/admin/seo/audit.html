@@ -34,8 +34,13 @@
 <div class="grid grid--3 mt-4">
   {% call ui::card(t("admin_content.seo.audits.score")) %}
   <div class="seo-score"><span class="score score--{{ tone }}">{{ score }}</span>
-    <div><p class="small">{{ tn("admin_content.seo.overview.pages_audited", page_count) }}</p>
-    {%- if capped %}<p class="small muted">{{ tv("admin_content.seo.audits.capped", "found", found) }}</p>{% endif %}</div></div>
+    <div><p class="small">{% if found > 0 %}{{ tv2("admin_content.seo.audits.coverage", "audited", page_count, "found", found) }}{% else %}{{ tn("admin_content.seo.overview.pages_audited", page_count) }}{% endif %}</p>
+    {%- if capped %}<p class="small muted">{{ t("admin_content.seo.audits.capped") }}</p>{% endif %}</div></div>
+    {%- if capped && !coverage.is_empty() %}
+    <details class="mt-2"><summary class="small">{{ t("admin_content.seo.audits.coverage_details") }}</summary>
+      <ul class="small mt-2">{% for c in coverage %}<li>{{ kind_label(c) }}: {{ c.audited }} / {{ c.found }}</li>{% endfor %}</ul>
+    </details>
+    {%- endif %}
   {% endcall %}
   {% call ui::card(t("admin_content.seo.audits.findings")) %}
   <div class="cluster">

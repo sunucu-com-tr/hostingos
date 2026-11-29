@@ -541,7 +541,26 @@ llms-full.txt). Rules the routes follow: FAQPage only for questions visible on
 the page, AggregateRating only from real reviews (none are invented),
 Article / BlogPosting / TechArticle with the organisation as author, HowTo
 for KB articles with numbered steps, a visible `<time>` "last updated" date.
-Check a page with:
+List and route pages (`/`, `/kb`, KB categories, `/blog`, `/announcements`,
+`/domains`, `/whois`, `/status`, `/contact`) add a WebPage / CollectionPage /
+ContactPage node whose `dateModified` comes from the newest real change to
+what the page shows (`SeoPage::modified`); without such a date the node is
+left out. The article meta line under an `<h1>` is a `<div class="article-meta">`,
+never a `<p>`, so extractors do not take it for the opening paragraph.
+
+Empty sections disappear by themselves (`StoreChrome::has_blog`,
+`has_announcements`, `sells_domains`, cached for 60 s and dropped on every
+content or TLD save): a blog or announcements section with no published post
+in the visitor's language, and the domain pages while no active TLD has a
+registration or transfer price, are `noindex`, left out of the sitemap and
+`llms.txt`, and not linked from the header, footer, utility bars or home
+heroes. Admin → SEO → Meta overrides the title and description of the fixed
+routes and of KB categories per language (`SeoTarget::Route`, `Entity`).
+Product groups cannot use a route slug (`storefront::group_slug_conflict`).
+
+The site audit (Admin → SEO → Audit) crawls at most 150 pages, sampled
+round-robin across page types and languages, and states how many of the
+sitemap's pages it covered. Check a page with:
 
 ```sh
 curl -s http://localhost:8080/ > /tmp/p.html
@@ -558,11 +577,14 @@ infrastructure, hosting-types comparison, status, and category landings
 the tenant has that product group. The demo seed publishes them. All of it
 is ordinary CMS pages (`/admin/content/pages`):
 
-* Slugs `home`, `domains`, `contact` hold the copy of those routes (hero,
-  lead, sections); the page itself 301s to the route and is left out of the
-  sitemap and llms.txt. A page whose slug equals a product group's slug is
-  that category's landing: its first paragraph is the hero lead, its blocks
-  render under the plans.
+* Slugs `home`, `domains`, `contact`, `status` and `whois` hold the copy of
+  those routes (hero, lead, sections; `landing::RESERVED`); the page itself
+  301s to the route and is left out of the sitemap and llms.txt. A page
+  whose slug equals a product group's slug is that category's landing: its
+  first paragraph is the hero lead, its blocks render under the plans.
+* KB articles render the same blocks; a `:::faq` block adds FAQPage JSON-LD
+  there and on `/status` and `/whois`. A KB category's Markdown `intro` is
+  shown on its page; its short `description` stays the meta description.
 * Content blocks (`routes/storefront/blocks.rs`, rendered by
   `components/blocks.html`) are Markdown directives:
 

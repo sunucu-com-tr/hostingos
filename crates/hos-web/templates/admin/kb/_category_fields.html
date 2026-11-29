@@ -8,4 +8,8 @@
   {% call ui::field("description_en", t("admin_support.kb.cat_desc_en"), form.description_en) %}{% endcall %}
   {% call ui::field("sort_order", t("admin_content.editor.sort_order"), form.sort_order, error=errors.get("sort_order"), inputmode="numeric") %}{% endcall %}
 </div>
+<div class="form-grid">
+  {% call ui::textarea("intro", t("admin_support.kb.cat_intro_tr"), form.intro, hint=t("admin_support.kb.cat_intro_hint"), rows=6) %}{% endcall %}
+  {% call ui::textarea("intro_en", t("admin_support.kb.cat_intro_en"), form.intro_en, hint=t("admin_support.kb.cat_intro_hint"), rows=6) %}{% endcall %}
+</div>
 <div class="checks">{% call ui::checkbox("is_hidden", t("admin_support.kb.cat_hidden"), form.is_hidden) %}{% endcall %}</div>

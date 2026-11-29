@@ -7,13 +7,14 @@
 //! page, plus the page's own nodes and a `BreadcrumbList`) into `ctx.jsonld`.
 //! Hand-written values from the `seo_meta` table override generated ones.
 
+use chrono::{DateTime, Utc};
 use hos_core::domain::Locale;
 use hos_core::integrations::PostalAddress;
 use hos_core::tenant::TenantContext;
 use hos_db::repo::{platform, seo as seo_repo};
 use hos_seo::jsonld::{
     BreadcrumbList, ContactPoint, Crumb as LdCrumb, Graph, Organization, OrganizationKind, Schema,
-    WebSite,
+    WebPage, WebPageKind, WebSite,
 };
 use hos_seo::meta::{
     Alternate, ArticleMeta, OgImage, OgType, OpenGraph, PageMeta, RobotsMeta, TitleTemplate,
@@ -55,6 +56,12 @@ pub struct SeoPage {
     pub breadcrumbs: Vec<(String, String)>,
     /// The home page (title pattern `Site — Page`).
     pub home: bool,
+    /// When the visible content last changed (route pages: their copy
+    /// page, category or newest listed item). `Some` adds a `WebPage`
+    /// node with `dateModified`; `None` (no truthful date) adds nothing.
+    pub modified: Option<DateTime<Utc>>,
+    /// `@type` of that `WebPage` node.
+    pub page_kind: WebPageKind,
 }
 
 impl SeoPage {
@@ -74,7 +81,23 @@ impl SeoPage {
             jsonld: Vec::new(),
             breadcrumbs: Vec::new(),
             home: false,
+            modified: None,
+            page_kind: WebPageKind::WebPage,
         }
+    }
+
+    /// Sets the modification date (the latest of `dates`, if any).
+    #[must_use]
+    pub fn modified(mut self, dates: impl IntoIterator<Item = DateTime<Utc>>) -> Self {
+        self.modified = dates.into_iter().max().max(self.modified);
+        self
+    }
+
+    /// Sets the `@type` of the `WebPage` node.
+    #[must_use]
+    pub fn kind(mut self, kind: WebPageKind) -> Self {
+        self.page_kind = kind;
+        self
     }
 
     /// Sets the description.
@@ -312,6 +335,17 @@ pub async fn apply(ctx: &mut PageCtx, page: SeoPage) -> AppResult<()> {
         ..WebSite::default()
     };
     let mut graph = Graph::new().with(&org).with(&website);
+    if let Some(modified) = page.modified {
+        graph.push(&WebPage {
+            kind: page.page_kind,
+            id: Some(format!("{canonical}#webpage")),
+            url: canonical.clone(),
+            name: page_title.clone(),
+            in_language: Some(ctx.locale.as_str().to_owned()),
+            website_id: website.id.clone(),
+            date_modified: Some(modified),
+        });
+    }
     for node in page.jsonld {
         graph.push_value(node);
     }

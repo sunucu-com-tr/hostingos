@@ -84,7 +84,10 @@
     "kind_article": "Makale",
     "kind_faq": "SSS",
     "new_category": "Yeni kategori",
-    "no_category": "Kategorisiz"
+    "no_category": "Kategorisiz",
+    "cat_intro_tr": "Kategori sayfası tanıtımı (Türkçe)",
+    "cat_intro_en": "Kategori sayfası tanıtımı (İngilizce)",
+    "cat_intro_hint": "Markdown. Kategori sayfasında makale listesinin üstünde gösterilir; kısa açıklama liste ve arama sonucu metni olarak kalır."
   },
   "new": {
     "change_client": "Değiştir",

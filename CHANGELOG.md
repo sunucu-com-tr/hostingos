@@ -101,6 +101,23 @@ following.
   with a rack drawing of the product groups, a utility bar with phone and
   service status, spec-sheet plans with tabular figures, ruler section
   heads and a deep footer. Pure CSS, no images or scripts; light and dark.
+- Storefront SEO and AI-search readiness:
+  - Admin → SEO → Meta also overrides the title and description of `/kb`,
+    `/blog`, `/announcements`, `/domains`, `/whois`, `/status`, `/contact`
+    and of each knowledge-base category, in both languages.
+  - Knowledge-base categories have a Markdown introduction (Turkish and
+    English) shown on the category page; the short description stays the
+    meta description.
+  - `/whois` has editable copy like `/status` and `/contact`: the CMS page
+    with the `whois` slug (title, lead, sections, FAQ). Migration 0053 adds
+    a default Turkish and English page to companies that have no `whois`
+    page yet and adds the category introduction column.
+  - Knowledge-base articles render content blocks (`:::faq`, `:::steps` …).
+    A FAQ block adds FAQPage markup on articles, `/status` and `/whois`.
+  - List and route pages carry a WebPage / CollectionPage / ContactPage
+    node with `dateModified` when the page has a real date to report.
+  - The site audit checks up to 150 pages, sampled across page types and
+    languages, and shows how many of the sitemap's pages it covered.
 
 ### Fixed
 
@@ -115,6 +132,26 @@ following.
   (and re-created after deletion), and a page may use a product group's
   slug, which makes it that group's landing page, as documented. Area
   routes (`admin`, `cart`, `checkout` …) stay reserved.
+- Product groups can no longer be created or renamed with the slug of a
+  route or route copy page (`contact`, `domains`, `whois`, `blog` …); the
+  form names the route that already uses it.
+- Empty storefront sections no longer advertise themselves: a blog or
+  announcements section without a published post in a language, and the
+  domain pages while no active TLD has a price, are `noindex`, left out of
+  the sitemap and `llms.txt` and not linked from menus, footers, utility
+  bars or the home hero (domain search). They return as soon as there is
+  content or a priced TLD.
+- The opening paragraph of pages, articles and posts is the first real
+  paragraph: the date line under the heading is no longer read as the lead,
+  and text of neighbouring blocks no longer runs together ("2026Markdown").
+- The empty-state heading follows the page heading (`h2`, not `h3`).
+- Route pages have longer default descriptions (120–160 characters).
+- GEO audit results: Turkish definitions ("… bir hizmettir", "… içindir",
+  "… değildir") and English ones ("X is a/an/the …") are recognised,
+  sentences split before lower-case words and at the end of blocks, "7 gün
+  24 saat" and "2006 yılında" count as concrete data while a lone "x" does
+  not, and the FAQ check needs an actual FAQ section (question headings
+  alone only count as question headings).
 
 ### Security
 

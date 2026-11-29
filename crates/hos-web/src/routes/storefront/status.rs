@@ -130,6 +130,8 @@ pub(super) async fn page(
 ) -> AppResult<Response> {
     ctx.load_store().await?;
     let components = srepo::list_components(&state.pool, tenant.id, true).await?;
+    let mut modified: Vec<chrono::DateTime<Utc>> =
+        components.iter().map(|c| c.updated_at).collect();
     let names: BTreeMap<String, String> = components
         .iter()
         .map(|c| (c.id.to_string(), c.name.clone()))
@@ -146,6 +148,13 @@ pub(super) async fn page(
             .into_iter()
             .filter(|i| i.status.is_closed())
             .collect();
+    modified.extend(
+        maint_rows
+            .iter()
+            .chain(&incident_rows)
+            .chain(&history_rows)
+            .map(|i| i.updated_at),
+    );
     let mut groups: Vec<GroupView> = Vec::new();
     for c in components {
         match groups.iter_mut().find(|g| g.name == c.group_name) {
@@ -171,9 +180,16 @@ pub(super) async fn page(
         .as_ref()
         .map(super::landing::Landing::body)
         .unwrap_or_default();
-    let page = SeoPage::new(title.clone(), "/status")
+    modified.extend(copy.as_ref().map(|c| c.page.updated_at));
+    let abs = format!("{}{}", ctx.origin, ctx.url("/status"));
+    let mut page = SeoPage::new(title.clone(), "/status")
         .description(ctx.t("netstatus.public.description"))
-        .crumb(title.clone(), "/status");
+        .crumb(title.clone(), "/status")
+        .modified(modified);
+    // FAQ markup for the questions of the copy's visible `:::faq` blocks.
+    if let Some(faq) = super::catalog::faq_node(&abs, super::blocks::faq_entries(&blocks)) {
+        page = page.node(&faq);
+    }
     seo::apply(&mut ctx, page).await?;
     let open = views(&state, &tenant, incident_rows, &names).await?;
     let maintenance = views(&state, &tenant, maint_rows, &names).await?;

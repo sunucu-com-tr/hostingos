@@ -51,8 +51,10 @@ pub(super) fn routes() -> Router<AppState> {
         .route("/admin/seo/geo/page", get(geo_page))
 }
 
-/// Pages rendered per audit at most.
-pub const MAX_PAGES: usize = 60;
+/// Pages rendered per audit at most (a run renders them one by one in the
+/// background; this keeps it to a few minutes). Larger sites are sampled
+/// across page kinds and languages ([`sample`]).
+pub const MAX_PAGES: usize = 150;
 /// Minutes after which a pending / running audit counts as dead.
 pub const STALE_MINUTES: i32 = 20;
 
@@ -66,6 +68,17 @@ pub struct GeoPage {
     pub url: String,
     pub locale: String,
     pub report: GeoReport,
+}
+
+/// Sitemap pages of one kind in one language: how many the sitemap lists
+/// and how many the run rendered.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Coverage {
+    /// [`page_kind`].
+    pub kind: String,
+    pub locale: String,
+    pub found: usize,
+    pub audited: usize,
 }
 
 /// A sitemap URL that could not be audited.
@@ -87,6 +100,10 @@ pub struct StoredAudit {
     pub capped: bool,
     #[serde(default)]
     pub skipped: Vec<SkippedPage>,
+    /// Found / audited pages per kind and language (runs before this
+    /// field have none).
+    #[serde(default)]
+    pub coverage: Vec<Coverage>,
 }
 
 impl StoredAudit {
@@ -122,6 +139,100 @@ impl StoredAudit {
 /// Audit key (`seo_audits.url`) of a storefront.
 pub fn site_key(origin: &str) -> String {
     format!("{origin}/")
+}
+
+/// `path` without its locale prefix (`/en/kb/x` → `/kb/x`).
+fn unprefixed(path: &str, default: Locale) -> &str {
+    let locale = locale_of(path, default);
+    if locale == default {
+        return path;
+    }
+    let rest = &path[1 + locale.as_str().len()..];
+    if rest.is_empty() { "/" } else { rest }
+}
+
+/// Kind of a storefront page from its path (the sampling bucket):
+/// `home`, `route` (fixed pages such as `/kb`), `page` (a CMS page or a
+/// product group), `product`, `kb_category`, `kb_article`, `blog_post`,
+/// `announcement`, `other`.
+pub fn page_kind(path: &str, default: Locale) -> &'static str {
+    let segments: Vec<&str> = unprefixed(path, default)
+        .split('/')
+        .filter(|s| !s.is_empty())
+        .collect();
+    match segments.as_slice() {
+        [] => "home",
+        ["kb" | "blog" | "announcements" | "domains" | "whois" | "contact" | "status"] => "route",
+        ["kb", "category", _] => "kb_category",
+        ["kb", _] => "kb_article",
+        ["blog", _] => "blog_post",
+        ["announcements", _] => "announcement",
+        [_] => "page",
+        [_, _] => "product",
+        _ => "other",
+    }
+}
+
+/// At most `cap` of `targets` (`(url, path)` in sitemap order): every page
+/// when they fit, otherwise one page of every (kind, language) bucket in
+/// turn until the cap — so a large bilingual site still has its articles,
+/// posts and second language audited, not just the first `cap` default-
+/// language pages. Sitemap order is kept.
+fn sample(targets: Vec<(String, String)>, cap: usize, default: Locale) -> Vec<(String, String)> {
+    if targets.len() <= cap {
+        return targets;
+    }
+    let mut buckets: BTreeMap<(&'static str, &'static str), Vec<usize>> = BTreeMap::new();
+    for (i, (_, path)) in targets.iter().enumerate() {
+        buckets
+            .entry((page_kind(path, default), locale_of(path, default).as_str()))
+            .or_default()
+            .push(i);
+    }
+    let mut chosen = BTreeSet::new();
+    'rounds: for round in 0.. {
+        let mut any = false;
+        for members in buckets.values() {
+            if let Some(i) = members.get(round) {
+                any = true;
+                chosen.insert(*i);
+                if chosen.len() == cap {
+                    break 'rounds;
+                }
+            }
+        }
+        if !any {
+            break;
+        }
+    }
+    targets
+        .into_iter()
+        .enumerate()
+        .filter(|(i, _)| chosen.contains(i))
+        .map(|(_, t)| t)
+        .collect()
+}
+
+/// Found / audited counts per (kind, language).
+fn coverage(found: &[(String, String)], audited: &[String], default: Locale) -> Vec<Coverage> {
+    let mut map: BTreeMap<(&'static str, &'static str), (usize, usize)> = BTreeMap::new();
+    for (url, path) in found {
+        let e = map
+            .entry((page_kind(path, default), locale_of(path, default).as_str()))
+            .or_default();
+        e.0 += 1;
+        if audited.contains(url) {
+            e.1 += 1;
+        }
+    }
+    map.into_iter()
+        .map(|((kind, locale), (found, audited))| Coverage {
+            kind: kind.to_owned(),
+            locale: locale.to_owned(),
+            found,
+            audited,
+        })
+        .collect()
 }
 
 fn locale_of(path: &str, default: Locale) -> Locale {
@@ -213,16 +324,15 @@ async fn execute(run: &Run) -> AppResult<()> {
         return Ok(());
     };
     let mut seen = BTreeSet::new();
-    let mut targets: Vec<(String, String)> = urls
+    let targets: Vec<(String, String)> = urls
         .into_iter()
         .filter_map(|u| local_path(&run.origin, &u).map(|p| (u, p)))
         .filter(|(_, p)| seen.insert(p.clone()))
         .collect();
     let found = targets.len();
-    // Default-language pages first so a capped run still covers every section.
-    targets.sort_by_key(|(_, p)| locale_of(p, run.default_locale) != run.default_locale);
+    let all = targets.clone();
     let capped = targets.len() > MAX_PAGES;
-    targets.truncate(MAX_PAGES);
+    let targets = sample(targets, MAX_PAGES, run.default_locale);
     let total = i32::try_from(targets.len()).unwrap_or(i32::MAX);
     seo_repo::set_seo_audit_progress(pool, tid, id, 0, total).await?;
 
@@ -267,7 +377,9 @@ async fn execute(run: &Run) -> AppResult<()> {
         .await
         .map_err(AppError::internal)?;
     let score = i16::from(site.summary.score);
+    let audited: Vec<String> = site.pages.iter().map(|p| p.url.clone()).collect();
     let stored = StoredAudit {
+        coverage: coverage(&all, &audited, run.default_locale),
         site,
         geo,
         found,
@@ -534,6 +646,7 @@ struct ReportPage {
     found: usize,
     capped: bool,
     skipped: Vec<SkippedPage>,
+    coverage: Vec<Coverage>,
     severity: String,
     severities: Vec<(String, String)>,
     site_findings: Vec<FindingView>,
@@ -550,6 +663,14 @@ crate::page!(ReportPage);
 impl ReportPage {
     fn sev_label(&self, s: &str) -> String {
         self.t(&format!("admin_content.seo.severity.{s}"))
+    }
+
+    fn kind_label(&self, c: &Coverage) -> String {
+        format!(
+            "{} ({})",
+            self.t(&format!("admin_content.seo.audits.kinds.{}", c.kind)),
+            c.locale.to_uppercase()
+        )
     }
 
     fn count_label(&self, i: usize) -> String {
@@ -611,8 +732,8 @@ async fn report(
 
     let (mut site_findings, mut pages, mut top, mut detail, mut comparison) =
         (Vec::new(), Vec::new(), Vec::new(), None, None);
-    let (mut counts, mut page_count, mut found, mut capped, mut skipped) =
-        ([0usize; 4], 0usize, 0usize, false, Vec::new());
+    let (mut counts, mut page_count, mut found, mut capped, mut skipped, mut cover) =
+        ([0usize; 4], 0usize, 0usize, false, Vec::new(), Vec::new());
     if let Some(s) = &stored {
         let sum = &s.site.summary;
         counts = [
@@ -625,6 +746,7 @@ async fn report(
         found = s.found;
         capped = s.capped;
         skipped = s.skipped.clone();
+        cover = s.coverage.clone();
         site_findings = s
             .site
             .site_findings
@@ -742,6 +864,7 @@ async fn report(
         found,
         capped,
         skipped,
+        coverage: cover,
         severity,
         severities,
         site_findings,
@@ -1094,6 +1217,80 @@ async fn geo_page(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A 200-page bilingual site: the old cap took the first 60 default-
+    /// language pages, so knowledge base articles and the second language
+    /// were never audited. The sample covers every kind in both languages.
+    #[test]
+    fn capped_runs_sample_every_kind_and_language() {
+        let mut targets = Vec::new();
+        let push = |targets: &mut Vec<(String, String)>, path: String| {
+            targets.push((format!("https://acme.example{path}"), path));
+        };
+        for prefix in ["", "/en"] {
+            push(&mut targets, format!("{prefix}/"));
+            for route in ["/kb", "/blog", "/contact"] {
+                push(&mut targets, format!("{prefix}{route}"));
+            }
+            for i in 0..40 {
+                push(&mut targets, format!("{prefix}/page-{i}"));
+                push(&mut targets, format!("{prefix}/group/plan-{i}"));
+            }
+            for i in 0..15 {
+                push(&mut targets, format!("{prefix}/kb/article-{i}"));
+                push(&mut targets, format!("{prefix}/blog/post-{i}"));
+            }
+        }
+        assert_eq!(targets.len(), 2 * (1 + 3 + 80 + 30));
+        let picked = sample(targets.clone(), 60, Locale::Tr);
+        assert_eq!(picked.len(), 60);
+        for kind in [
+            "home",
+            "route",
+            "page",
+            "product",
+            "kb_article",
+            "blog_post",
+        ] {
+            for locale in [Locale::Tr, Locale::En] {
+                assert!(
+                    picked.iter().any(|(_, p)| page_kind(p, Locale::Tr) == kind
+                        && locale_of(p, Locale::Tr) == locale),
+                    "{kind} {locale:?} sampled"
+                );
+            }
+        }
+        // Sitemap order is kept; a site under the cap is audited whole.
+        let order: Vec<usize> = picked
+            .iter()
+            .map(|t| targets.iter().position(|x| x == t).unwrap())
+            .collect();
+        assert!(order.windows(2).all(|w| w[0] < w[1]));
+        assert_eq!(sample(targets[..10].to_vec(), 60, Locale::Tr).len(), 10);
+        // Coverage states the honest totals.
+        let audited: Vec<String> = picked.iter().map(|(u, _)| u.clone()).collect();
+        let cov = coverage(&targets, &audited, Locale::Tr);
+        assert_eq!(cov.iter().map(|c| c.found).sum::<usize>(), targets.len());
+        assert_eq!(cov.iter().map(|c| c.audited).sum::<usize>(), 60);
+        let kb_en = cov
+            .iter()
+            .find(|c| c.kind == "kb_article" && c.locale == "en")
+            .unwrap();
+        assert_eq!(kb_en.found, 15);
+        assert!(kb_en.audited >= 1);
+    }
+
+    #[test]
+    fn page_kinds_from_paths() {
+        assert_eq!(page_kind("/", Locale::Tr), "home");
+        assert_eq!(page_kind("/en", Locale::Tr), "home");
+        assert_eq!(page_kind("/en/kb", Locale::Tr), "route");
+        assert_eq!(page_kind("/kb/category/x", Locale::Tr), "kb_category");
+        assert_eq!(page_kind("/en/kb/x", Locale::Tr), "kb_article");
+        assert_eq!(page_kind("/announcements/x", Locale::Tr), "announcement");
+        assert_eq!(page_kind("/hakkimizda", Locale::Tr), "page");
+        assert_eq!(page_kind("/vps/vps-m", Locale::Tr), "product");
+    }
 
     #[test]
     fn locales_from_paths() {

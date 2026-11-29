@@ -1,6 +1,7 @@
 {#- Corporate template: thin navy utility bar above the sticky header
     (desktop only; the same contacts are in the footer). -#}
-{%- let uc = store().company.clone() %}
+{%- let us = store() %}
+{%- let uc = us.company.clone() %}
 <div class="utility-bar">
   <div class="container utility-bar__inner">
     <p class="utility-bar__contact">
@@ -9,8 +10,8 @@
     </p>
     <nav class="utility-bar__links" aria-label="{{ t("storefront.footer.resources") }}">
       <a href="{{ url("/kb") }}">{{ t("storefront.nav.kb") }}</a>
-      <a href="{{ url("/announcements") }}">{{ t("storefront.nav.announcements") }}</a>
-      <a href="{{ url("/whois") }}">{{ t("storefront.nav.whois") }}</a>
+      {%- if us.has_announcements %}<a href="{{ url("/announcements") }}">{{ t("storefront.nav.announcements") }}</a>{% endif %}
+      {%- if us.sells_domains %}<a href="{{ url("/whois") }}">{{ t("storefront.nav.whois") }}</a>{% endif %}
       <a href="{{ url("/auth/login") }}">{{ t("storefront.footer.client_area") }}</a>
     </nav>
   </div>

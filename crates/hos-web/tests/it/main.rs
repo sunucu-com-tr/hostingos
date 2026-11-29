@@ -35,6 +35,7 @@ mod security;
 mod single;
 mod staff_tools;
 mod status_page;
+mod storefront_sections;
 mod storefront_seo;
 mod updates;
 mod vm_console;

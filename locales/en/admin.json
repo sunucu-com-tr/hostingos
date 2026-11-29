@@ -435,7 +435,8 @@
     "view_store": "View in store",
     "visible": "Visible",
     "welcome_default": "Default for the product type",
-    "welcome_email": "Welcome e-mail"
+    "welcome_email": "Welcome e-mail",
+    "slug_reserved": "The slug “{slug}” belongs to the storefront page {route}; choose another slug for the product group."
   },
   "clients": {
     "add_login": "Add login",

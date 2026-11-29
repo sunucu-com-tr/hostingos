@@ -898,6 +898,14 @@ pub struct StoreChrome {
     pub has_bundles: bool,
     /// A public download exists (footer link to `/downloads`).
     pub has_downloads: bool,
+    /// A blog post is published in this language (`/blog` is linked).
+    pub has_blog: bool,
+    /// An announcement is published in this language (`/announcements`
+    /// is linked).
+    pub has_announcements: bool,
+    /// An active TLD has a price (`hos_db::repo::domains::sells_domains`):
+    /// the domain search, `/domains` and `/whois` are linked.
+    pub sells_domains: bool,
 }
 
 #[derive(Clone)]
@@ -1067,9 +1075,20 @@ async fn load_store_chrome(
     .bind(tenant.id)
     .fetch_one(&state.pool)
     .await?;
+    let has_blog = content::published_locales(&state.pool, tenant.id, content::Section::Blog)
+        .await?
+        .contains(&locale);
+    let has_announcements =
+        content::published_locales(&state.pool, tenant.id, content::Section::Announcements)
+            .await?
+            .contains(&locale);
+    let sells_domains = hos_db::repo::domains::sells_domains(&state.pool, tenant.id).await?;
     Ok(StoreChrome {
         has_bundles,
         has_downloads,
+        has_blog,
+        has_announcements,
+        sells_domains,
         currencies,
         groups,
         nav_pages,

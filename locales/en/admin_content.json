@@ -292,8 +292,10 @@
         "other": "{count} occurrences"
       },
       "already_running": "An audit is already running.",
-      "capped": "The sitemap lists {found} pages; the first ones were audited.",
+      "capped": "The sitemap is larger than the audit limit: pages were sampled from every page type and every language.",
       "compare": "Compared with the previous audit",
+      "coverage": "{audited} of {found} sitemap pages audited.",
+      "coverage_details": "By page type and language",
       "empty_text": "Run the first audit to list title, description, heading, link and structured-data issues.",
       "empty_title": "No audits yet",
       "failed": "The audit could not be completed.",
@@ -307,7 +309,18 @@
       "fixed": "Fixed issues",
       "fixed_new": "{fixed} issues fixed, {new} new.",
       "follow": "Follow progress",
-      "lead": "Pages from the sitemap are rendered in-process and audited (up to {max} pages).",
+      "kinds": {
+        "announcement": "Announcements",
+        "blog_post": "Blog posts",
+        "home": "Home page",
+        "kb_article": "Help articles",
+        "kb_category": "Help categories",
+        "other": "Other",
+        "page": "Pages and product groups",
+        "product": "Products",
+        "route": "Fixed pages"
+      },
+      "lead": "The pages in the sitemap are rendered on the server and audited; sites with more than {max} pages are sampled from every page type and every language.",
       "new_issues": "New issues",
       "no_pages": "No pages match this filter.",
       "no_previous": "No previous audit to compare with.",
@@ -484,10 +497,12 @@
       "kind": "Type",
       "kinds": {
         "home": "Home page",
+        "kb_category": "Help category",
         "product": "Product",
-        "product_group": "Product group"
+        "product_group": "Product group",
+        "route": "Fixed page"
       },
-      "lead": "Search snippets of the home page, product groups and products.",
+      "lead": "Search snippets of the home page, the fixed pages (help center, blog, announcements, domains, whois, service status, contact), help categories, product groups and products.",
       "title": "Meta tags"
     },
     "overview": {

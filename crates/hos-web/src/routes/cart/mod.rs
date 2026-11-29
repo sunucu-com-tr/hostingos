@@ -853,12 +853,14 @@ async fn show(
 async fn after_change(
     state: &AppState,
     tenant: &Tenant,
-    ctx: PageCtx,
+    mut ctx: PageCtx,
     htmx: &Htmx,
     resolved: &Resolved,
     msg: SetFlash,
 ) -> AppResult<Response> {
     if htmx.request {
+        // The emptied cart offers the domain search only when domains are sold.
+        ctx.load_store().await?;
         let client = client_of(&ctx, tenant.id).map(|(_, c)| c);
         let view = cart_view(state, tenant, &ctx, resolved.cart.as_ref(), client).await?;
         let page = render(&CartFragment { ctx, view })?;

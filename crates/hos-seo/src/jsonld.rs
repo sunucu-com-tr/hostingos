@@ -575,6 +575,66 @@ impl Schema for WebSite {
     }
 }
 
+/// Subtype of [`WebPage`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WebPageKind {
+    /// `WebPage`.
+    #[default]
+    WebPage,
+    /// `CollectionPage` (a listing: blog, help centre, category).
+    CollectionPage,
+    /// `ContactPage`.
+    ContactPage,
+}
+
+impl WebPageKind {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::WebPage => "WebPage",
+            Self::CollectionPage => "CollectionPage",
+            Self::ContactPage => "ContactPage",
+        }
+    }
+}
+
+/// `WebPage` (or a subtype): the page itself, mainly to state when its
+/// content last changed (`dateModified`) on pages that are not articles.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WebPage {
+    /// Subtype.
+    pub kind: WebPageKind,
+    /// `@id`, conventionally `{url}#webpage`.
+    pub id: Option<String>,
+    /// Canonical URL.
+    pub url: String,
+    /// Page name (title without the site suffix).
+    pub name: String,
+    /// Language.
+    pub in_language: Option<String>,
+    /// `@id` of the [`WebSite`] the page belongs to.
+    pub website_id: Option<String>,
+    /// When the visible content last changed.
+    pub date_modified: Option<DateTime<Utc>>,
+}
+
+impl Schema for WebPage {
+    fn to_value(&self) -> Value {
+        Obj::new(self.kind.as_str())
+            .id(self.id.as_deref())
+            .s("url", Some(&self.url))
+            .s("name", Some(&self.name))
+            .s("inLanguage", self.in_language.as_deref())
+            .v(
+                "isPartOf",
+                self.website_id.as_deref().map(|id| json!({"@id": id})),
+            )
+            .v("dateModified", self.date_modified.as_ref().map(date_time))
+            .build()
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Offers / Product / Service / SoftwareApplication
 // ---------------------------------------------------------------------------
@@ -1888,6 +1948,43 @@ mod tests {
             properties: vec![PropertyValue::new("Disk", "20 GB NVMe")],
             ..Product::default()
         }
+    }
+
+    #[test]
+    fn web_page_states_its_modification_date() {
+        let v = WebPage {
+            kind: WebPageKind::CollectionPage,
+            id: Some("https://acme.example/blog#webpage".into()),
+            url: "https://acme.example/blog".into(),
+            name: "Blog".into(),
+            in_language: Some("tr".into()),
+            website_id: Some("https://acme.example/#website".into()),
+            date_modified: DateTime::parse_from_rfc3339("2026-11-01T10:00:00Z")
+                .ok()
+                .map(|d| d.with_timezone(&Utc)),
+        }
+        .to_value();
+        assert_eq!(v["@type"], "CollectionPage");
+        assert_eq!(v["isPartOf"]["@id"], "https://acme.example/#website");
+        assert!(
+            v["dateModified"]
+                .as_str()
+                .unwrap()
+                .starts_with("2026-11-01")
+        );
+        assert!(
+            validate_value(&v)
+                .iter()
+                .all(|i| i.severity != IssueSeverity::Error)
+        );
+        let bare = WebPage {
+            url: "https://acme.example/".into(),
+            name: "Acme".into(),
+            ..WebPage::default()
+        }
+        .to_value();
+        assert_eq!(bare["@type"], "WebPage");
+        assert!(bare.get("dateModified").is_none());
     }
 
     #[test]

@@ -20,11 +20,13 @@
     <nav aria-labelledby="ft-resources">
       <h2 id="ft-resources">{{ t("storefront.footer.resources") }}</h2>
       <ul>
+        {%- if fc.sells_domains %}
         <li><a href="{{ url("/domains") }}">{{ t("storefront.nav.domains") }}</a></li>
         <li><a href="{{ url("/whois") }}">{{ t("storefront.nav.whois") }}</a></li>
+        {%- endif %}
         <li><a href="{{ url("/kb") }}">{{ t("storefront.nav.kb") }}</a></li>
-        <li><a href="{{ url("/blog") }}">{{ t("storefront.nav.blog") }}</a></li>
-        <li><a href="{{ url("/announcements") }}">{{ t("storefront.nav.announcements") }}</a></li>
+        {%- if fc.has_blog %}<li><a href="{{ url("/blog") }}">{{ t("storefront.nav.blog") }}</a></li>{% endif %}
+        {%- if fc.has_announcements %}<li><a href="{{ url("/announcements") }}">{{ t("storefront.nav.announcements") }}</a></li>{% endif %}
         {%- if fc.has_bundles %}<li><a href="{{ url("/bundles") }}">{{ t("bundles.menu") }}</a></li>{% endif %}
         {%- if fc.has_downloads %}<li><a href="{{ url("/downloads") }}">{{ t("downloads.menu") }}</a></li>{% endif %}
       </ul>

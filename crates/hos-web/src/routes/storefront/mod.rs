@@ -44,6 +44,51 @@ use serde_json::Value;
 
 use crate::state::AppState;
 
+/// First path segments owned by a route of the application (storefront,
+/// areas, assets and machine files) — `/{slug}` can never reach a CMS page
+/// or a product group with one of these slugs. The copy slugs of route
+/// pages (`home`, `domains`, `contact`, `status`, `whois` …) are in
+/// [`landing::RESERVED`]: a CMS page may use them (it becomes the route's
+/// copy), a product group may not.
+pub const ROUTE_SEGMENTS: &[&str] = &[
+    "admin",
+    "announcements",
+    "api",
+    "assets",
+    "auth",
+    "blog",
+    "brand",
+    "bundles",
+    "cart",
+    "checkout",
+    "client",
+    "currency",
+    "demo",
+    "downloads",
+    "en",
+    "healthz",
+    "internal",
+    "kb",
+    "lang",
+    "og",
+    "platform",
+    "quote",
+    "r",
+    "readyz",
+    "sitemaps",
+    "static",
+    "tr",
+    "webhooks",
+];
+
+/// Why a product group may not use `slug`: it is a route's copy slug or a
+/// route segment (the group page would never be reachable).
+pub fn group_slug_conflict(slug: &str) -> Option<String> {
+    landing::reserved_route(slug)
+        .map(str::to_owned)
+        .or_else(|| ROUTE_SEGMENTS.contains(&slug).then(|| format!("/{slug}")))
+}
+
 /// Storefront routes.
 pub fn router(_state: &AppState) -> Router<AppState> {
     Router::new()

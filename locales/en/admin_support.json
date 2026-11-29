@@ -84,7 +84,10 @@
     "kind_article": "Article",
     "kind_faq": "FAQ",
     "new_category": "New category",
-    "no_category": "No category"
+    "no_category": "No category",
+    "cat_intro_tr": "Category page introduction (Turkish)",
+    "cat_intro_en": "Category page introduction (English)",
+    "cat_intro_hint": "Markdown. Shown above the article list on the category page; the short description stays the listing and search snippet text."
   },
   "new": {
     "change_client": "Change",

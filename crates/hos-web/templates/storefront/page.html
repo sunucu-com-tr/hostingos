@@ -7,7 +7,12 @@
     <div class="container page-hero__inner">
       {% call ui::breadcrumbs(crumbs) %}{% endcall %}
       <h1>{{ title }}</h1>
-      <p class="article-meta"><span>{{ t("storefront.content.updated") }} <time datetime="{{ iso(updated_at) }}">{{ date(updated_at) }}</time></span><a href="{{ md_href }}" rel="alternate" type="text/markdown">{{ t("storefront.content.markdown") }}</a></p>
+      {#- Metadata, not prose: a <div> with whitespace between the items
+          (text extractors read "… 2026 Markdown", not "2026Markdown"). #}
+      <div class="article-meta">
+        <span>{{ t("storefront.content.updated") }} <time datetime="{{ iso(updated_at) }}">{{ date(updated_at) }}</time></span>
+        <a href="{{ md_href }}" rel="alternate" type="text/markdown">{{ t("storefront.content.markdown") }}</a>
+      </div>
     </div>
   </header>
   {%- if legal %}

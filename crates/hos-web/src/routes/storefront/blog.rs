@@ -9,7 +9,7 @@ use hos_db::Page;
 use hos_db::enums::SeoEntityType;
 use hos_db::repo::content::{self, BlogPostRow, ContentTable};
 use hos_seo::escape::xml as xml_escape;
-use hos_seo::jsonld::{Article, ArticleKind, Entity};
+use hos_seo::jsonld::{Article, ArticleKind, Entity, WebPageKind};
 use hos_seo::llms::{Body, Document, page_markdown};
 use serde::Deserialize;
 
@@ -80,6 +80,21 @@ struct IndexPage {
 }
 crate::page!(IndexPage);
 
+/// hreflang of a listing (`/blog`, `/announcements`): only the languages in
+/// which it has published items — an empty listing is not indexed, so no
+/// other language announces it as its translation.
+async fn section_alternates(
+    state: &AppState,
+    tenant: &Tenant,
+    page: &mut SeoPage,
+    section: content::Section,
+    path: &str,
+) -> AppResult<()> {
+    let locales = content::published_locales(&state.pool, tenant.id, section).await?;
+    page.alternates = Some(locales.into_iter().map(|l| (l, path.to_owned())).collect());
+    Ok(())
+}
+
 /// `GET /blog?tag=&page=`.
 pub(super) async fn index(
     State(state): State<AppState>,
@@ -108,10 +123,19 @@ pub(super) async fn index(
         Some(t) => ctx.tv("storefront.blog.tagged", "tag", t),
         None => ctx.t("storefront.blog.title"),
     };
-    let mut page =
-        SeoPage::new(heading.clone(), "/blog").description(ctx.t("storefront.blog.lead"));
-    // Tag / page>1 listings are thin duplicates: keep them out of the index.
-    page.noindex = tag.is_some() || query.page > 1;
+    let mut page = SeoPage::new(heading.clone(), "/blog")
+        .description(ctx.t("storefront.blog.lead"))
+        .kind(WebPageKind::CollectionPage)
+        .modified(
+            paged
+                .items
+                .iter()
+                .map(|p| p.published_at.unwrap_or(p.created_at).max(p.updated_at)),
+        );
+    section_alternates(&state, &tenant, &mut page, content::Section::Blog, "/blog").await?;
+    // Tag / page>1 listings are thin duplicates and an empty blog has
+    // nothing to show: keep them out of the index.
+    page.noindex = tag.is_some() || query.page > 1 || paged.items.is_empty();
     seo::apply(&mut ctx, page).await?;
     render(&IndexPage {
         feed_href: ctx.url("/blog/feed.xml"),
@@ -402,8 +426,23 @@ pub(super) async fn announcements(
         .collect();
     let heading = ctx.t("storefront.announcements.title");
     let mut page = SeoPage::new(heading.clone(), "/announcements")
-        .description(ctx.t("storefront.announcements.lead"));
-    page.noindex = query.page > 1;
+        .description(ctx.t("storefront.announcements.lead"))
+        .kind(WebPageKind::CollectionPage)
+        .modified(
+            paged
+                .items
+                .iter()
+                .map(|a| a.published_at.unwrap_or(a.created_at).max(a.updated_at)),
+        );
+    section_alternates(
+        &state,
+        &tenant,
+        &mut page,
+        content::Section::Announcements,
+        "/announcements",
+    )
+    .await?;
+    page.noindex = query.page > 1 || paged.items.is_empty();
     seo::apply(&mut ctx, page).await?;
     render(&IndexPage {
         feed_href: String::new(),

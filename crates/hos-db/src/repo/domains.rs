@@ -249,6 +249,37 @@ pub async fn tld_price_table(
     .await?)
 }
 
+/// Whether the company sells domains: an active TLD with a registration or
+/// transfer price in any currency. Without one the storefront hides its
+/// domain search and keeps `/domains` and `/whois` out of the index.
+pub async fn sells_domains(db: impl PgExecutor<'_>, tenant_id: TenantId) -> DbResult<bool> {
+    Ok(sqlx::query_scalar::<_, bool>(
+        "select exists(select 1 from tlds t join tld_pricing p on p.tld_id = t.id
+                        where t.tenant_id = $1 and t.is_active
+                          and p.action in ('register', 'transfer'))",
+    )
+    .bind(tenant_id)
+    .fetch_one(db)
+    .await?)
+}
+
+/// When the TLD list or the prices of active TLDs last changed (the date
+/// of the public price table).
+pub async fn tld_prices_updated_at(
+    db: impl PgExecutor<'_>,
+    tenant_id: TenantId,
+) -> DbResult<Option<DateTime<Utc>>> {
+    Ok(sqlx::query_scalar::<_, Option<DateTime<Utc>>>(
+        "select greatest((select max(updated_at) from tlds where tenant_id = $1),
+                         (select max(p.updated_at) from tld_pricing p
+                            join tlds t on t.id = p.tld_id
+                           where t.tenant_id = $1 and t.is_active))",
+    )
+    .bind(tenant_id)
+    .fetch_one(db)
+    .await?)
+}
+
 // ---------------------------------------------------------------------------
 // domains
 // ---------------------------------------------------------------------------

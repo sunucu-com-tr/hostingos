@@ -135,7 +135,11 @@ async fn page(
     };
     let origin = ctx.origin.clone();
     let abs = format!("{origin}{}", ctx.url("/contact"));
-    let mut page = SeoPage::new(title.clone(), "/contact").description(lead.clone());
+    let mut page = SeoPage::new(title.clone(), "/contact")
+        .description(lead.clone())
+        .kind(hos_seo::jsonld::WebPageKind::ContactPage)
+        // The form has no date of its own; the copy's edits are the page's.
+        .modified(copy.as_ref().map(|c| c.page.updated_at));
     if let Some(faq) = super::catalog::faq_node(&abs, super::blocks::faq_entries(&blocks)) {
         page = page.node(&faq);
     }

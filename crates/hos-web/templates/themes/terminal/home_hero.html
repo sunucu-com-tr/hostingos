@@ -4,10 +4,12 @@
 <section class="hero hero--terminal">
   <div class="container hero__inner">
     <div class="hero__main">
-      <p class="hero__status"><span class="hero__dot" aria-hidden="true"></span><span>{{ tn("storefront.catalog.plans", facts.plans) }}</span><span>{{ num(facts.tlds) }} {{ t("storefront.home.fact_tlds") }}</span><span>{{ num(facts.articles) }} {{ t("storefront.home.fact_articles") }}</span></p>
+      <p class="hero__status"><span class="hero__dot" aria-hidden="true"></span><span>{{ tn("storefront.catalog.plans", facts.plans) }}</span>{% if facts.tlds > 0 %}<span>{{ num(facts.tlds) }} {{ t("storefront.home.fact_tlds") }}</span>{% endif %}<span>{{ num(facts.articles) }} {{ t("storefront.home.fact_articles") }}</span></p>
       <h1>{{ hero_title }}</h1>
       <p class="hero__lead">{{ hero_lead }}</p>
+      {%- if domains %}
       <div class="hero__search">{% call cat::domain_search("") %}{% endcall %}</div>
+      {%- endif %}
       {% include "themes/_hero_actions.html" %}
       {%- if !posts.is_empty() %}
       {%- let latest = posts[0].clone() %}

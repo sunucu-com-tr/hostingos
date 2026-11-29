@@ -27,7 +27,7 @@
         <h2 id="error-links-title" class="h6">{{ t("errors.popular") }}</h2>
         <ul>
           {%- for g in sc.groups %}<li><a href="{{ g.href }}">{{ icon(g.icon) }}<span>{{ g.label }}</span></a></li>{% endfor %}
-          <li><a href="{{ url("/domains") }}">{{ icon("globe") }}<span>{{ t("storefront.nav.domains") }}</span></a></li>
+          {%- if sc.sells_domains %}<li><a href="{{ url("/domains") }}">{{ icon("globe") }}<span>{{ t("storefront.nav.domains") }}</span></a></li>{% endif %}
           <li><a href="{{ url("/contact") }}">{{ icon("mail") }}<span>{{ t("storefront.nav.contact") }}</span></a></li>
         </ul>
       </nav>

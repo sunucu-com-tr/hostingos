@@ -1034,6 +1034,8 @@ async fn tld_create(
         json!({"tld": row.tld}),
     )
     .await?;
+    // The storefront shows its domain search only with a priced TLD.
+    storefront_changed(&state);
     Ok(done(&ctx, back, "admin.common.saved"))
 }
 
@@ -1082,6 +1084,8 @@ async fn tld_prices(
         json!({"currency": currency, "tlds": updates.len()}),
     )
     .await?;
+    // The storefront shows its domain search only with a priced TLD.
+    storefront_changed(&state);
     Ok(done(&ctx, &back, "admin.catalog.pricing_saved"))
 }
 
@@ -1116,6 +1120,8 @@ async fn tld_bulk(
         json!({"active": active, "count": n}),
     )
     .await?;
+    // The storefront shows its domain search only with a priced TLD.
+    storefront_changed(&state);
     Ok(done(&ctx, back, "admin.common.saved"))
 }
 
@@ -1129,6 +1135,7 @@ async fn tld_sync(
     let back = "/admin/catalog/tlds";
     match state.billing.sync_tld_pricing(tenant.id).await {
         Ok(r) => {
+            storefront_changed(&state);
             au.log(
                 &state,
                 "tld.sync",
@@ -1180,5 +1187,7 @@ async fn tld_margin(
         json!({"domains.price_margin": value}),
     )
     .await?;
+    // The storefront shows its domain search only with a priced TLD.
+    storefront_changed(&state);
     Ok(done(&ctx, back, "admin.common.saved"))
 }

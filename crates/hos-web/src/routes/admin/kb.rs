@@ -49,6 +49,9 @@ pub struct CategoryForm {
     pub slug: String,
     pub description: String,
     pub description_en: String,
+    /// Longer Markdown introduction of the category page.
+    pub intro: String,
+    pub intro_en: String,
     pub icon: String,
     pub sort_order: String,
     pub is_hidden: bool,
@@ -70,6 +73,8 @@ impl CategoryForm {
             slug: c.slug.clone(),
             description: c.description.clone().unwrap_or_default(),
             description_en: tr("description"),
+            intro: c.intro.clone().unwrap_or_default(),
+            intro_en: tr("intro"),
             icon: c.icon.clone().unwrap_or_default(),
             sort_order: c.sort_order.to_string(),
             is_hidden: c.is_hidden,
@@ -83,6 +88,8 @@ impl CategoryForm {
             slug: f.text("slug", 80).to_lowercase(),
             description: f.text("description", 500),
             description_en: f.text("description_en", 500),
+            intro: f.body("intro", 20_000),
+            intro_en: f.body("intro_en", 20_000),
             icon: f.text("icon", 40),
             sort_order: f.text("sort_order", 10),
             is_hidden: f.flag("is_hidden"),
@@ -113,6 +120,9 @@ impl CategoryForm {
         if !self.description_en.is_empty() {
             en.insert("description".into(), json!(self.description_en));
         }
+        if !self.intro_en.trim().is_empty() {
+            en.insert("intro".into(), json!(self.intro_en));
+        }
         let translations = if en.is_empty() {
             json!({})
         } else {
@@ -123,6 +133,7 @@ impl CategoryForm {
             slug: self.slug.clone(),
             name: self.name.clone(),
             description: opt(&self.description),
+            intro: opt(self.intro.trim()),
             translations,
             icon: opt(&self.icon),
             is_hidden: self.is_hidden,

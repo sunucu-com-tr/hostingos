@@ -227,29 +227,6 @@ fn common_noun(cells: &[String]) -> Option<String> {
     }
 }
 
-/// Splits the first paragraph off the first Markdown block (the hero lead
-/// of a landing) and returns it as plain text.
-fn take_lead(list: &mut Vec<Block>) -> String {
-    let Some(first) = list.first_mut().filter(|b| b.kind == "markdown") else {
-        return String::new();
-    };
-    let source = first.source.clone();
-    let mut parts = source.splitn(2, "\n\n");
-    let head = parts.next().unwrap_or("").trim();
-    if head.is_empty() || head.starts_with('#') || head.starts_with('|') || head.starts_with('-') {
-        return String::new();
-    }
-    let rest = parts.next().unwrap_or("").trim().to_owned();
-    let lead = markdown::plain_text(head);
-    if rest.is_empty() {
-        list.remove(0);
-    } else {
-        first.html = markdown::render(&rest);
-        first.source = rest;
-    }
-    lead
-}
-
 fn other_groups(
     ctx: &PageCtx,
     catalog: &[CatalogGroup],
@@ -323,7 +300,7 @@ async fn group_page(
     let landing: Option<Landing> = landing::load(state, tenant, &ctx, &g.slug).await?;
     let mut list = landing.as_ref().map(Landing::body).unwrap_or_default();
     landing::resolve(state, tenant, &ctx, &mut list, Some(catalog)).await?;
-    let lead = take_lead(&mut list);
+    let lead = blocks::take_lead(&mut list);
     let seo_title = match &landing {
         Some(l) => {
             name = l.page.title.clone();

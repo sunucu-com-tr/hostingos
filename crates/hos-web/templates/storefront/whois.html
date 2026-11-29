@@ -1,10 +1,11 @@
 {% extends "layouts/storefront.html" %}
 {% import "components/ui.html" as ui %}
+{% import "components/blocks.html" as blk %}
 {% block content %}
 <section class="page-hero">
   <div class="container page-hero__inner">
-    <h1>{{ t("storefront.whois.title") }}</h1>
-    <p class="lead">{{ t("storefront.whois.lead") }}</p>
+    <h1>{{ title }}</h1>
+    <p class="lead">{{ lead }}</p>
     <form class="domain-search domain-search--mono" method="get" action="{{ url("/whois") }}" role="search">
       <label class="domain-search__field">{{ icon("search") }}<span class="visually-hidden">{{ t("storefront.whois.label") }}</span>
         <input type="search" name="domain" value="{{ q }}" placeholder="ornek.com.tr" autocomplete="off" autocapitalize="off" spellcheck="false" required></label>
@@ -20,7 +21,9 @@
     {%- elif result.state == "available" %}
     {% call ui::card(result.domain) %}
       <p>{{ badge(t("storefront.domains.available"), "success") }} {{ t("storefront.whois.available_text") }}</p>
+      {%- if store().sells_domains %}
       <p class="mt-4"><a class="btn btn--primary" href="{{ url("/domains") }}?q={{ result.domain|urlencode }}">{{ t("storefront.whois.register") }}</a></p>
+      {%- endif %}
     {% endcall %}
     {%- elif result.state == "registered" %}
     {% call ui::card(result.domain, t("storefront.whois.registered_text")) %}
@@ -45,4 +48,5 @@
   </div>
 </section>
 {%- endif %}
+{% call blk::render(blocks) %}{% endcall %}
 {% endblock %}
