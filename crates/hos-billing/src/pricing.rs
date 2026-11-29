@@ -775,6 +775,20 @@ pub fn charge_until(
     if end <= today || months == 0 {
         return Ok(price);
     }
+    // A span of exactly N periods counted forward from `today` is N full
+    // periods. Counting back from a month end (28 Feb back to 28 Nov) would
+    // otherwise lose a day against a start on the 29th to the 31st.
+    for whole in 1..=MAX_PERIODS {
+        match today.checked_add_months(chrono::Months::new(months.saturating_mul(whole))) {
+            Some(d) if d == end => {
+                return Ok(Money::new(price * Decimal::from(whole), currency)
+                    .round()
+                    .amount);
+            }
+            Some(d) if d < end => {}
+            _ => break,
+        }
+    }
     let mut period_end = end;
     for whole in 0..MAX_PERIODS {
         let start = period_end
@@ -1920,6 +1934,10 @@ mod tests {
         assert_eq!(c(d(4, 1), d(7, 1)), dec!(90));
         assert_eq!(c(d(4, 16), d(7, 1)), dec!(75));
         assert_eq!(c(d(4, 30), d(7, 1)), dec!(61));
+        // Whole periods from a late day of the month end on a month end.
+        let feb = NaiveDate::from_ymd_opt(2027, 2, 28).unwrap();
+        assert_eq!(c(d(11, 29), feb), dec!(90));
+        assert_eq!(c(d(11, 30), feb), dec!(90));
         // Annual cycle, three years ahead, starting at a period start.
         let y = |year| NaiveDate::from_ymd_opt(year, 4, 1).unwrap();
         assert_eq!(
