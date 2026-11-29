@@ -388,19 +388,36 @@ async fn summary(
         Ok(q) => {
             let mut lines = Vec::new();
             for line in &q.lines {
+                // The options are listed under the product with what each
+                // adds; the product line shows the rest, so the lines shown
+                // add up to the subtotal (in another currency each part is
+                // converted on its own, `hos_billing::pricing::unit_parts`).
+                let qty = rust_decimal::Decimal::from(line.quantity);
+                let options: Vec<(String, rust_decimal::Decimal)> = line
+                    .config_options
+                    .iter()
+                    .map(|c| {
+                        let label = if c.quantity > 1 {
+                            format!("{}: {} × {}", c.option_name, c.quantity, c.value_label)
+                        } else {
+                            format!("{}: {}", c.option_name, c.value_label)
+                        };
+                        (label, c.amount * qty)
+                    })
+                    .collect();
+                let own = if q.prices_include_tax && line.taxable {
+                    // Net line, gross option prices: shown as given.
+                    line.amount
+                } else {
+                    line.amount - options.iter().map(|o| o.1).sum::<rust_decimal::Decimal>()
+                };
                 lines.push((
                     line.description.clone(),
-                    ctx.money_in(&line.amount, &q.currency),
+                    ctx.money_in(&own, &q.currency),
                     line.parent.is_some(),
                 ));
-                for c in &line.config_options {
-                    let label = if c.quantity > 1 {
-                        format!("{}: {} × {}", c.option_name, c.quantity, c.value_label)
-                    } else {
-                        format!("{}: {}", c.option_name, c.value_label)
-                    };
-                    let price = c.price * rust_decimal::Decimal::from(c.quantity);
-                    lines.push((label, ctx.money_in(&price, &q.currency), true));
+                for (label, amount) in options {
+                    lines.push((label, ctx.money_in(&amount, &q.currency), true));
                 }
             }
             Ok((

@@ -29,7 +29,7 @@
           <td data-label="{{ t("client.invoices.due") }}">{{ day(r.invoice.due_date) }}{% if overdue(r.invoice) %} {{ badge(t("client.invoices.overdue"), "danger") }}{% endif %}</td>
           <td class="num" data-label="{{ t("client.invoices.total") }}">{{ money_in(r.invoice.total, r.invoice.currency) }}</td>
           <td data-label="{{ t("client.invoices.status") }}">{{ st(r.invoice.status.as_str()) }}</td>
-          <td class="nowrap">{% if r.invoice.status.as_str() == "unpaid" || r.invoice.status.as_str() == "payment_pending" %}<a class="btn btn--primary btn--sm" href="{{ url("/client/invoices/") }}{{ r.invoice.id }}#pay">{{ t("client.invoices.pay") }}</a>{% else %}<a class="btn btn--ghost btn--sm" href="{{ url("/client/invoices/") }}{{ r.invoice.id }}">{{ t("client.common.view") }}</a>{% endif %}</td>
+          <td class="nowrap">{% if let Some(cid) = combined_of(r.invoice) %}<a class="btn btn--soft btn--sm" href="{{ url("/client/invoices/") }}{{ cid }}#pay">{{ t("client.invoices.mass_member_short") }}</a>{% elif r.invoice.status.as_str() == "unpaid" || r.invoice.status.as_str() == "payment_pending" %}<a class="btn btn--primary btn--sm" href="{{ url("/client/invoices/") }}{{ r.invoice.id }}#pay">{{ t("client.invoices.pay") }}</a>{% else %}<a class="btn btn--ghost btn--sm" href="{{ url("/client/invoices/") }}{{ r.invoice.id }}">{{ t("client.common.view") }}</a>{% endif %}</td>
         </tr>
       {%- endfor %}
       </tbody>

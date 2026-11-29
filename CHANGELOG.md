@@ -153,6 +153,47 @@ following.
 
 ### Fixed
 
+- Account currency: a signed-in client's cart, checkout and API orders are
+  always in the account currency (the header switch no longer changes the
+  cart; a cart or API order in another currency is refused). A guest's
+  shop currency becomes the account currency at sign-up (form and social
+  sign-in).
+- Product page: a "Package changes" section sets which products of the
+  same type a service may change to (upgrade / downgrade).
+- Add funds: the limits (base-currency settings) are shown and checked in
+  the client's currency, with a translated message.
+- Bank transfer: one open attempt per invoice and gateway, reused when the
+  details are shown again, with one code (`HOS…`), the amount formatted as
+  money, the code on the admin invoice page and found by the admin search.
+  The attempt pins no rate: the amount staff record fixes it and closes the
+  attempt (migration 0055 closes or merges existing open ones).
+- Combined (mass) payments: the invoices they pay are repriced once when the
+  combined invoice is made and then held at its rate; the client area links
+  them to the combined invoice instead of offering their own payment.
+- Currency conversion: a product with configurable options converts each
+  part on its own, so the invoice equals the sum of the lines shown (it was
+  0.01 off); invoice lines keep the parts (`base_unit_parts`) so a later
+  repricing reproduces them.
+- Reports: revenue by product (and by group) no longer counts credit lines
+  (top-ups, combined-payment lines) and attributes a line to the product it
+  was sold under (an upgrade invoice to the new plan); best sellers describe
+  what they count; reports open in the base currency.
+- Turkish pages and staff notifications no longer show English text (late
+  fee, upgrade period, renewal and manual-setup reasons, payment method
+  names, admin search, settings activity, bank-transfer settings errors with
+  the line number). Staff notifications follow each staff member's language.
+- Renewal lines no longer repeat their period in the description.
+- Plan change preview shows the tax and the total due.
+- Checkout review shows the credit that will be used and what is left to pay.
+- Paid services of products set to manual setup go to the manual setup
+  queue (and its counter) instead of staying pending.
+- Without a mail service: e-mails are logged as "not delivered" (status
+  `undelivered`, earlier log-only rows included), sign-up and verification
+  pages no longer promise an e-mail, the admin dashboard warns, and staff can
+  mark a client login's e-mail verified (audited).
+- Late fees are taxed like the invoice's other taxable lines
+  (`billing.late_fee_taxable`, default on).
+
 - CMS pages: the copy pages of `/contact` and `/domains` can be saved again
   (and re-created after deletion), and a page may use a product group's
   slug, which makes it that group's landing page, as documented. Area

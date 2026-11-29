@@ -716,6 +716,13 @@ async fn automation_renews_suspends_and_terminates() {
     let renewal = open_invoice_of(&env, svc_id).await;
     assert_eq!(renewal.due_date, due);
     assert_eq!(renewal.total, d("120"));
+    // The period is its own field on the line: the label does not repeat it.
+    let items = invoices::invoice_items(&env.pool, t, renewal.id)
+        .await
+        .unwrap();
+    let domain = service(&env, svc_id).await.domain.expect("domain");
+    assert_eq!(items[0].description, format!("Hosting - {domain}"));
+    assert!(items[0].period_start.is_some() && items[0].period_end.is_some());
 
     env.clock.set_date(due - Days::new(3));
     assert_eq!(
@@ -738,7 +745,23 @@ async fn automation_renews_suspends_and_terminates() {
     env.clock.set_date(due + Days::new(3));
     let r = env.billing.run_daily(t, None).await.unwrap();
     assert_eq!((r.overdue_notices_sent, r.late_fees_added), (1, 1));
-    assert_eq!(open_invoice_of(&env, svc_id).await.total, d("145"));
+    // The late fee follows the invoice's tax (`billing.late_fee_taxable`,
+    // default on): 120 + 25 + 20 % of 25.
+    let overdue = open_invoice_of(&env, svc_id).await;
+    assert_eq!(overdue.total, d("150"));
+    let items = invoices::invoice_items(&env.pool, t, overdue.id)
+        .await
+        .unwrap();
+    let fee = items
+        .iter()
+        .find(|i| i.item_type == hos_db::enums::InvoiceItemType::LateFee)
+        .expect("late fee line");
+    assert!(fee.taxable);
+    assert!(
+        ["Gecikme bedeli", "Late fee"].contains(&fee.description.as_str()),
+        "{}",
+        fee.description
+    );
     assert_eq!(
         env.billing
             .run_daily(t, None)
@@ -851,6 +874,64 @@ async fn paid_renewal_advances_due_date_and_unsuspends() {
     env.cleanup().await;
 }
 
+/// A paid service of a product set to manual setup is handed to staff: it
+/// waits in the manual setup queue (and its counter) until they set it up.
+#[tokio::test]
+async fn paid_manual_setup_service_waits_in_the_manual_queue() {
+    let Some(env) = Env::new().await else { return };
+    let t = env.tenant;
+    let gw = env.gateway().await;
+    let product = env
+        .product("Kurulum", ProductType::Other, None, json!({}), "100", "0")
+        .await;
+    sqlx::query("update products set auto_setup = 'manual' where tenant_id = $1 and id = $2")
+        .bind(t)
+        .bind(product)
+        .execute(&env.pool)
+        .await
+        .unwrap();
+    let client = env.client("Elle").await;
+    let cart = env
+        .cart(
+            client,
+            &[NewCartItem::product(
+                product,
+                hos_core::money::BillingCycle::Monthly,
+            )],
+        )
+        .await;
+    let out = env.checkout(cart, client, Some(gw)).await;
+    let svc = out.services[0];
+    let before = hos_db::repo::admin::work_counts(&env.pool, t)
+        .await
+        .unwrap();
+    assert!(
+        !hos_db::repo::admin::manual_queue(&env.pool, t)
+            .await
+            .unwrap()
+            .iter()
+            .any(|s| s.service.id == svc),
+        "unpaid: not waiting for staff yet"
+    );
+    assert!(paid(&env.pay(out.invoice_id, gw).await));
+    // Paid: handed to staff (in setup, flagged manual), not left pending.
+    let row = service(&env, svc).await;
+    assert_eq!(row.status, ServiceStatus::Provisioning);
+    assert_eq!(row.module_data["manual"], json!(true));
+    let queue = hos_db::repo::admin::manual_queue(&env.pool, t)
+        .await
+        .unwrap();
+    assert!(
+        queue.iter().any(|s| s.service.id == svc),
+        "paid: in the manual queue"
+    );
+    let after = hos_db::repo::admin::work_counts(&env.pool, t)
+        .await
+        .unwrap();
+    assert_eq!(after.manual_provisioning, before.manual_provisioning + 1);
+    env.cleanup().await;
+}
+
 /// Upgrade mid-period: prorated invoice; once paid the plan changes at the panel.
 #[tokio::test]
 async fn upgrade_is_prorated_and_applied_after_payment() {
@@ -868,6 +949,7 @@ async fn upgrade_is_prorated_and_applied_after_payment() {
         )
         .await;
     let svc = service(&env, svc_id).await;
+    let starter = svc.product_id;
     sqlx::query(
         "update products set upgrade_product_ids = array[$2] where tenant_id = $1 and id = $3",
     )
@@ -883,12 +965,23 @@ async fn upgrade_is_prorated_and_applied_after_payment() {
         .await
         .unwrap();
     assert!(q.proration.amount > d("0") && q.proration.amount <= d("100"));
+    // The preview carries the tax of the upgrade invoice and its total.
+    assert_eq!(q.total_due, q.proration.amount + q.tax_amount);
     let order = env
         .billing
         .order_plan_change(t, svc_id, Some(svc.client_id), bigger)
         .await
         .unwrap();
     let invoice = order.invoice_id.expect("upgrade invoice");
+    let upgrade_invoice = invoices::get_invoice(&env.pool, t, invoice)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        upgrade_invoice.total, q.total_due,
+        "the preview matches the invoice"
+    );
+    assert_eq!(upgrade_invoice.tax_total, q.tax_amount);
     assert!(paid(&env.pay(invoice, gw).await));
     let jobs = env.pending_payloads("change_package").await;
     assert_eq!(jobs.len(), 1);
@@ -905,5 +998,22 @@ async fn upgrade_is_prorated_and_applied_after_payment() {
         .await
         .unwrap();
     assert_eq!(info.package.as_deref(), Some("business"));
+
+    // Revenue by product: the first invoice stays with the plan it was sold
+    // under, the upgrade invoice goes to the new plan.
+    let from = chrono::Utc::now() - chrono::Duration::days(3650);
+    let to = chrono::Utc::now() + chrono::Duration::days(3650);
+    let rows = hos_db::repo::reports::revenue_by_product(&env.pool, t, from, to)
+        .await
+        .unwrap();
+    let of = |id| {
+        rows.iter()
+            .filter(|r| r.product_id == Some(id))
+            .map(|r| r.amount)
+            .sum::<rust_decimal::Decimal>()
+    };
+    assert_eq!(of(starter), d("100"), "{rows:?}");
+    assert_eq!(of(bigger), q.proration.amount, "{rows:?}");
+    assert!(rows.iter().all(|r| r.kind != "other"), "{rows:?}");
     env.cleanup().await;
 }

@@ -95,7 +95,9 @@
     "payments": "Online payments",
     "payments_lead": "Where clients may be sent back after paying through the API (return and cancel addresses).",
     "return_url_hosts": "Extra return hosts",
-    "return_url_hosts_hint": "Exact host names, one per line (no https://, no paths, no wildcards). The shop's own domains are always allowed; anything else is refused."
+    "return_url_hosts_hint": "Exact host names, one per line (no https://, no paths, no wildcards). The shop's own domains are always allowed; anything else is refused.",
+    "late_fee_taxable": "Tax the late fee",
+    "late_fee_taxable_hint": "When on, the late fee is taxed with the invoice's taxes (e.g. VAT) like its other taxable lines; tax-exempt invoices stay untaxed."
   },
   "orders": {
     "lead": "Order acceptance, terms and domain defaults.",
@@ -302,7 +304,8 @@
       "staff_ticket": "Ticket activity (staff)",
       "quote": "Quote",
       "network_notice": "Service notice (network status)"
-    }
+    },
+    "undelivered_reason": "Not sent: no mail service is configured."
   },
   "staff": {
     "title": "Staff",
@@ -633,7 +636,8 @@
     "client": "Client",
     "expires": "Expires",
     "renewal_amount": "Renewal price",
-    "net_base": "Net in {currency}"
+    "net_base": "Net in {currency}",
+    "top_lead": "Accepted {currency} orders placed in the period: quantity sold and order line amount (setup fee included, discount deducted, tax excluded), whether paid or not."
   },
   "appearance": {
     "template_title": "Design template",

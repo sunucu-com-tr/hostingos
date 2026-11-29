@@ -1533,6 +1533,7 @@ fn schemas() -> Value {
                             ),
                             ("html", s.clone()),
                             ("instructions", s.clone()),
+                            ("reference", null(s.clone())),
                             ("expires_at", null(dt())),
                         ],
                         &["type"],

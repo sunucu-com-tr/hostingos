@@ -5,7 +5,7 @@
 {% import "components/ui.html" as ui %}
 {% block page %}
 <div class="page-head">
-  <div><h1>{{ tv("client.pay.title", "number", number) }}</h1><p>{{ tv("client.pay.amount", "amount", amount) }}</p></div>
+  <div><h1>{{ tv("client.pay.title", "number", number) }}</h1>{% if mode != "offline" %}<p>{{ tv("client.pay.amount", "amount", amount) }}</p>{% endif %}</div>
   <div class="btn-row"><a class="btn btn--ghost" href="{{ url("/client/invoices/") }}{{ invoice_id }}">{{ t("client.pay.back") }}</a></div>
 </div>
 {%- if mode == "form" %}
@@ -27,8 +27,10 @@
 <section class="card">
   <header class="card__head"><div><h2>{{ t("client.pay.offline_title") }}</h2><p class="muted small">{{ t("client.pay.offline_lead") }}</p></div></header>
   <div class="card__body stack">
-    <div class="prose">{{ html|safe }}</div>
+    {%- if !reference.is_empty() %}
     {% call ui::code("pay-ref", t("client.pay.reference"), reference) %}{% endcall %}
+    {%- endif %}
+    <div class="prose">{{ html|safe }}</div>
     <p class="small muted">{{ t("client.pay.offline_note") }}</p>
   </div>
 </section>

@@ -34,7 +34,8 @@
         <td data-label="{{ t("admin.common.date") }}" class="nowrap">{{ datetime(e.created_at) }}</td>
         <td data-label="{{ t("admin_settings.email.to") }}">{{ e.to_address }}</td>
         <td data-label="{{ t("admin_settings.email.subject") }}">{{ e.subject }}<span class="sub small">{{ template_name(e.template_key) }}</span>
-          {%- match e.error %}{% when Some(err) %}<span class="sub small text-danger">{{ err }}</span>{% when None %}{% endmatch %}</td>
+          {%- if e.status.as_str() == "undelivered" %}<span class="sub small">{{ t("admin_settings.email.undelivered_reason") }}</span>
+          {%- else %}{% match e.error %}{% when Some(err) %}<span class="sub small text-danger">{{ err }}</span>{% when None %}{% endmatch %}{% endif %}</td>
         <td data-label="{{ t("admin.common.status") }}">{{ sbadge(e.status.as_str()) }}</td>
       </tr>
       {%- endfor %}

@@ -3,51 +3,13 @@
 
 use chrono::NaiveDate;
 use hos_core::domain::Locale;
-use hos_core::money::{Currency, Money};
-
-fn symbol(currency: Currency) -> Option<&'static str> {
-    match currency.as_str() {
-        "TRY" => Some("₺"),
-        "USD" => Some("$"),
-        "EUR" => Some("€"),
-        "GBP" => Some("£"),
-        _ => None,
-    }
-}
-
-fn group(int_part: &str, sep: char) -> String {
-    let digits: Vec<char> = int_part.chars().collect();
-    let mut out = String::with_capacity(digits.len() + digits.len() / 3);
-    for (i, c) in digits.iter().enumerate() {
-        if i > 0 && (digits.len() - i).is_multiple_of(3) {
-            out.push(sep);
-        }
-        out.push(*c);
-    }
-    out
-}
+#[cfg(test)]
+use hos_core::money::Currency;
+use hos_core::money::Money;
 
 /// `₺1.250,00` (tr) / `₺1,250.00` (en); unknown currencies get the code as suffix.
 pub fn money(m: &Money, locale: Locale) -> String {
-    let s = m.abs().to_decimal_string();
-    let (int_part, frac) = match s.split_once('.') {
-        Some((i, f)) => (i.to_owned(), Some(f.to_owned())),
-        None => (s, None),
-    };
-    let (thousands, decimal) = match locale {
-        Locale::Tr => ('.', ','),
-        Locale::En => (',', '.'),
-    };
-    let mut number = group(&int_part, thousands);
-    if let Some(f) = frac {
-        number.push(decimal);
-        number.push_str(&f);
-    }
-    let sign = if m.is_negative() { "-" } else { "" };
-    match symbol(m.currency) {
-        Some(sym) => format!("{sign}{sym}{number}"),
-        None => format!("{sign}{number} {}", m.currency),
-    }
+    hos_core::money::format_money(m, locale)
 }
 
 /// `30.11.2026` (tr) / `2026-11-30` (en).

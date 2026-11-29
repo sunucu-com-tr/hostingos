@@ -990,6 +990,13 @@ const BILLING: &[Section] = &[
                 Kind::Int(0, 365),
                 "0",
             ),
+            def(
+                "billing.late_fee_taxable",
+                "admin_settings.billing.late_fee_taxable",
+                "admin_settings.billing.late_fee_taxable_hint",
+                Kind::Bool,
+                "true",
+            ),
         ],
     },
     Section {

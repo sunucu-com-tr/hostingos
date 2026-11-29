@@ -33,6 +33,7 @@ use uuid::Uuid;
 
 use crate::checkout::billing_snapshot;
 use crate::jobs::{self, JobKind, PollVmTaskPayload, ServicePayload, VmTaskPurpose};
+use crate::notify::StaffText;
 use crate::pricing::{self, Proration, QuoteItem, QuoteRequest};
 use crate::provisioning::{RunContext, module_settings};
 use crate::secrets;
@@ -69,6 +70,12 @@ pub struct PlanChangeQuote {
     /// fixed in the service currency).
     pub base_new_recurring_amount: Option<Decimal>,
     pub base_amount: Option<Decimal>,
+    /// Tax on the prorated charge of an upgrade, exactly as its invoice
+    /// computes it (zero for a downgrade or an untaxed client / product).
+    pub tax_amount: Decimal,
+    /// What the upgrade invoice totals: `proration.amount + tax_amount`
+    /// (zero for a downgrade).
+    pub total_due: Decimal,
 }
 
 /// Result of [`Billing::order_plan_change`].
@@ -294,11 +301,24 @@ impl Billing {
             &mut conn,
             tenant_id,
             "service.action_failed",
-            &format!(
-                "{what} failed for {}",
-                svc.domain.as_deref().unwrap_or("a service")
+            &StaffText::new(
+                format!(
+                    "{} başarısız: {}",
+                    match what {
+                        "suspend" => "Askıya alma",
+                        "unsuspend" => "Askıdan çıkarma",
+                        "terminate" => "Kapatma",
+                        "plan_change" => "Paket değişikliği",
+                        other => other,
+                    },
+                    svc.domain.as_deref().unwrap_or("bir hizmet")
+                ),
+                format!(
+                    "{what} failed for {}",
+                    svc.domain.as_deref().unwrap_or("a service")
+                ),
             ),
-            Some(&reason),
+            Some(&StaffText::same(reason.clone())),
             Some(&format!("/admin/services/{}", svc.id)),
             &json!({"service_id": svc.id, "action": what}),
         )
@@ -708,8 +728,18 @@ impl Billing {
             &mut tx,
             tenant_id,
             "service.cancellation",
-            &format!("Cancellation requested ({kind})"),
-            reason,
+            &StaffText::new(
+                format!(
+                    "İptal talebi ({})",
+                    if kind == CancellationType::Immediate {
+                        "hemen"
+                    } else {
+                        "dönem sonunda"
+                    }
+                ),
+                format!("Cancellation requested ({kind})"),
+            ),
+            reason.map(StaffText::same).as_ref(),
             Some(&format!("/admin/services/{service_id}")),
             &json!({"service_id": service_id}),
         )
@@ -828,6 +858,40 @@ impl Billing {
                 None,
             ),
         };
+        // The upgrade invoice's tax: its one line under the client's taxes.
+        let (tax_amount, total_due) = if proration.amount > Decimal::ZERO {
+            let client = clients::get_client(&mut *conn, tenant_id, svc.client_id)
+                .await?
+                .ok_or_else(|| CoreError::not_found("client", svc.client_id))?;
+            let to_product = catalog::get_product(&mut *conn, tenant_id, to_product_id)
+                .await?
+                .ok_or_else(|| CoreError::not_found("product", to_product_id))?;
+            let settings = BillingSettings::load(&mut *conn, tenant_id).await?;
+            let taxes = pricing::tax_rates(
+                conn,
+                tenant_id,
+                &pricing::TaxContext::for_client(&client, &settings),
+            )
+            .await?;
+            let totals = invoices::compute_totals(
+                svc.currency,
+                &[invoices::TotalsLine {
+                    amount: proration.amount,
+                    taxable: to_product.is_taxable,
+                    is_discount: false,
+                }],
+                &taxes
+                    .iter()
+                    .map(|t| invoices::TotalsTax {
+                        rate: t.rate,
+                        is_compound: t.is_compound,
+                    })
+                    .collect::<Vec<_>>(),
+            );
+            (totals.tax_total, totals.total)
+        } else {
+            (Decimal::ZERO, Decimal::ZERO)
+        };
         Ok(PlanChangeQuote {
             service_id,
             from_product_id: svc.product_id,
@@ -837,6 +901,8 @@ impl Billing {
             proration,
             base_new_recurring_amount: Some(new_base),
             base_amount,
+            tax_amount,
+            total_due,
         })
     }
 
@@ -908,16 +974,20 @@ impl Billing {
                 &pricing::TaxContext::for_client(&client, &settings),
             )
             .await?;
-            let description = format!(
-                "{} → {} ({} / {} days)",
-                catalog::get_product(&mut *tx, tenant_id, svc.product_id)
-                    .await?
-                    .map(|p| p.name)
-                    .unwrap_or_default(),
-                to_product.name,
-                q.proration.remaining_days,
-                q.proration.period_days
-            );
+            let from_name = catalog::get_product(&mut *tx, tenant_id, svc.product_id)
+                .await?
+                .map(|p| p.name)
+                .unwrap_or_default();
+            let description = match client.locale {
+                hos_core::domain::Locale::Tr => format!(
+                    "{from_name} → {} (dönemin kalan {} / {} günü)",
+                    to_product.name, q.proration.remaining_days, q.proration.period_days
+                ),
+                hos_core::domain::Locale::En => format!(
+                    "{from_name} → {} (remaining {} of {} days)",
+                    to_product.name, q.proration.remaining_days, q.proration.period_days
+                ),
+            };
             let inv = invoices::create_invoice(
                 &mut tx,
                 tenant_id,
@@ -1193,7 +1263,10 @@ impl Billing {
                 &mut tx,
                 tenant_id,
                 "service.manual_plan_change",
-                &format!("Apply plan {} manually", to_product.name),
+                &StaffText::new(
+                    format!("{} paketini elle uygulayın", to_product.name),
+                    format!("Apply plan {} manually", to_product.name),
+                ),
                 None,
                 Some(&format!("/admin/services/{}", svc.id)),
                 &json!({"service_id": svc.id}),
@@ -1806,6 +1879,7 @@ impl Billing {
             .or_else(|| d.expires_at.map(|e| e.date_naive()))
             .unwrap_or_else(|| self.clock().today());
         let mut tx = self.pool().begin().await?;
+        let locale = crate::automation::client_locale(&mut tx, tenant_id, d.client_id).await?;
         let id = self
             .create_renewal_invoice(
                 &mut tx,
@@ -1819,6 +1893,7 @@ impl Billing {
                         years,
                         start,
                         d.recurring_amount * Decimal::from(years),
+                        locale,
                     )
                     .with_base(
                         hos_db::repo::fx::rate_opt(self.pool(), tenant_id, d.currency)

@@ -55,7 +55,7 @@
         <summary>{{ t("admin.common.show_table") }}</summary>
         <div class="table-wrap mt-2"><table class="table table--dense">
           <thead><tr><th scope="col">{{ t("admin_settings.reports.product") }}</th><th scope="col" class="num">{{ t("admin_settings.reports.lines") }}</th><th scope="col" class="num">{{ t("admin.common.amount") }}</th></tr></thead>
-          <tbody>{% for r in products %}<tr><td>{{ r.product_name }}</td><td class="num">{{ num(r.line_count) }}</td><td class="num">{{ money_in(r.amount, r.currency) }}</td></tr>{% endfor %}</tbody>
+          <tbody>{% for r in products %}<tr><td>{{ product(r) }}</td><td class="num">{{ num(r.line_count) }}</td><td class="num">{{ money_in(r.amount, r.currency) }}</td></tr>{% endfor %}</tbody>
         </table></div>
       </details>
       {%- endif %}
@@ -85,7 +85,7 @@
         {%- else %}
         <div class="table-wrap"><table class="table table--dense">
           <thead><tr><th scope="col">{{ t("admin_settings.reports.gateway") }}</th><th scope="col" class="num">{{ t("admin_settings.reports.payment_count") }}</th><th scope="col" class="num">{{ t("admin_settings.reports.fees") }}</th><th scope="col" class="num">{{ t("admin.common.amount") }}</th></tr></thead>
-          <tbody>{% for r in gateways %}<tr><td>{{ r.gateway }}</td><td class="num">{{ num(r.payment_count) }}</td><td class="num">{{ money_in(r.fees, r.currency) }}</td><td class="num">{{ money_in(r.amount, r.currency) }}</td></tr>{% endfor %}</tbody>
+          <tbody>{% for r in gateways %}<tr><td>{{ gateway_name(r.gateway) }}</td><td class="num">{{ num(r.payment_count) }}</td><td class="num">{{ money_in(r.fees, r.currency) }}</td><td class="num">{{ money_in(r.amount, r.currency) }}</td></tr>{% endfor %}</tbody>
         </table></div>
         {%- endif %}
       </div>

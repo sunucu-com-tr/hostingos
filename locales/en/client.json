@@ -112,7 +112,9 @@
     "date": "Date",
     "default": "Default",
     "description": "Description",
+    "funds_cap": "This top-up would take your account credit over the limit of {cap}.",
     "funds_limits": "Top-up amount: at least {min}, at most {max}.",
+    "funds_range": "The top-up amount must be between {min} and {max}.",
     "gateway": "Method",
     "invoice_link": "View invoice",
     "last_used": "Last used {date}",
@@ -232,7 +234,8 @@
       "other": "{count} unpaid invoices",
       "zero": "No unpaid invoices"
     },
-    "verify_email": "You haven't verified your e-mail address yet. Click the link in your inbox."
+    "verify_email": "You haven't verified your e-mail address yet. Click the link in your inbox.",
+    "verify_email_no_mail": "Your e-mail address is not verified yet. We cannot send e-mail at the moment, so no verification link reached you; contact us if needed."
   },
   "domains": {
     "auto_renew": "Auto renew",
@@ -345,6 +348,10 @@
     "mass_applied": "Applied",
     "mass_cancelled": "Cancelled",
     "mass_created": "A combined invoice was created for the selected invoices. Complete the payment below.",
+    "mass_member": "This invoice is paid through combined invoice {number}. While that combined payment is open, its amount stays at the rate the combined payment was made with.",
+    "mass_member_open": "Go to combined invoice {number}",
+    "mass_member_pay": "This invoice is part of a combined payment; pay the combined invoice instead.",
+    "mass_member_short": "In a combined payment",
     "mass_pays": "Invoices paid by this invoice",
     "mass_pays_text": "Once this invoice is paid, the amount is applied to each invoice below; anything they no longer need stays as account credit.",
     "mass_pick": "Select invoice {number}",
@@ -423,11 +430,11 @@
     "back": "Back to invoice",
     "continue": "Continue to payment",
     "frame_title": "Secure payment form",
-    "offline_lead": "Use the reference code below as the payment description.",
-    "offline_note": "Your invoice is confirmed once the transfer arrives.",
+    "offline_lead": "Pay to one of the accounts below and write only this code in the transfer description.",
+    "offline_note": "Your invoice is paid once the transfer arrives and our staff record it. On an invoice in a foreign currency the amount follows the current rate until the transfer is recorded.",
     "offline_title": "Pay by bank transfer",
     "redirecting": "Redirecting to the payment page…",
-    "reference": "Reference code",
+    "reference": "Code for the transfer description (required)",
     "title": "Paying invoice {number}"
   },
   "privacy": {
@@ -661,13 +668,14 @@
   "upgrade": {
     "confirm": "I confirm the plan change.",
     "credit_now": "Credited to your account: {amount}",
-    "due_now": "Due now: {amount}",
+    "due_now": "Due now (tax included): {amount}",
     "lead": "Upgrade or downgrade {name}; the difference is prorated.",
     "none": "No plan changes are available.",
     "order": "Switch to this plan",
     "ordered": "Plan change applied.",
     "ordered_invoice": "An invoice was created; the change applies once it is paid.",
     "proration": "Prorated for the remaining {days} of {period} days.",
+    "tax_breakdown": "{amount} + tax {tax}",
     "title": "Change plan"
   },
   "users": {

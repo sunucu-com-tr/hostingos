@@ -20,7 +20,7 @@ use std::time::Duration;
 
 use chrono::{Days, NaiveDate};
 use hos_core::CoreError;
-use hos_core::domain::{DomainStatus, IntegrationCategory, InvoiceStatus, ServiceStatus};
+use hos_core::domain::{DomainStatus, IntegrationCategory, InvoiceStatus, Locale, ServiceStatus};
 use hos_core::ids::{ClientId, DomainId, IntegrationId, InvoiceId, ServiceId, TenantId};
 use hos_core::integrations::panel::AccountRef;
 use hos_core::integrations::registrar::TldPrice;
@@ -163,29 +163,45 @@ pub fn group_renewals(lines: Vec<RenewalLine>, separate: &HashSet<ClientId>) -> 
     groups.into_values().collect()
 }
 
-/// A domain renewal invoice line for `[start, start + years)`.
+/// A domain renewal invoice line for `[start, start + years)`, described in
+/// the client's language (the period itself is the line's `period_*`).
 pub fn domain_renewal_item(
     d: &DomainRow,
     years: i16,
     start: NaiveDate,
     amount: Decimal,
+    locale: Locale,
 ) -> NewInvoiceItem {
     let years = years.max(1);
+    let label = match locale {
+        Locale::Tr => format!("{} - {years} yıl yenileme", d.name),
+        Locale::En if years == 1 => format!("{} - 1 year renewal", d.name),
+        Locale::En => format!("{} - {years} years renewal", d.name),
+    };
     NewInvoiceItem {
         item_type: InvoiceItemType::Domain,
         domain_id: Some(d.id),
         period_start: Some(start),
         period_end: crate::lifecycle::years_period_end(start, years),
-        ..NewInvoiceItem::manual(
-            &format!(
-                "{} - {} {}",
-                d.name,
-                years,
-                if years == 1 { "year" } else { "years" }
-            ),
-            amount,
-        )
+        ..NewInvoiceItem::manual(&label, amount)
     }
+}
+
+/// The language of a client's documents (the tenant default when the
+/// client is gone).
+pub(crate) async fn client_locale(
+    conn: &mut PgConnection,
+    tenant_id: TenantId,
+    client_id: ClientId,
+) -> BillingResult<Locale> {
+    Ok(
+        match clients::get_client(&mut *conn, tenant_id, client_id).await? {
+            Some(c) => c.locale,
+            None => hos_db::repo::platform::get_tenant(&mut *conn, tenant_id)
+                .await?
+                .map_or(Locale::Tr, |t| t.default_locale),
+        },
+    )
 }
 
 /// What a daily run did.
@@ -307,12 +323,13 @@ impl Billing {
         // in another currency stay fixed.
         let base = hos_db::repo::fx::base_currency(&mut *conn, tenant_id).await?;
         let end = svc.billing_cycle.period_end(start);
-        let label = match (&svc.domain, end) {
-            (Some(d), Some(e)) => format!("{} - {d} ({start} - {e})", product.name),
-            (None, Some(e)) => format!("{} ({start} - {e})", product.name),
-            (Some(d), None) => format!("{} - {d}", product.name),
-            (None, None) => product.name.clone(),
+        // The period is the line's `period_start` / `period_end` (shown by
+        // the invoice in the reader's language), not part of the text.
+        let label = match &svc.domain {
+            Some(d) => format!("{} - {d}", product.name),
+            None => product.name.clone(),
         };
+        let locale = client_locale(conn, tenant_id, svc.client_id).await?;
         let mut out = vec![RenewalLine {
             client_id: svc.client_id,
             currency: svc.currency,
@@ -341,7 +358,10 @@ impl Billing {
             let name = catalog::get_addon(&mut *conn, tenant_id, addon.addon_id)
                 .await?
                 .map(|a| a.name)
-                .unwrap_or_else(|| "Addon".into());
+                .unwrap_or_else(|| match locale {
+                    Locale::Tr => "Eklenti".into(),
+                    Locale::En => "Addon".into(),
+                });
             out.push(RenewalLine {
                 client_id: svc.client_id,
                 currency: svc.currency,
@@ -413,14 +433,14 @@ impl Billing {
                 continue;
             };
             let years = d.registration_period.max(1);
-            let mut item = domain_renewal_item(&d, years, start, d.recurring_amount).with_base(
-                hos_db::repo::fx::effective_base(
+            let locale = client_locale(&mut conn, tenant_id, d.client_id).await?;
+            let mut item = domain_renewal_item(&d, years, start, d.recurring_amount, locale)
+                .with_base(hos_db::repo::fx::effective_base(
                     d.base_recurring_amount,
                     d.recurring_amount,
                     d.currency,
                     base,
-                ),
-            );
+                ));
             item.taxable = settings.tax_domains;
             lines.push(RenewalLine {
                 client_id: d.client_id,
@@ -536,23 +556,29 @@ impl Billing {
                         (f, None)
                     }
                 };
-                let exempt = clients::get_client(&mut *conn, tenant_id, inv.client_id)
+                let Some(client) = clients::get_client(&mut *conn, tenant_id, inv.client_id)
                     .await?
-                    .is_none_or(|c| c.late_fee_exempt);
-                if exempt {
+                    .filter(|c| !c.late_fee_exempt)
+                else {
                     continue;
-                }
+                };
+                let label = match client.locale {
+                    Locale::Tr => "Gecikme bedeli",
+                    Locale::En => "Late fee",
+                };
                 let mut tx = sqlx::Connection::begin(&mut *conn).await?;
                 if billing_support::mark_late_fee_applied(&mut *tx, tenant_id, inv.id, now).await? {
+                    // Taxed by the invoice's own tax lines like its other
+                    // taxable lines (`billing.late_fee_taxable`).
                     invoices::add_invoice_items(
                         &mut tx,
                         tenant_id,
                         inv.id,
                         &[NewInvoiceItem {
                             item_type: InvoiceItemType::LateFee,
-                            taxable: false,
+                            taxable: settings.late_fee_taxable,
                             base_unit_price: base_fee,
-                            ..NewInvoiceItem::manual("Late fee", fee)
+                            ..NewInvoiceItem::manual(label, fee)
                         }],
                     )
                     .await?;

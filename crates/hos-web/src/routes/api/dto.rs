@@ -455,8 +455,11 @@ pub fn checkout_session(s: &CheckoutSession) -> Value {
         }),
         CheckoutSession::Iframe { url, .. } => json!({ "type": "iframe", "url": url }),
         CheckoutSession::Embed { html, .. } => json!({ "type": "embed", "html": html }),
-        CheckoutSession::Offline { instructions } => {
-            json!({ "type": "offline", "instructions": instructions })
+        CheckoutSession::Offline {
+            instructions,
+            reference,
+        } => {
+            json!({ "type": "offline", "instructions": instructions, "reference": reference })
         }
     }
 }

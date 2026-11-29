@@ -316,8 +316,24 @@ struct ShowPage {
     credit: Decimal,
     /// e-Fatura / e-Arşiv card (`super::einvoice`).
     einvoice: Option<super::einvoice::Panel>,
+    /// The code the customer writes in a bank transfer for this invoice, per
+    /// bank transfer integration (staff match incoming transfers by it).
+    transfer_codes: Vec<String>,
 }
 crate::page!(ShowPage);
+
+/// The bank transfer description code(s) of an invoice: one per bank
+/// transfer integration with a distinct prefix.
+pub(super) fn transfer_codes(gateways: &[IntegrationRow], invoice_id: InvoiceId) -> Vec<String> {
+    let mut codes: Vec<String> = gateways
+        .iter()
+        .filter(|g| g.kind == hos_core::integrations::kinds::BANK_TRANSFER)
+        .filter_map(|g| hos_payments::bank_transfer::reference_code_for(&g.config, invoice_id).ok())
+        .collect();
+    codes.sort();
+    codes.dedup();
+    codes
+}
 
 async fn load(state: &AppState, tenant: &Tenant, id: InvoiceId) -> AppResult<InvoiceDetail> {
     invoices::invoice_detail(&state.pool, tenant.id, id)
@@ -364,6 +380,7 @@ async fn show(
     let editable = inv.status == InvoiceStatus::Draft || inv.status == InvoiceStatus::Unpaid;
     let credit = payments::credit_balance(&state.pool, tenant.id, client.id, inv.currency).await?;
     let einvoice = super::einvoice::panel(&state, &tenant, &ctx, inv).await?;
+    let transfer_codes = transfer_codes(&gateways, inv.id);
     let title = match &inv.number {
         Some(n) => ctx.tv("admin.invoices.show_title", "number", n),
         None => ctx.t("admin.invoices.draft_title"),
@@ -384,6 +401,7 @@ async fn show(
         credit,
         einvoice,
         detail,
+        transfer_codes,
     })
 }
 

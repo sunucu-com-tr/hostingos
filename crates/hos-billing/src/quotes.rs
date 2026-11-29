@@ -48,6 +48,7 @@ use serde_json::{Value, json};
 use crate::checkout::{ProvisionTrigger, billing_snapshot};
 use crate::invoice_pdf::RenderedPdf;
 use crate::notify::OutgoingEmail;
+use crate::notify::StaffText;
 use crate::pricing::{TaxContext, tax_rates};
 use crate::settings::BillingSettings;
 use crate::{Billing, BillingResult};
@@ -493,8 +494,11 @@ impl Billing {
             &mut tx,
             tenant_id,
             "quote.declined",
-            &format!("Quote {} declined", row.number()),
-            reason.as_deref(),
+            &StaffText::new(
+                format!("{} numaralı teklif reddedildi", row.number()),
+                format!("Quote {} declined", row.number()),
+            ),
+            reason.as_deref().map(StaffText::same).as_ref(),
             Some(&format!("/admin/quotes/{}", row.id)),
             &json!({"quote_id": row.id}),
         )
@@ -774,12 +778,19 @@ impl Billing {
             conn,
             tenant_id,
             "quote.accepted",
-            &format!(
-                "Quote {} accepted (order {})",
-                accepted.number(),
-                order.order_number
+            &StaffText::new(
+                format!(
+                    "{} numaralı teklif kabul edildi (sipariş {})",
+                    accepted.number(),
+                    order.order_number
+                ),
+                format!(
+                    "Quote {} accepted (order {})",
+                    accepted.number(),
+                    order.order_number
+                ),
             ),
-            Some(&quote.subject),
+            Some(&StaffText::same(quote.subject.clone())),
             Some(&format!("/admin/orders/{}", order.id)),
             &json!({"quote_id": id, "order_id": order.id, "invoice_id": invoice.id}),
         )

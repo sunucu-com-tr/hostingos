@@ -31,6 +31,7 @@ mod option_prices;
 mod page_slugs;
 mod platform;
 mod quotes;
+mod review_fixes;
 mod schema;
 mod security;
 mod single;

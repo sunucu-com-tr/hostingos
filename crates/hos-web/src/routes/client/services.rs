@@ -670,6 +670,8 @@ pub struct PlanOption {
     pub due_now: String,
     /// Proration explanation.
     pub note: String,
+    /// "prorated charge + tax" when the charge is taxed.
+    pub tax_note: String,
     /// Credit instead of a charge.
     pub credit: bool,
     /// Could not be priced (reason).
@@ -712,6 +714,7 @@ async fn upgrade_form(
             recurring: String::new(),
             due_now: String::new(),
             note: String::new(),
+            tax_note: String::new(),
             credit: false,
             error: String::new(),
         };
@@ -727,7 +730,21 @@ async fn upgrade_form(
                     ctx.per(&q.billing_cycle)
                 );
                 opt.credit = q.proration.amount.is_sign_negative();
-                opt.due_now = ctx.money_in(&q.proration.amount.abs(), &s.currency);
+                if opt.credit {
+                    opt.due_now = ctx.money_in(&q.proration.amount.abs(), &s.currency);
+                } else {
+                    // What the upgrade invoice will total: tax included.
+                    opt.due_now = ctx.money_in(&q.total_due, &s.currency);
+                    if !q.tax_amount.is_zero() {
+                        opt.tax_note = ctx.tv2(
+                            "client.upgrade.tax_breakdown",
+                            "amount",
+                            ctx.money_in(&q.proration.amount, &s.currency),
+                            "tax",
+                            ctx.money_in(&q.tax_amount, &s.currency),
+                        );
+                    }
+                }
                 opt.note = ctx.tv2(
                     "client.upgrade.proration",
                     "days",

@@ -68,6 +68,10 @@ pub(super) fn routes() -> Router<AppState> {
         )
         .route("/admin/clients/{id}/email", post(send_email))
         .route("/admin/clients/{id}/logins", post(add_login))
+        .route(
+            "/admin/clients/{id}/logins/{user}/verify-email",
+            post(mark_login_verified),
+        )
         .route("/admin/clients/{id}/{tab}", get(show_tab))
 }
 
@@ -1253,6 +1257,37 @@ async fn add_login(
     )
     .await?;
     Ok(done(&ctx, &back, "admin.clients.login_added"))
+}
+
+/// `POST /admin/clients/{id}/logins/{user}/verify-email`: staff confirmed
+/// the address by other means (no mail service, a lost message); stamps the
+/// login's e-mail as verified. Audited.
+async fn mark_login_verified(
+    State(state): State<AppState>,
+    tenant: Tenant,
+    RequirePermission { .. }: RequirePermission<perm::ClientsManage>,
+    au: Audit,
+    Path((id, user_id)): Path<(Uuid, Uuid)>,
+    ctx: PageCtx,
+) -> AppResult<Response> {
+    let c = load(&state, &tenant, id.into()).await?;
+    let back = format!("/admin/clients/{}", c.id);
+    let login = arepo::client_logins(&state.pool, tenant.id, c.id)
+        .await?
+        .into_iter()
+        .find(|l| l.user.id == UserId::from(user_id))
+        .ok_or(AppError::NotFound)?;
+    if login.user.email_verified_at.is_none() {
+        identity::mark_email_verified(&state.pool, tenant.id, login.user.id).await?;
+        au.log(
+            &state,
+            "client.email_verified",
+            Some(("client", c.id.into())),
+            json!({"user": login.user.id, "email": login.user.email, "manual": true}),
+        )
+        .await?;
+    }
+    Ok(done(&ctx, &back, "admin.clients.email_marked_verified"))
 }
 
 async fn send_email(

@@ -61,6 +61,15 @@
     </div>
   </section>
   <aside class="stack">
+    {%- if let Some((cid, cnum)) = combined %}
+    <section class="card" id="pay" aria-labelledby="pay-title">
+      <header class="card__head"><h2 id="pay-title">{{ t("client.invoices.pay_title") }}</h2></header>
+      <div class="card__body stack">
+        <p>{{ tv("client.invoices.mass_member", "number", cnum) }}</p>
+        <a class="btn btn--primary btn--block" href="{{ url("/client/invoices/") }}{{ cid }}#pay">{{ tv("client.invoices.mass_member_open", "number", cnum) }}</a>
+      </div>
+    </section>
+    {%- endif %}
     {%- match pay %}{% when Some(p) %}
     <section class="card" id="pay" aria-labelledby="pay-title">
       <header class="card__head"><h2 id="pay-title">{{ t("client.invoices.pay_title") }}</h2></header>
@@ -100,7 +109,7 @@
       <div class="card__body">
         <ul class="row-list">
         {%- for tx in txns %}
-          <li><span><strong>{{ tx.gateway }}</strong><span class="muted small">{{ datetime(tx.occurred_at) }}</span></span><span class="nowrap">{{ money_in(tx.amount, tx.currency) }} {{ st(tx.status.as_str()) }}</span></li>
+          <li><span><strong>{{ gateway_name(tx.gateway) }}</strong><span class="muted small">{{ datetime(tx.occurred_at) }}</span></span><span class="nowrap">{{ money_in(tx.amount, tx.currency) }} {{ st(tx.status.as_str()) }}</span></li>
         {%- endfor %}
         </ul>
       </div>

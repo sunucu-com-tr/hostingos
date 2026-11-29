@@ -65,6 +65,12 @@ pub struct ConfigOptionCharge {
     pub price: Decimal,
     /// Setup fee per unit.
     pub setup_fee: Decimal,
+    /// What the option adds to the line's unit price (`price × quantity`).
+    /// In another currency it is converted on its own (one line of the
+    /// order summary): the line's unit price is the sum of its converted
+    /// parts ([`unit_parts`]).
+    #[serde(default)]
+    pub amount: Decimal,
 }
 
 /// A resolved line to price.
@@ -737,25 +743,49 @@ fn quote_taxes(
     (totals, out)
 }
 
+/// The base-currency parts of a line's unit price that are converted one
+/// by one: the product's own price and each configurable option
+/// ([`ConfigOptionCharge::amount`]), as the order summary lists them. One
+/// part when the line has no options, or when its unit price is a net
+/// amount derived from tax-inclusive prices (gross option prices do not add
+/// up to it).
+pub fn unit_parts(l: &QuoteLine, prices_include_tax: bool) -> Vec<Decimal> {
+    if l.config_options.is_empty() || (prices_include_tax && l.taxable) {
+        return vec![l.unit_price];
+    }
+    let options: Vec<Decimal> = l.config_options.iter().map(|c| c.amount).collect();
+    let own = l.unit_price - options.iter().sum::<Decimal>();
+    if own < Decimal::ZERO || options.iter().any(|o| *o < Decimal::ZERO) {
+        return vec![l.unit_price];
+    }
+    let mut parts = Vec::with_capacity(options.len() + 1);
+    parts.push(own);
+    parts.extend(options);
+    parts
+}
+
 /// A quote priced in the base currency, converted to `fx.target`.
 ///
 /// Every line component is converted on its own, exactly as the invoice
-/// derives its lines from their base amounts: unit price
-/// `fx.convert(unit)` (line amount `round(quantity × unit)`), setup fee and
-/// discount `fx.convert(…)`; renewal prices `fx.convert(…)`. Taxes are then
-/// computed on the converted lines like the invoice computes them, so the
-/// converted total is the total of the invoice created from it. The base
-/// quote is kept in [`Quote::base`].
+/// derives its lines from their base amounts: unit price = the sum of its
+/// converted parts ([`unit_parts`]: the product and each option, as the
+/// summary lists them; line amount `round(quantity × unit)`), setup fee and
+/// discount `fx.convert(…)`; renewal prices `fx.convert(…)` (a renewal is
+/// one invoice line). Taxes are then computed on the converted lines like
+/// the invoice computes them, so the converted total is the total of the
+/// invoice created from it and the sum of the lines shown. The base quote is
+/// kept in [`Quote::base`].
 pub fn convert_quote(base: Quote, fx: &hos_core::fx::FxRate) -> Quote {
     if fx.is_identity() {
         return base;
     }
     let cur = fx.target;
+    let inclusive = base.prices_include_tax;
     let lines: Vec<QuoteLine> = base
         .lines
         .iter()
         .map(|l| {
-            let unit = fx.convert(l.unit_price);
+            let unit = fx.convert_parts(&unit_parts(l, inclusive));
             let base_amount = round_money(Decimal::from(l.quantity) * unit, cur);
             let setup_fee = fx.convert(l.setup_fee);
             let discount = fx.convert(l.discount);
@@ -773,6 +803,7 @@ pub fn convert_quote(base: Quote, fx: &hos_core::fx::FxRate) -> Quote {
                     .map(|c| ConfigOptionCharge {
                         price: fx.convert(c.price),
                         setup_fee: fx.convert(c.setup_fee),
+                        amount: fx.convert(c.amount),
                         ..c.clone()
                     })
                     .collect(),
@@ -1442,6 +1473,7 @@ impl Resolver<'_> {
                 quantity,
                 price: tag.map_or(Decimal::ZERO, |t| t.price),
                 setup_fee: tag.map_or(Decimal::ZERO, |t| t.setup_fee),
+                amount: tag.map_or(Decimal::ZERO, |t| t.price) * Decimal::from(quantity),
             });
         }
         out.sort_by(|a, b| a.option_name.cmp(&b.option_name));
@@ -1818,6 +1850,63 @@ mod tests {
         let same = convert_quote(base.clone(), &hos_core::fx::FxRate::identity(Currency::TRY));
         assert_eq!(same.total, base.total);
         assert!(same.fx_rate.is_none() || same.fx_rate == Some(Decimal::ONE));
+    }
+
+    #[test]
+    fn converted_options_add_up_to_the_line() {
+        // 59 USD + options of 8 and 40 USD, one lira-per-dollar factor of
+        // 50.6955: each part converted on its own (2991.03 + 405.56 +
+        // 2027.82), never the 107 USD at once (5424.42).
+        let option = |name: &str, price: Decimal| ConfigOptionCharge {
+            option_id: hos_core::ids::ConfigOptionId::new(),
+            option_name: name.into(),
+            value_id: hos_db::ids::ConfigOptionValueId::new(),
+            value_label: "x".into(),
+            value: "x".into(),
+            module_key: None,
+            quantity: 1,
+            price,
+            setup_fee: Decimal::ZERO,
+            amount: price,
+        };
+        let p = ProductId::new();
+        let mut line = PriceLine::product(p, BillingCycle::Monthly, dec!(107));
+        line.config_options = vec![option("ram", dec!(8)), option("panel", dec!(40))];
+        let mut i = input(vec![line], Vec::new(), false);
+        i.currency = Currency::USD;
+        let base = price(&i).unwrap();
+        assert_eq!(
+            unit_parts(&base.lines[0], false),
+            vec![dec!(59), dec!(8), dec!(40)]
+        );
+        let fx =
+            hos_core::fx::FxRate::with_factor(Currency::USD, Currency::TRY, dec!(50.6955)).unwrap();
+        let q = convert_quote(base.clone(), &fx);
+        let l = &q.lines[0];
+        assert_eq!(l.unit_price, dec!(5424.41));
+        let shown: Vec<Decimal> = l.config_options.iter().map(|c| c.amount).collect();
+        assert_eq!(shown, vec![dec!(405.56), dec!(2027.82)]);
+        assert_eq!(l.amount - shown.iter().sum::<Decimal>(), dec!(2991.03));
+        assert_eq!(q.subtotal, dec!(5424.41));
+        assert_eq!(q.total, dec!(5424.41));
+        // The renewal is one invoice line: converted as one amount.
+        assert_eq!(l.recurring_amount, dec!(5424.42));
+        // The invoice reproduces the line from its parts and the factor.
+        assert_eq!(
+            hos_db::repo::invoices::convert_unit(
+                &fx,
+                dec!(107),
+                Some(&[dec!(59), dec!(8), dec!(40)])
+            ),
+            dec!(5424.41)
+        );
+        // Parts that do not add up are ignored.
+        assert_eq!(
+            hos_db::repo::invoices::convert_unit(&fx, dec!(107), Some(&[dec!(59), dec!(8)])),
+            dec!(5424.42)
+        );
+        // Tax-inclusive prices: the net unit converts as one amount.
+        assert_eq!(unit_parts(&base.lines[0], true), vec![dec!(107)]);
     }
 
     #[test]

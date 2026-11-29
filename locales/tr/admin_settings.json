@@ -95,7 +95,9 @@
     "payments": "Çevrim içi ödemeler",
     "payments_lead": "API üzerinden ödeme yapan müşterilerin geri gönderilebileceği adresler (dönüş ve iptal adresleri).",
     "return_url_hosts": "Ek dönüş sunucuları",
-    "return_url_hosts_hint": "Tam sunucu adları, her satıra bir tane (https:// yok, yol yok, joker karakter yok). Mağazanın kendi alan adlarına her zaman izin verilir; diğer her şey reddedilir."
+    "return_url_hosts_hint": "Tam sunucu adları, her satıra bir tane (https:// yok, yol yok, joker karakter yok). Mağazanın kendi alan adlarına her zaman izin verilir; diğer her şey reddedilir.",
+    "late_fee_taxable": "Gecikme bedeline vergi uygula",
+    "late_fee_taxable_hint": "Açıkken gecikme bedeli, faturanın diğer vergiye tabi kalemleri gibi faturanın vergisiyle (ör. KDV) vergilendirilir; vergiden muaf faturalarda vergi eklenmez."
   },
   "orders": {
     "lead": "Sipariş onayı, sözleşme ve alan adı varsayılanları.",
@@ -302,7 +304,8 @@
       "staff_ticket": "Talep hareketi (personel)",
       "quote": "Fiyat teklifi",
       "network_notice": "Hizmet bildirimi (ağ durumu)"
-    }
+    },
+    "undelivered_reason": "Gönderilmedi: e-posta servisi yapılandırılmamış."
   },
   "staff": {
     "title": "Personel",
@@ -633,7 +636,8 @@
     "client": "Müşteri",
     "expires": "Bitiş",
     "renewal_amount": "Yenileme fiyatı",
-    "net_base": "Net ({currency} karşılığı)"
+    "net_base": "Net ({currency} karşılığı)",
+    "top_lead": "Dönem içinde verilip onaylanan {currency} siparişleri: satılan adet ve sipariş satırı tutarı (kurulum ücreti dahil, indirim düşülmüş, vergi hariç). Ödenip ödenmediğine bakılmaz."
   },
   "appearance": {
     "template_title": "Tasarım şablonu",

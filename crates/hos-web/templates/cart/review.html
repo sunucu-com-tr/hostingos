@@ -44,6 +44,7 @@
       </div>
       <aside class="sticky stack">
         {% include "cart/_mini_summary.html" %}
+        {%- if !credit_note.is_empty() %}{% call ui::alert("info", credit_note) %}{% endcall %}{% endif %}
         {%- if view.can_checkout %}
         <button type="submit" class="btn btn--primary btn--block btn--lg">{{ icon("lock") }}{{ t("cart.checkout.place") }}</button>
         {%- endif %}

@@ -17,7 +17,9 @@
     "corporate": "Business",
     "corporate_only": "For business invoices",
     "country": "Country",
+    "credit_applied": "{credit} of your account credit will be applied to this order automatically. Left to pay: {rest}.",
     "credit_balance": "Available: {amount}",
+    "credit_covers": "The whole order ({amount}) will be paid from your account credit automatically.",
     "credit_short": "Your account credit does not cover this order.",
     "details_lead": "Invoices are sent to {email}.",
     "details_title": "Billing details",
@@ -130,6 +132,7 @@
     "tld_unsupported": "We do not register or transfer {domain}."
   },
   "flash": {
+    "account_currency": "Your orders are priced and invoiced in your account currency ({currency}).",
     "added": "{name} was added to the cart.",
     "coupon_applied": "Coupon {code} applied.",
     "coupon_removed": "Coupon removed.",

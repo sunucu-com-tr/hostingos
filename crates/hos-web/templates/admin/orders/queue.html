@@ -9,7 +9,7 @@
 {%- for r in rows %}
 {% call ui::card(r.product_name, r.client_name) %}
 <p class="small muted">{{ o(r.service.domain) }} · {{ sbadge(r.service.status.as_str()) }} · <a href="{{ url("/admin/services/" ~ r.service.id) }}">{{ t("admin.common.details") }}</a>
-{%- match r.service.module_data.get("manual_reason") %}{% when Some(why) %} · {{ why.as_str().unwrap_or_default() }}{% when None %}{% endmatch %}</p>
+{%- let why = reason(r) %}{% if !why.is_empty() %} · {{ why }}{% endif %}</p>
 {%- if can("services.manage") %}
 <form method="post" action="{{ url("/admin/orders/provisioning/" ~ r.service.id) }}" class="mt-4">
   {% call ui::csrf() %}{% endcall %}

@@ -17,7 +17,9 @@
     "corporate": "Kurumsal",
     "corporate_only": "Kurumsal faturalar için",
     "country": "Ülke",
+    "credit_applied": "Hesap bakiyenizden {credit} bu siparişe otomatik olarak uygulanacak. Kalan ödenecek tutar: {rest}.",
     "credit_balance": "Kullanılabilir bakiye: {amount}",
+    "credit_covers": "Siparişin tamamı ({amount}) hesap bakiyenizden otomatik olarak ödenecek.",
     "credit_short": "Hesap bakiyeniz bu sipariş için yeterli değil.",
     "details_lead": "Faturalar {email} adresine gönderilir.",
     "details_title": "Fatura bilgileri",
@@ -130,6 +132,7 @@
     "tld_unsupported": "{domain} uzantısı için kayıt / transfer yapılmıyor."
   },
   "flash": {
+    "account_currency": "Siparişleriniz hesap para biriminizle ({currency}) fiyatlandırılır ve faturalanır.",
     "added": "{name} sepete eklendi.",
     "coupon_applied": "{code} kuponu uygulandı.",
     "coupon_removed": "Kupon kaldırıldı.",

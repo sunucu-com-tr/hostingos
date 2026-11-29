@@ -46,8 +46,8 @@
     <td data-label="{{ t("admin.invoices.col_number") }}"><a href="{{ url("/admin/invoices/" ~ a.invoice_id) }}">{{ o(a.invoice_number) }}</a></td>
     <td data-label="{{ t("admin.billing.integration") }}">{{ o(a.integration_name) }}</td>
     <td data-label="{{ t("admin.billing.reference") }}"><span class="mono">{{ a.reference }}</span>{% match a.gateway_ref %}{% when Some(g) %}<span class="sub mono">{{ g }}</span>{% when None %}{% endmatch %}</td>
-    <td data-label="{{ t("admin.common.amount") }}" class="num">{{ m(a.amount, a.currency) }}</td>
-    <td data-label="{{ t("admin.common.status") }}">{{ sbadge(a.status) }}</td>
+    <td data-label="{{ t("admin.common.amount") }}" class="num">{{ m(a.amount, a.currency) }}{% if a.offline %}<span class="sub">{{ t("admin.billing.attempt_offline_amount") }}</span>{% endif %}</td>
+    <td data-label="{{ t("admin.common.status") }}">{% if a.offline && (a.status == "started" || a.status == "pending") %}{{ badge(t("admin.billing.attempt_awaiting_transfer"), "warning") }}{% else %}{{ sbadge(a.status) }}{% endif %}</td>
   </tr>
   {%- endfor %}
   </tbody>

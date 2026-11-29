@@ -580,6 +580,9 @@ string_enum! {
         Failed => "failed",
         /// Bounced.
         Bounced => "bounced",
+        /// Rendered and logged, but handed to no mail service (none is
+        /// configured): the recipient did not get it.
+        Undelivered => "undelivered",
     }
 }
 

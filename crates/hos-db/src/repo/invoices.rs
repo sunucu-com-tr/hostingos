@@ -152,6 +152,10 @@ pub struct InvoiceItemRow {
     /// while the invoice's rate floats. `None`: typed in the invoice
     /// currency (fixed).
     pub base_unit_price: Option<Decimal>,
+    /// Base-currency parts of `base_unit_price` converted one by one (a
+    /// product and each of its configurable options): `unit_price` is the
+    /// sum of the converted parts. `None`: converted as one amount.
+    pub base_unit_parts: Option<Vec<Decimal>>,
 }
 
 /// `invoice_tax_lines` row.
@@ -205,6 +209,9 @@ pub struct NewInvoiceItem {
     pub period_start: Option<NaiveDate>,
     pub period_end: Option<NaiveDate>,
     pub base_unit_price: Option<Decimal>,
+    /// Parts of `base_unit_price` converted one by one (see
+    /// [`InvoiceItemRow::base_unit_parts`]); they must add up to it.
+    pub base_unit_parts: Option<Vec<Decimal>>,
 }
 
 impl NewInvoiceItem {
@@ -223,6 +230,7 @@ impl NewInvoiceItem {
             period_start: None,
             period_end: None,
             base_unit_price: None,
+            base_unit_parts: None,
         }
     }
 
@@ -232,6 +240,7 @@ impl NewInvoiceItem {
     #[must_use]
     pub fn with_base(mut self, base: Option<Decimal>) -> Self {
         self.base_unit_price = base;
+        self.base_unit_parts = None;
         self
     }
 
@@ -463,16 +472,35 @@ enum BaseLines {
     Unknown,
 }
 
+/// The unit price of a line in the invoice currency: its base parts
+/// converted one by one and added up when it has them, else its base unit
+/// price converted as one amount.
+pub fn convert_unit(fx: &FxRate, base: Decimal, parts: Option<&[Decimal]>) -> Decimal {
+    match parts.filter(|p| p.len() > 1 && p.iter().sum::<Decimal>() == base) {
+        Some(parts) => fx.convert_parts(parts),
+        None => fx.convert(base),
+    }
+}
+
+/// A line as written: unit price, base unit price, base parts.
+type PricedLine = (Decimal, Option<Decimal>, Option<Vec<Decimal>>);
+
 impl BaseLines {
-    /// `(unit_price, base_unit_price)` of a line.
-    fn apply(self, it: &NewInvoiceItem) -> DbResult<(Decimal, Option<Decimal>)> {
+    /// `(unit_price, base_unit_price, base_unit_parts)` of a line.
+    fn apply(self, it: &NewInvoiceItem) -> DbResult<PricedLine> {
         let Some(base) = it.base_unit_price else {
-            return Ok((it.unit_price, None));
+            return Ok((it.unit_price, None, None));
         };
+        let parts = it
+            .base_unit_parts
+            .clone()
+            .filter(|p| p.len() > 1 && p.iter().sum::<Decimal>() == base);
         match self {
-            Self::Identity => Ok((base, None)),
-            Self::Floating(fx) => Ok((fx.convert(base), Some(base))),
-            Self::Fixed(fx) => Ok((fx.convert(base), None)),
+            Self::Identity => Ok((base, None, None)),
+            Self::Floating(fx) => {
+                Ok((convert_unit(&fx, base, parts.as_deref()), Some(base), parts))
+            }
+            Self::Fixed(fx) => Ok((convert_unit(&fx, base, parts.as_deref()), None, None)),
             Self::Unknown => Err(CoreError::validation(
                 "the invoice currency has no exchange rate: the line cannot be converted",
             )),
@@ -499,11 +527,11 @@ async fn insert_items(
     let mut qb: QueryBuilder<'_, Postgres> = QueryBuilder::new(
         "insert into invoice_items (id, tenant_id, invoice_id, item_type, service_id, service_addon_id, domain_id,
                                     order_item_id, description, quantity, unit_price, amount, taxable,
-                                    period_start, period_end, sort_order, base_unit_price) ",
+                                    period_start, period_end, sort_order, base_unit_price, base_unit_parts) ",
     );
     qb.push_values(
         items.iter().zip(priced).enumerate(),
-        |mut b, (i, (it, (unit_price, base)))| {
+        |mut b, (i, (it, (unit_price, base, parts)))| {
             let amount = Money::new(it.quantity * unit_price, currency)
                 .round()
                 .amount;
@@ -523,7 +551,8 @@ async fn insert_items(
                 .push_bind(it.period_start)
                 .push_bind(it.period_end)
                 .push_bind(first_sort + i32::try_from(i).unwrap_or(i32::MAX))
-                .push_bind(base);
+                .push_bind(base)
+                .push_bind(parts);
         },
     );
     qb.push(" returning *");
@@ -845,8 +874,8 @@ pub async fn reprice_invoice(
         tx.commit().await?;
         return Ok(None);
     }
-    let lines: Vec<(InvoiceItemId, Decimal, Decimal)> = sqlx::query_as(
-        "select id, quantity, base_unit_price from invoice_items
+    let lines: Vec<(InvoiceItemId, Decimal, Decimal, Option<Vec<Decimal>>)> = sqlx::query_as(
+        "select id, quantity, base_unit_price, base_unit_parts from invoice_items
          where tenant_id = $1 and invoice_id = $2 and base_unit_price is not null",
     )
     .bind(tenant_id)
@@ -861,7 +890,10 @@ pub async fn reprice_invoice(
     }
     {
         let ids: Vec<InvoiceItemId> = lines.iter().map(|l| l.0).collect();
-        let units: Vec<Decimal> = lines.iter().map(|l| fx.convert(l.2)).collect();
+        let units: Vec<Decimal> = lines
+            .iter()
+            .map(|l| convert_unit(fx, l.2, l.3.as_deref()))
+            .collect();
         let amounts: Vec<Decimal> = lines
             .iter()
             .zip(&units)
@@ -892,7 +924,9 @@ pub async fn reprice_invoice(
 
 /// Ids of the floating invoices in `currency` (open, rate not locked,
 /// another currency than the base one, at least one line with a base
-/// amount) whose factor differs from `factor`.
+/// amount) whose factor differs from `factor`. Invoices an open mass
+/// payment pays are left out: they keep the rate of its combined invoice
+/// until it is paid or cancelled.
 pub async fn floating_invoices(
     db: impl PgExecutor<'_>,
     tenant_id: TenantId,
@@ -907,6 +941,10 @@ pub async fn floating_invoices(
            and i.fx_rate is distinct from $3
            and exists (select 1 from invoice_items l
                        where l.invoice_id = i.id and l.base_unit_price is not null)
+           and not exists (select 1 from mass_payment_items x
+                             join mass_payments m on m.id = x.mass_payment_id
+                            where x.tenant_id = i.tenant_id and x.invoice_id = i.id
+                              and m.status = 'open')
          order by i.id",
     )
     .bind(tenant_id)
@@ -1268,17 +1306,26 @@ pub async fn cancel_invoice(
     for f in &from {
         f.transition(InvoiceStatus::Cancelled)?;
     }
-    let res = sqlx::query(
-        "update invoices set status = 'cancelled', cancelled_at = now()
-         where tenant_id = $1 and id = $2 and status = any($3)
-           and amount_paid = 0 and credit_applied = 0",
+    // The invoice's open offline (bank transfer) attempts close with it.
+    let cancelled = sqlx::query_scalar::<_, i64>(
+        "with c as (
+            update invoices set status = 'cancelled', cancelled_at = now()
+             where tenant_id = $1 and id = $2 and status = any($3)
+               and amount_paid = 0 and credit_applied = 0
+             returning id),
+         closed as (
+            update payment_attempts a set status = 'cancelled'
+              from c
+             where a.tenant_id = $1 and a.invoice_id = c.id and a.offline
+               and a.status in ('started', 'pending'))
+         select count(*) from c",
     )
     .bind(tenant_id)
     .bind(id)
     .bind(&from[..])
-    .execute(db)
+    .fetch_one(db)
     .await?;
-    Ok(res.rows_affected() == 1)
+    Ok(cancelled == 1)
 }
 
 /// Counts a reminder e-mail.

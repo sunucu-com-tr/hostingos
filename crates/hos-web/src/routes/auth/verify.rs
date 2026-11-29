@@ -43,12 +43,23 @@ pub(super) async fn verify(
     mut ctx: PageCtx,
 ) -> AppResult<Response> {
     let Some(token) = q.token.filter(|t| !t.trim().is_empty()) else {
-        let heading = ctx.t("auth.verify.check_title");
+        // Without a mail service no link was sent: say so, and how to go on.
+        let (heading, text) = if state.billing.registry().mail_delivers(tenant.id).await {
+            (
+                ctx.t("auth.verify.check_title"),
+                ctx.t("auth.verify.check_text"),
+            )
+        } else {
+            (
+                ctx.t("auth.verify.no_mail_title"),
+                ctx.t("auth.verify.no_mail_text"),
+            )
+        };
         ctx.set_title(heading.clone());
         return render(&NoticePage {
             icon_name: "mail",
             heading,
-            text: ctx.t("auth.verify.check_text"),
+            text,
             action_href: ctx.url("/auth/login"),
             action_label: ctx.t("auth.login.title"),
             ctx,
@@ -97,6 +108,12 @@ pub(super) async fn resend(
         return Ok(flash::redirect(
             &back,
             SetFlash::info(ctx.t("auth.verify.already")),
+        ));
+    }
+    if !state.billing.registry().mail_delivers(tenant.id).await {
+        return Ok(flash::redirect(
+            &back,
+            SetFlash::warning(ctx.t("auth.verify.no_mail")),
         ));
     }
     send_verification(&state, &tenant, &ctx, &current.user).await?;

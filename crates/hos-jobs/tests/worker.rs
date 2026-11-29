@@ -109,8 +109,11 @@ async fn worker_runs_hosting_flow_end_to_end() {
         serde_json::to_value(ProvisionOutcome::Activated).unwrap()
     );
     assert_eq!(
-        env.count("select count(*) from email_log where tenant_id = $1 and status <> 'sent'")
-            .await,
+        env.count(
+            "select count(*) from email_log where tenant_id = $1
+              and status not in ('sent', 'undelivered')"
+        )
+        .await,
         0
     );
     assert!(

@@ -39,6 +39,7 @@ use serde_json::{Value, json};
 use sqlx::PgConnection;
 
 use crate::jobs::{self, JobKind};
+use crate::notify::StaffText;
 use crate::pricing::{Quote, QuoteLine, cart_request};
 use crate::settings::BillingSettings;
 use crate::{Billing, BillingResult};
@@ -149,10 +150,13 @@ struct Created {
 
 /// Invoice lines of a quote line (base, setup fee, discount). `base` is the
 /// same line in the base currency when the quote was converted: the invoice
-/// lines then carry their base amounts and follow the rate until paid.
+/// lines then carry their base amounts (and the parts converted one by one,
+/// [`crate::pricing::unit_parts`]; `inclusive`: the quote's prices include
+/// tax) and follow the rate until paid.
 fn invoice_lines(
     line: &QuoteLine,
     base: Option<&QuoteLine>,
+    inclusive: bool,
     created: Created,
     today: chrono::NaiveDate,
     locale: Locale,
@@ -187,6 +191,9 @@ fn invoice_lines(
         period_start: Some(today),
         period_end,
         base_unit_price: base.map(|b| b.unit_price),
+        base_unit_parts: base
+            .map(|b| crate::pricing::unit_parts(b, inclusive))
+            .filter(|p| p.len() > 1),
     };
     let mut out = vec![first.clone()];
     if !line.setup_fee.is_zero() {
@@ -198,6 +205,7 @@ fn invoice_lines(
             period_start: None,
             period_end: None,
             base_unit_price: base.map(|b| b.setup_fee),
+            base_unit_parts: None,
             ..first.clone()
         });
     }
@@ -214,6 +222,7 @@ fn invoice_lines(
             period_start: None,
             period_end: None,
             base_unit_price: base.map(|b| -b.discount),
+            base_unit_parts: None,
             ..first
         });
     }
@@ -288,6 +297,14 @@ impl Billing {
             return Err(CoreError::Forbidden(
                 "the client account is not active".into(),
             ));
+        }
+        // A client is priced and invoiced in its account currency only (its
+        // credit, invoices and services all are in it).
+        if cart.currency != client.currency {
+            return Err(CoreError::validation(format!(
+                "orders of this client are placed in its account currency {}, not {}",
+                client.currency, cart.currency
+            )));
         }
         let cart_items = carts::cart_items(&mut *conn, tenant_id, req.cart_id).await?;
         if cart_items.is_empty() {
@@ -692,6 +709,7 @@ impl Billing {
             items.extend(invoice_lines(
                 line,
                 quote.base_line(i),
+                quote.prices_include_tax,
                 created[i],
                 today,
                 client.locale,
@@ -792,12 +810,19 @@ impl Billing {
             conn,
             tenant_id,
             "order.new",
-            &format!(
-                "New order {} ({})",
-                order.order_number,
-                crate::format::money(&quote.total_money(), client.locale)
+            &StaffText::new(
+                format!(
+                    "Yeni sipariş {} ({})",
+                    order.order_number,
+                    crate::format::money(&quote.total_money(), Locale::Tr)
+                ),
+                format!(
+                    "New order {} ({})",
+                    order.order_number,
+                    crate::format::money(&quote.total_money(), Locale::En)
+                ),
             ),
-            Some(&summary),
+            Some(&StaffText::same(summary.clone())),
             Some(&format!("/admin/orders/{}", order.id)),
             &json!({"order_id": order.id, "client_id": client.id}),
         )
@@ -875,6 +900,12 @@ impl Billing {
         }
         let modes = provision_modes(trigger, auto_accepted);
         let mut queued = 0;
+        let invoice_paid = match order.invoice_id {
+            Some(id) => invoices::get_invoice(&mut *conn, tenant_id, id)
+                .await?
+                .is_some_and(|i| i.status == hos_core::domain::InvoiceStatus::Paid),
+            None => false,
+        };
         for svc in billing_support::order_services(&mut *conn, tenant_id, order.id).await? {
             if svc.status != hos_core::domain::ServiceStatus::Pending {
                 continue;
@@ -883,6 +914,23 @@ impl Billing {
             else {
                 continue;
             };
+            // A product set up by hand joins the manual setup queue once
+            // paid (staff are told), instead of waiting as `pending`.
+            if product.auto_setup == AutoSetup::Manual
+                && trigger == ProvisionTrigger::Payment
+                && invoice_paid
+            {
+                self.queue_manual_in(
+                    conn,
+                    tenant_id,
+                    svc.id,
+                    &product,
+                    crate::provisioning::MANUAL_PRODUCT,
+                    crate::provisioning::RunContext::default(),
+                )
+                .await?;
+                continue;
+            }
             if modes.contains(&product.auto_setup) {
                 let res = jobs::enqueue_provision(
                     conn,
@@ -894,12 +942,6 @@ impl Billing {
                 queued += usize::from(res.is_created());
             }
         }
-        let invoice_paid = match order.invoice_id {
-            Some(id) => invoices::get_invoice(&mut *conn, tenant_id, id)
-                .await?
-                .is_some_and(|i| i.status == hos_core::domain::InvoiceStatus::Paid),
-            None => false,
-        };
         let accepted = order.status == OrderStatus::Accepted || auto_accepted;
         if invoice_paid && accepted {
             for d in billing_support::order_domains(&mut *conn, tenant_id, order.id).await? {
@@ -971,8 +1013,14 @@ impl Billing {
                     conn,
                     tenant_id,
                     "addon.setup",
-                    &format!("Addon {} was paid and awaits setup", addon.name),
-                    Some(&format!("order {}", order.order_number)),
+                    &StaffText::new(
+                        format!("{} eklentisi ödendi, kurulum bekliyor", addon.name),
+                        format!("Addon {} was paid and awaits setup", addon.name),
+                    ),
+                    Some(&StaffText::new(
+                        format!("sipariş {}", order.order_number),
+                        format!("order {}", order.order_number),
+                    )),
                     Some(&format!("/admin/services/{}", sa.service_id)),
                     &json!({"service_id": sa.service_id, "service_addon_id": sa.id}),
                 )
@@ -1026,7 +1074,13 @@ impl Billing {
                     conn,
                     tenant_id,
                     "order.fraud",
-                    &format!("Order {} was flagged as fraud", order.order_number),
+                    &StaffText::new(
+                        format!(
+                            "{} numaralı sipariş dolandırıcılık şüphesiyle işaretlendi",
+                            order.order_number
+                        ),
+                        format!("Order {} was flagged as fraud", order.order_number),
+                    ),
                     None,
                     Some(&format!("/admin/orders/{}", order.id)),
                     &json!({"order_id": order.id, "score": verdict.score}),
@@ -1460,6 +1514,7 @@ impl Billing {
         let mut items = invoice_lines(
             line,
             base_line.as_ref(),
+            false,
             created,
             today,
             client.locale,
@@ -1539,12 +1594,19 @@ impl Billing {
             &mut tx,
             tenant_id,
             "order.new",
-            &format!(
-                "New addon order {} ({})",
-                order.order_number,
-                crate::format::money(&quote.total_money(), client.locale)
+            &StaffText::new(
+                format!(
+                    "Yeni eklenti siparişi {} ({})",
+                    order.order_number,
+                    crate::format::money(&quote.total_money(), Locale::Tr)
+                ),
+                format!(
+                    "New addon order {} ({})",
+                    order.order_number,
+                    crate::format::money(&quote.total_money(), Locale::En)
+                ),
             ),
-            Some(&line.description),
+            Some(&StaffText::same(line.description.clone())),
             Some(&format!("/admin/orders/{}", order.id)),
             &json!({"order_id": order.id, "client_id": client.id}),
         )

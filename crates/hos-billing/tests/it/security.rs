@@ -1063,9 +1063,22 @@ async fn email_log_redacts_one_time_links_but_the_sent_message_keeps_them() {
         "link missing from the sent text"
     );
     assert!(message.html_body.unwrap_or_default().contains(&token));
+    // No mail service is configured here: the message is logged as not
+    // delivered (and nothing claims it was sent).
     assert_eq!(
         env.billing.send_logged_email(t, id, true).await.unwrap(),
-        DeliveryOutcome::Sent
+        DeliveryOutcome::Undelivered
+    );
+    let (status, error): (String, Option<String>) =
+        sqlx::query_as("select status, error from email_log where id = $1")
+            .bind(id)
+            .fetch_one(&env.pool)
+            .await
+            .unwrap();
+    assert_eq!(status, "undelivered");
+    assert_eq!(
+        error.as_deref(),
+        Some(hos_billing::notify::UNDELIVERED_REASON)
     );
     let sealed: Option<Vec<u8>> =
         sqlx::query_scalar("select sealed_body from email_log where id = $1")
@@ -1073,7 +1086,7 @@ async fn email_log_redacts_one_time_links_but_the_sent_message_keeps_them() {
             .fetch_one(&env.pool)
             .await
             .unwrap();
-    assert!(sealed.is_none(), "the sealed copy is dropped once sent");
+    assert!(sealed.is_none(), "the sealed copy is dropped once handled");
 
     // Mails without one-time links are stored as rendered.
     let mut conn = env.pool.acquire().await.unwrap();

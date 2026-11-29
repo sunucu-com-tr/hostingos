@@ -613,10 +613,17 @@ impl Billing {
             &mut conn,
             tenant_id,
             "affiliate.payout_requested",
-            &format!(
-                "Affiliate payout requested ({} {})",
-                payout.amount.normalize(),
-                payout.currency
+            &crate::notify::StaffText::new(
+                format!(
+                    "Satış ortağı ödeme talebi ({} {})",
+                    payout.amount.normalize(),
+                    payout.currency
+                ),
+                format!(
+                    "Affiliate payout requested ({} {})",
+                    payout.amount.normalize(),
+                    payout.currency
+                ),
             ),
             None,
             Some("/admin/affiliates/payouts"),

@@ -7,7 +7,7 @@
 {% call rp::filters(s, false) %}{% endcall %}
 
 <section class="card report-card">
-  {% call rp::head(t("admin_settings.reports.top_title"), tv("admin_settings.reports.by_period_lead", "currency", s.filters.currency.as_str()), url(s.export("products"))) %}{% endcall %}
+  {% call rp::head(t("admin_settings.reports.top_title"), tv("admin_settings.reports.top_lead", "currency", s.filters.currency.as_str()), url(s.export("products"))) %}{% endcall %}
   <div class="card__body">
     {%- if rows.is_empty() %}
     <p class="muted">{{ t("admin_settings.reports.empty") }}</p>

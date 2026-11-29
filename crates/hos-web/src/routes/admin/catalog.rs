@@ -587,6 +587,9 @@ struct EditPage {
     module_fields: Vec<ModuleField>,
     config_groups: Vec<ConfigGroupRow>,
     attached: Vec<ConfigOptionGroupId>,
+    /// Products of the same type the services may change to: (id, name,
+    /// retired).
+    upgrade_choices: Vec<(ProductId, String, bool)>,
     in_use: bool,
     storefront_url: String,
 }
@@ -595,6 +598,9 @@ crate::page!(EditPage);
 impl EditPage {
     fn attached_group(&self, id: &ConfigOptionGroupId) -> bool {
         self.attached.contains(id)
+    }
+    fn upgrade_sel(&self, id: &ProductId) -> bool {
+        self.p.upgrade_product_ids.contains(id)
     }
     fn group_sel(&self, id: &ProductGroupId) -> &'static str {
         if self.p.group_id == Some(*id) {
@@ -723,6 +729,24 @@ async fn edit(
     let config_groups = arepo::config_groups(&state.pool, tenant.id).await?;
     let attached = arepo::product_config_group_ids(&state.pool, tenant.id, p.id).await?;
     let in_use = arepo::product_in_use(&state.pool, tenant.id, p.id).await?;
+    // Package changes stay within a product type (the same module). Retired
+    // products are offered only while they are still selected.
+    let upgrade_choices = catalog::list_products(
+        &state.pool,
+        tenant.id,
+        &catalog::ProductFilter {
+            product_type: Some(p.product_type),
+            include_retired: true,
+            ..Default::default()
+        },
+        Page::first(500),
+    )
+    .await?
+    .items
+    .into_iter()
+    .filter(|x| x.id != p.id && (!x.is_retired || p.upgrade_product_ids.contains(&x.id)))
+    .map(|x| (x.id, x.name, x.is_retired))
+    .collect();
     let mut templates: Vec<(String, String)> = mail::list_templates(&state.pool, tenant.id)
         .await?
         .into_iter()
@@ -799,6 +823,7 @@ async fn edit(
         module_fields,
         config_groups,
         attached,
+        upgrade_choices,
         in_use,
         storefront_url,
         ctx,
@@ -1202,11 +1227,18 @@ async fn save_extras(
     )
     .await?;
     arepo::set_product_config_groups(&state.pool, tenant.id, p.id, &groups).await?;
+    let upgrades = arepo::set_product_upgrades(
+        &state.pool,
+        tenant.id,
+        p.id,
+        &f.ids::<ProductId>("upgrade_products"),
+    )
+    .await?;
     au.log(
         &state,
         "product.extras",
         Some(("product", p.id.into())),
-        json!({"stock_control": f.flag("stock_control"), "stock": qty, "retired": f.flag("is_retired"), "config_groups": groups}),
+        json!({"stock_control": f.flag("stock_control"), "stock": qty, "retired": f.flag("is_retired"), "config_groups": groups, "upgrade_products": upgrades}),
     )
     .await?;
     storefront_changed(&state);

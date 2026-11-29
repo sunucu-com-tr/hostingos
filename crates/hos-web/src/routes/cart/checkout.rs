@@ -509,6 +509,9 @@ struct ReviewPage {
     billing_name: String,
     billing_lines: Vec<String>,
     terms_href: String,
+    /// Account credit the order will use automatically, and what is left
+    /// to pay (`billing.apply_credit_automatically`); empty: none.
+    credit_note: String,
 }
 crate::page!(ReviewPage);
 
@@ -556,6 +559,44 @@ pub async fn pay_choices(
     Ok(out)
 }
 
+/// Checkout applies account credit by itself when the company says so
+/// (`billing.apply_credit_automatically`): what it will take from the
+/// balance and what is left to pay, shown before ordering.
+async fn credit_note(
+    state: &AppState,
+    tenant: &Tenant,
+    ctx: &PageCtx,
+    client_id: ClientId,
+    currency: hos_core::money::Currency,
+    total: rust_decimal::Decimal,
+) -> AppResult<String> {
+    let settings = hos_billing::settings::BillingSettings::load(&state.pool, tenant.id).await?;
+    if !settings.apply_credit_automatically || total <= rust_decimal::Decimal::ZERO {
+        return Ok(String::new());
+    }
+    let credit = payments::credit_balance(&state.pool, tenant.id, client_id, currency).await?;
+    if credit <= rust_decimal::Decimal::ZERO {
+        return Ok(String::new());
+    }
+    let used = credit.min(total);
+    let rest = total - used;
+    Ok(if rest.is_zero() {
+        ctx.tv(
+            "cart.checkout.credit_covers",
+            "amount",
+            ctx.money_in(&used, &currency),
+        )
+    } else {
+        ctx.tv2(
+            "cart.checkout.credit_applied",
+            "credit",
+            ctx.money_in(&used, &currency),
+            "rest",
+            ctx.money_in(&rest, &currency),
+        )
+    })
+}
+
 /// `GET /checkout/review`.
 pub async fn review(
     State(state): State<AppState>,
@@ -589,6 +630,7 @@ pub async fn review(
         .map(|q| q.total)
         .unwrap_or_default();
     let choices = pay_choices(&state, &tenant, &ctx, client_id, cart.currency, total).await?;
+    let credit_note = credit_note(&state, &tenant, &ctx, client_id, cart.currency, total).await?;
     let selected = cart
         .payment_integration_id
         .map(|i| i.to_string())
@@ -636,6 +678,7 @@ pub async fn review(
     .collect();
     let terms_href = terms_link(&ctx);
     let res = render(&ReviewPage {
+        credit_note,
         ctx,
         view,
         cart_id: cart.id.to_string(),

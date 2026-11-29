@@ -227,9 +227,15 @@ pub async fn mark_order_fraud(pool: &PgPool, tenant_id: TenantId, id: OrderId) -
         == 1;
     if changed {
         sqlx::query(
-            "update invoices set status = 'cancelled', cancelled_at = now(), updated_at = now()
-              where tenant_id = $1 and status in ('draft', 'unpaid', 'payment_pending')
-                and id = (select invoice_id from orders where tenant_id = $1 and id = $2)",
+            "with c as (
+                update invoices set status = 'cancelled', cancelled_at = now(), updated_at = now()
+                 where tenant_id = $1 and status in ('draft', 'unpaid', 'payment_pending')
+                   and id = (select invoice_id from orders where tenant_id = $1 and id = $2)
+                 returning id)
+             update payment_attempts a set status = 'cancelled'
+               from c
+              where a.tenant_id = $1 and a.invoice_id = c.id and a.offline
+                and a.status in ('started', 'pending')",
         )
         .bind(tenant_id)
         .bind(id)
@@ -248,8 +254,20 @@ pub async fn mark_order_fraud(pool: &PgPool, tenant_id: TenantId, id: OrderId) -
     Ok(changed)
 }
 
+/// SQL condition (services `s`, products `p`): waiting for staff to set the
+/// service up by hand — queued for manual setup (`module_data.manual`), or
+/// a pending service of a product set to manual setup with nothing left to
+/// pay on it (paid before such services joined the queue on payment).
+const MANUAL_WAITING_SQL: &str = "(s.status in ('pending', 'provisioning', 'failed')
+            and coalesce((s.module_data ->> 'manual')::boolean, false))
+         or (s.status = 'pending' and p.auto_setup = 'manual'
+            and not exists (select 1 from invoice_items ii join invoices i on i.id = ii.invoice_id
+                             where ii.tenant_id = s.tenant_id and ii.service_id = s.id
+                               and i.status in ('draft', 'unpaid', 'payment_pending', 'collections')))";
+
 /// Services waiting for staff to provision them by hand
-/// (`module_data.manual = true`, not active yet).
+/// (`module_data.manual = true`, or a paid pending service of a product set
+/// to manual setup; not active yet).
 pub async fn manual_queue(
     db: impl PgExecutor<'_>,
     tenant_id: TenantId,
@@ -257,8 +275,7 @@ pub async fn manual_queue(
     Ok(sqlx::query_as::<_, ServiceListRow>(&format!(
         "{SERVICE_SELECT}
            from services s join products p on p.id = s.product_id join clients c on c.id = s.client_id
-          where s.tenant_id = $1 and s.status in ('pending', 'provisioning', 'failed')
-            and coalesce((s.module_data ->> 'manual')::boolean, false)
+          where s.tenant_id = $1 and ({MANUAL_WAITING_SQL})
           order by s.created_at"
     ))
     .bind(tenant_id)
@@ -476,6 +493,32 @@ pub async fn set_product_extras(
     .execute(db)
     .await?;
     Ok(r.rows_affected() == 1)
+}
+
+/// Sets the products a product's services may change to (upgrade /
+/// downgrade). Ids of other companies' products and the product itself are
+/// dropped; the list is kept in catalogue order.
+pub async fn set_product_upgrades(
+    db: impl PgExecutor<'_>,
+    tenant_id: TenantId,
+    id: ProductId,
+    targets: &[ProductId],
+) -> DbResult<Vec<ProductId>> {
+    let ids: Option<Vec<ProductId>> = sqlx::query_scalar(
+        "update products set upgrade_product_ids = coalesce((
+                select array_agg(t.id order by t.sort_order, t.name, t.id)
+                  from products t
+                 where t.tenant_id = $1 and t.id = any($3) and t.id <> $2), '{}'),
+                updated_at = now()
+          where tenant_id = $1 and id = $2
+      returning upgrade_product_ids",
+    )
+    .bind(tenant_id)
+    .bind(id)
+    .bind(targets)
+    .fetch_optional(db)
+    .await?;
+    Ok(ids.unwrap_or_default())
 }
 
 /// Whether any service uses the product.
@@ -1068,6 +1111,8 @@ pub struct AttemptRow {
     pub currency: Currency,
     pub status: String,
     pub created_at: DateTime<Utc>,
+    /// Offline (bank transfer) attempt: reused while open, pins no amount.
+    pub offline: bool,
 }
 
 /// Payment attempts (checkout sessions), newest first.
@@ -1080,7 +1125,7 @@ pub async fn list_payment_attempts<'a>(
         db,
         "select a.id, a.invoice_id, i.number as invoice_number, a.integration_id,
                 g.name as integration_name, a.reference, a.gateway_ref, a.amount, a.currency,
-                a.status, a.created_at",
+                a.status, a.created_at, a.offline",
         |qb| {
             qb.push(
                 "from payment_attempts a
@@ -1210,59 +1255,89 @@ pub struct SearchHit {
     pub id: Uuid,
     pub title: String,
     pub subtitle: Option<String>,
+    /// Invoices and transactions: status, amount and currency (formatted
+    /// by the web layer).
+    pub status: Option<String>,
+    pub amount: Option<rust_decimal::Decimal>,
+    pub currency: Option<Currency>,
 }
 
 /// Searches clients, invoices, orders, domains, services, tickets and
-/// transactions by gateway id (5 each).
+/// transactions by gateway id (5 each). Invoices are also found by the bank
+/// transfer code of their offline payment attempts, and `invoice_ids` (the
+/// invoices whose transfer code the caller recognised in `term`) come first.
 pub async fn search(
     db: impl PgExecutor<'_>,
     tenant_id: TenantId,
     term: &str,
+    invoice_ids: &[InvoiceId],
 ) -> DbResult<Vec<SearchHit>> {
     let like = like_contains(term);
     Ok(sqlx::query_as::<_, SearchHit>(
         "(select 'client' as kind, c.id,
                  coalesce(nullif(c.company_name, ''), trim(c.first_name || ' ' || c.last_name)) as title,
-                 c.email::text as subtitle
+                 c.email::text as subtitle, null::text as status, null::numeric as amount, null::text as currency
             from clients c
            where c.tenant_id = $1 and (c.email::text ilike $2 or (c.first_name || ' ' || c.last_name) ilike $2
                  or c.company_name ilike $2 or c.phone ilike $2 or c.tax_number ilike $2)
            order by c.created_at desc limit 5)
          union all
          (select 'invoice', i.id, coalesce(i.number, '#' || left(i.id::text, 8)),
-                 i.status || ' · ' || i.total::numeric(20,2)::text || ' ' || i.currency
+                 null, i.status, i.total, i.currency
             from invoices i
-           where i.tenant_id = $1 and (i.number ilike $2 or i.id::text ilike $2)
-           order by i.created_at desc limit 5)
+           where i.tenant_id = $1 and (i.number ilike $2 or i.id::text ilike $2
+                 or i.id = any($3)
+                 or exists (select 1 from payment_attempts a
+                             where a.tenant_id = i.tenant_id and a.invoice_id = i.id
+                               and a.offline and a.gateway_ref ilike $2))
+           order by (i.id = any($3)) desc, i.created_at desc limit 5)
          union all
-         (select 'order', o.id, o.order_number, o.status
+         (select 'order', o.id, o.order_number, o.status, null, null, null
             from orders o where o.tenant_id = $1 and o.order_number ilike $2
            order by o.created_at desc limit 5)
          union all
-         (select 'domain', d.id, d.name, d.status
+         (select 'domain', d.id, d.name, d.status, null, null, null
             from domains d where d.tenant_id = $1 and d.name ilike $2
            order by d.created_at desc limit 5)
          union all
          (select 'service', s.id, p.name || coalesce(' · ' || s.domain, ''),
-                 coalesce(s.username, host(s.dedicated_ip), s.status)
+                 coalesce(s.username, host(s.dedicated_ip), s.status), null, null, null
             from services s join products p on p.id = s.product_id
            where s.tenant_id = $1 and (s.domain ilike $2 or s.username ilike $2
                  or host(s.dedicated_ip) ilike $2 or s.external_id ilike $2)
            order by s.created_at desc limit 5)
          union all
-         (select 'ticket', t.id, '#' || t.number || ' · ' || t.subject, t.status
+         (select 'ticket', t.id, '#' || t.number || ' · ' || t.subject, t.status, null, null, null
             from tickets t where t.tenant_id = $1 and (t.number ilike $2 or t.subject ilike $2)
            order by t.created_at desc limit 5)
          union all
          (select case when x.invoice_id is null then 'transaction_client' else 'transaction' end,
                  coalesce(x.invoice_id, x.client_id), x.gateway_txn_id,
-                 x.kind || ' · ' || x.amount::numeric(20,2)::text || ' ' || x.currency || ' · ' || x.status
+                 x.kind, x.status, x.amount, x.currency
             from transactions x
            where x.tenant_id = $1 and x.gateway_txn_id ilike $2
            order by x.occurred_at desc limit 5)",
     )
     .bind(tenant_id)
     .bind(like)
+    .bind(invoice_ids)
+    .fetch_all(db)
+    .await?)
+}
+
+/// Ids of a tenant's invoices (newest first, at most `limit`): candidates
+/// for a bank transfer code typed into the search (the code is a hash of
+/// the invoice id, so it is recomputed, not looked up).
+pub async fn invoice_ids(
+    db: impl PgExecutor<'_>,
+    tenant_id: TenantId,
+    limit: i64,
+) -> DbResult<Vec<InvoiceId>> {
+    Ok(sqlx::query_scalar::<_, InvoiceId>(
+        "select id from invoices where tenant_id = $1 order by created_at desc limit $2",
+    )
+    .bind(tenant_id)
+    .bind(limit)
     .fetch_all(db)
     .await?)
 }
@@ -1377,16 +1452,16 @@ pub struct WorkCounts {
 
 /// Counters of things waiting for staff.
 pub async fn work_counts(db: impl PgExecutor<'_>, tenant_id: TenantId) -> DbResult<WorkCounts> {
-    Ok(sqlx::query_as::<_, WorkCounts>(
+    Ok(sqlx::query_as::<_, WorkCounts>(&format!(
         "select
             (select count(*) from orders where tenant_id = $1 and status = 'pending') as pending_orders,
-            (select count(*) from services where tenant_id = $1 and status in ('pending', 'provisioning', 'failed')
-                and coalesce((module_data ->> 'manual')::boolean, false)) as manual_provisioning,
+            (select count(*) from services s join products p on p.id = s.product_id
+              where s.tenant_id = $1 and ({MANUAL_WAITING_SQL})) as manual_provisioning,
             (select count(*) from services where tenant_id = $1 and status = 'failed') as failed_services,
             (select count(*) from services where tenant_id = $1 and cancellation_requested_at is not null
                 and status not in ('terminated', 'cancelled')) as cancellation_requests,
-            (select count(*) from tickets where tenant_id = $1 and status <> $2) as open_tickets",
-    )
+            (select count(*) from tickets where tenant_id = $1 and status <> $2) as open_tickets"
+    ))
     .bind(tenant_id)
     .bind(TicketStatus::Closed)
     .fetch_one(db)

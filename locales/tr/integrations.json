@@ -430,5 +430,35 @@
       "label": "API anahtarı",
       "help": "Nilvera portalında (API Tanımları) oluşturulur; test ve canlı ortamın anahtarları ayrıdır."
     }
+  },
+  "bank_transfer": {
+    "account_holder": {
+      "label": "Alıcı (yasal unvan)"
+    },
+    "accounts": {
+      "label": "Banka hesapları",
+      "help": "Her satıra bir hesap: Banka | IBAN | para birimi (isteğe bağlı) | BIC (isteğe bağlı)."
+    },
+    "reference_prefix": {
+      "label": "Açıklama kodu öneki",
+      "help": "1–6 harf/rakam; örneğin HOS → HOS7K3M9QX2PA25. Boş bırakılırsa HOS."
+    },
+    "note": {
+      "label": "Müşteriye gösterilecek ek not"
+    },
+    "errors": {
+      "no_holder": "Alıcı (yasal unvan) boş bırakılamaz.",
+      "no_accounts": "En az bir banka hesabı girin.",
+      "account_format": "Banka hesapları, {line}. satır: biçim “Banka | IBAN | para birimi | BIC” olmalı (para birimi ve BIC isteğe bağlı).",
+      "account_iban": "Banka hesapları, {line}. satır: IBAN geçerli değil.",
+      "account_currency": "Banka hesapları, {line}. satır: para birimi üç harfli bir ISO kodu olmalı (örneğin TRY).",
+      "prefix": "Açıklama kodu öneki 1–6 harf veya rakam olmalı."
+    }
+  },
+  "descriptors": {
+    "bank_transfer": {
+      "name": "Havale / EFT",
+      "description": "Çevrim dışı ödeme: müşteri IBAN'larınızı ve faturaya özel bir açıklama kodunu görür; gelen havaleyi personel elle kaydeder. Webhook ve API ile iade yoktur. Para birimleri: tanımlı hesaplarınkiler (para birimi yazılmayan hesap her para biriminde gösterilir)."
+    }
   }
 }

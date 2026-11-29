@@ -12,7 +12,7 @@
   </div>
 </div>
 {%- if !email_verified %}
-<div class="mb-8">{% call ui::alert("warning", t("client.dashboard.verify_email")) %}{% endcall %}</div>
+<div class="mb-8">{% if mail_off %}{% call ui::alert("warning", t("client.dashboard.verify_email_no_mail")) %}{% endcall %}{% else %}{% call ui::alert("warning", t("client.dashboard.verify_email")) %}{% endcall %}{% endif %}</div>
 {%- endif %}
 {%- if !notices.is_empty() %}{% include "client/_network_notices.html" %}{% endif %}
 <section class="stats" aria-label="{{ t("client.dashboard.overview") }}">

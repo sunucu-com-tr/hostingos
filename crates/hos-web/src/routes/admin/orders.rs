@@ -388,6 +388,32 @@ struct QueuePage {
 }
 crate::page!(QueuePage);
 
+impl QueuePage {
+    /// Why the service waits for a manual setup, in the staff member's
+    /// language (`module_data.manual_reason` code, or a paid pending service
+    /// of a product set to manual setup).
+    fn reason(&self, r: &ServiceListRow) -> String {
+        match r
+            .service
+            .module_data
+            .get("manual_reason")
+            .and_then(serde_json::Value::as_str)
+        {
+            Some(code) => hos_billing::provisioning::manual_reason_text(code)
+                .get(self.ctx.locale)
+                .to_owned(),
+            None if r.service.status == hos_core::domain::ServiceStatus::Pending => {
+                hos_billing::provisioning::manual_reason_text(
+                    hos_billing::provisioning::MANUAL_PRODUCT,
+                )
+                .get(self.ctx.locale)
+                .to_owned()
+            }
+            None => String::new(),
+        }
+    }
+}
+
 async fn queue(
     State(state): State<AppState>,
     tenant: Tenant,

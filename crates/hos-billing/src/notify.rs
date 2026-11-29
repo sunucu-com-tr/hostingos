@@ -59,7 +59,51 @@ pub enum DeliveryOutcome {
     AlreadySent,
     /// Permanently failed (recorded in `email_log`).
     Failed(String),
+    /// No mail service is configured: written to the application log only
+    /// and recorded as `undelivered` (never retried).
+    Undelivered,
 }
+
+/// The text of a staff notification in both interface languages: every
+/// staff member gets it in their own.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StaffText {
+    /// Turkish.
+    pub tr: String,
+    /// English.
+    pub en: String,
+}
+
+impl StaffText {
+    /// Turkish and English text.
+    pub fn new(tr: impl Into<String>, en: impl Into<String>) -> Self {
+        Self {
+            tr: tr.into(),
+            en: en.into(),
+        }
+    }
+
+    /// Text that is the same in every language (a reason a provider gave,
+    /// a name typed by someone).
+    pub fn same(text: impl Into<String>) -> Self {
+        let text = text.into();
+        Self {
+            tr: text.clone(),
+            en: text,
+        }
+    }
+
+    /// The text in `locale`.
+    pub fn get(&self, locale: Locale) -> &str {
+        match locale {
+            Locale::Tr => &self.tr,
+            Locale::En => &self.en,
+        }
+    }
+}
+
+/// `email_log.error` of a message no mail service delivered.
+pub const UNDELIVERED_REASON: &str = "no mail service is configured";
 
 /// What `email_log` stores in place of a one-time secret.
 pub const REDACTED: &str = "[redacted]";
@@ -489,6 +533,7 @@ impl Billing {
             EmailStatus::Failed | EmailStatus::Bounced => {
                 return Ok(DeliveryOutcome::Failed(row.error.unwrap_or_default()));
             }
+            EmailStatus::Undelivered => return Ok(DeliveryOutcome::Undelivered),
             EmailStatus::Queued => {}
         }
         let message = match self.email_message(tenant_id, &row).await {
@@ -504,7 +549,21 @@ impl Billing {
             Err(e) => return Err(e),
         };
         let mailer = self.registry().mailer(tenant_id).await;
+        // The log mailer (no mail integration) only writes the message to
+        // the application log: the recipient gets nothing.
+        let delivers = mailer.kind() != hos_mail::kinds::LOG;
         match mailer.send(&message).await {
+            Ok(_) if !delivers => {
+                mail::mark_email_failed(
+                    self.pool(),
+                    id,
+                    EmailStatus::Undelivered,
+                    UNDELIVERED_REASON,
+                )
+                .await?;
+                mail::set_sealed_body(self.pool(), tenant_id, id, None).await?;
+                Ok(DeliveryOutcome::Undelivered)
+            }
             Ok(receipt) => {
                 mail::mark_email_sent(self.pool(), id, receipt.message_id.as_deref()).await?;
                 mail::set_sealed_body(self.pool(), tenant_id, id, None).await?;
@@ -520,15 +579,16 @@ impl Billing {
         }
     }
 
-    /// In-app notification for every active staff member.
+    /// In-app notification for every active staff member, in each one's
+    /// language.
     #[allow(clippy::too_many_arguments)]
     pub async fn notify_staff(
         &self,
         conn: &mut PgConnection,
         tenant_id: TenantId,
         kind: &str,
-        title: &str,
-        body: Option<&str>,
+        title: &StaffText,
+        body: Option<&StaffText>,
         link_url: Option<&str>,
         data: &Value,
     ) -> BillingResult<usize> {
@@ -539,7 +599,14 @@ impl Billing {
             .filter(|u| u.status == hos_db::enums::AccountStatus::Active)
         {
             notifications::notify(
-                &mut *conn, tenant_id, u.id, kind, title, body, link_url, data,
+                &mut *conn,
+                tenant_id,
+                u.id,
+                kind,
+                title.get(u.locale),
+                body.map(|b| b.get(u.locale)),
+                link_url,
+                data,
             )
             .await?;
             n += 1;

@@ -11,6 +11,7 @@
 //! | `billing.suspend_after_days` | 5 | suspend services N days after the due date (0 = never) |
 //! | `billing.terminate_after_days` | 30 | terminate N days after the due date (0 = never) |
 //! | `billing.late_fee` | `{"type":"percent","amount":0,"min_amount":0,"after_days":0}` | optional late fee |
+//! | `billing.late_fee_taxable` | true | the late fee line is taxed like the invoice's other taxable lines |
 //! | `billing.apply_credit_automatically` | true | use client credit on new invoices |
 //! | `billing.prices_include_tax` | false | catalog prices are gross (tax-inclusive) |
 //! | `billing.tax_home_country` | `"TR"` | the tenant's own country (B2B exemption) |
@@ -73,6 +74,9 @@ pub struct BillingSettings {
     pub suspend_after_days: i32,
     pub terminate_after_days: i32,
     pub late_fee: LateFee,
+    /// The late fee line is taxable (the invoice's taxes apply to it, as to
+    /// its other taxable lines; a tax-exempt invoice stays untaxed).
+    pub late_fee_taxable: bool,
     pub apply_credit_automatically: bool,
     pub prices_include_tax: bool,
     pub tax_home_country: String,
@@ -161,6 +165,7 @@ impl BillingSettings {
             suspend_after_days: int(map, "billing.suspend_after_days", 5).max(0),
             terminate_after_days: int(map, "billing.terminate_after_days", 30).max(0),
             late_fee,
+            late_fee_taxable: boolean(map, "billing.late_fee_taxable", true),
             apply_credit_automatically: boolean(map, "billing.apply_credit_automatically", true),
             prices_include_tax: boolean(map, "billing.prices_include_tax", false),
             tax_home_country: map

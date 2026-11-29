@@ -61,6 +61,7 @@
     "active": "Active",
     "answered": "Answered",
     "archived": "Archived",
+    "bounced": "Bounced",
     "cancelled": "Cancelled",
     "closed": "Closed",
     "collections": "In collections",
@@ -82,13 +83,32 @@
     "pending": "Pending",
     "pending_transfer": "Pending transfer",
     "published": "Published",
+    "queued": "Queued",
     "redemption": "Redemption",
     "refunded": "Refunded",
     "scheduled": "Scheduled",
+    "sent": "Sent",
+    "started": "Started",
+    "succeeded": "Succeeded",
     "suspended": "Suspended",
     "terminated": "Terminated",
     "trial": "Trial",
+    "undelivered": "Not delivered",
     "unpaid": "Unpaid"
   },
-  "yes": "Yes"
+  "yes": "Yes",
+  "gateways": {
+    "bank_transfer": "Bank transfer",
+    "cash": "Cash",
+    "credit": "Account credit",
+    "iyzico": "iyzico",
+    "manual": "Manual payment",
+    "mock": "Test payment",
+    "nestpay": "NestPay",
+    "papara": "Papara",
+    "paynet": "Paynet",
+    "paypal": "PayPal",
+    "paytr": "PayTR",
+    "stripe": "Stripe"
+  }
 }

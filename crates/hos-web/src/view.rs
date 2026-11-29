@@ -187,24 +187,29 @@ impl PageCtx {
             }
             return;
         }
+        if let Some(wanted) = self.cookie_currency(headers).await {
+            self.currency = wanted;
+        }
+    }
+
+    /// The currency a guest chose with the switcher (`hos_currency` cookie)
+    /// when it is one of the tenant's active currencies. Read on any path:
+    /// sign-up (`/auth/register`) makes it the new account's currency.
+    pub async fn cookie_currency(&self, headers: &http::HeaderMap) -> Option<Currency> {
+        let t = self.tenant.clone()?;
         let wanted = headers
             .get_all(http::header::COOKIE)
             .iter()
             .filter_map(|v| v.to_str().ok())
             .find_map(|h| hos_auth::session::cookie_value(h, CURRENCY_COOKIE))
-            .and_then(|v| Currency::new(v.trim()).ok());
-        let Some(wanted) = wanted.filter(|c| *c != self.currency) else {
-            return;
-        };
-        if let Ok(chrome) = self
+            .and_then(|v| Currency::new(v.trim()).ok())?;
+        let chrome = self
             .state
             .store_chrome
             .get(&self.state, &t, self.locale)
             .await
-            && chrome.currencies.contains(&wanted)
-        {
-            self.currency = wanted;
-        }
+            .ok()?;
+        chrome.currencies.contains(&wanted).then_some(wanted)
     }
 
     /// Active currencies a guest can switch between (empty: no switcher —
@@ -505,6 +510,18 @@ impl PageCtx {
         i18n::format_money(*amount, self.currency, self.locale)
     }
 
+    /// How a payment was made, for display: the `gateway` of a transaction
+    /// (`bank_transfer` → "Havale / EFT", `manual`, `cash`, `credit` …, from
+    /// `common.gateways.*`); unknown values as stored.
+    pub fn gateway_name(&self, kind: &str) -> String {
+        let key = format!("common.gateways.{kind}");
+        if self.cat.has(&key) {
+            self.t(&key)
+        } else {
+            kind.to_owned()
+        }
+    }
+
     /// Money in an explicit currency.
     pub fn money_in(&self, amount: &Decimal, currency: &Currency) -> String {
         i18n::format_money(*amount, *currency, self.locale)
@@ -769,7 +786,7 @@ pub fn status_tone(status: &str) -> &'static str {
         "active" | "paid" | "completed" | "published" | "verified" | "answered" | "success"
         | "registered" => "success",
         "pending" | "unpaid" | "draft" | "in_progress" | "pending_transfer" | "customer_reply"
-        | "awaiting" | "on_hold" => "warning",
+        | "awaiting" | "on_hold" | "started" | "undelivered" => "warning",
         "overdue" | "suspended" | "failed" | "fraud" | "cancelled" | "terminated" | "expired"
         | "refunded" | "closed_failed" => "danger",
         "open" | "new" | "scheduled" | "info" => "info",

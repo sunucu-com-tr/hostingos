@@ -430,5 +430,35 @@
       "label": "API key",
       "help": "Created in the Nilvera portal (API Tanımları); test and live keys differ."
     }
+  },
+  "bank_transfer": {
+    "account_holder": {
+      "label": "Account holder (legal name)"
+    },
+    "accounts": {
+      "label": "Bank accounts",
+      "help": "One per line: Bank | IBAN | currency (optional) | BIC (optional)."
+    },
+    "reference_prefix": {
+      "label": "Reference code prefix",
+      "help": "1–6 letters/digits, e.g. HOS → HOS7K3M9QX2PA25. Blank: HOS."
+    },
+    "note": {
+      "label": "Extra note shown to the customer"
+    },
+    "errors": {
+      "no_holder": "The account holder is required.",
+      "no_accounts": "Enter at least one bank account.",
+      "account_format": "Bank accounts, line {line}: the format is “Bank | IBAN | currency | BIC” (currency and BIC are optional).",
+      "account_iban": "Bank accounts, line {line}: the IBAN is not valid.",
+      "account_currency": "Bank accounts, line {line}: the currency must be a three-letter ISO code (e.g. TRY).",
+      "prefix": "The reference code prefix must be 1–6 letters or digits."
+    }
+  },
+  "descriptors": {
+    "bank_transfer": {
+      "name": "Bank transfer / EFT",
+      "description": "Offline payment: the customer sees your IBANs and a per-invoice reference code; staff record received transfers manually. No webhook, no API refunds. Currencies: those of the configured accounts (accounts without a currency are shown for every currency)."
+    }
   }
 }

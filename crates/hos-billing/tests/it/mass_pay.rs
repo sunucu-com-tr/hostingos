@@ -109,6 +109,22 @@ async fn mass_payment_pays_each_invoice_exactly_once() {
         assert_eq!(inv.balance, d("0"));
     }
     assert_eq!(credit(&env, client).await, d("0"));
+    // Reports count the three sales once: the combined invoice's credit
+    // lines are not sales of their own ("Other").
+    let from = chrono::Utc::now() - Duration::days(3650);
+    let to = chrono::Utc::now() + Duration::days(3650);
+    let rows = hos_db::repo::reports::revenue_by_product(&env.pool, env.tenant, from, to)
+        .await
+        .unwrap();
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(rows[0].product_id, Some(product));
+    assert_eq!((rows[0].amount, rows[0].line_count), (d("300"), 3));
+    let groups =
+        hos_db::repo::admin_settings::revenue_by_product_group(&env.pool, env.tenant, from, to)
+            .await
+            .unwrap();
+    let total: rust_decimal::Decimal = groups.iter().map(|g| g.amount).sum();
+    assert_eq!(total, d("300"), "{groups:?}");
     // Each order provisioned once (paid hook of every invoice ran once).
     assert_eq!(env.pending_payloads("provision_service").await.len(), 3);
     let mp = mass_pay::for_invoice(&env.pool, env.tenant, combined.id)

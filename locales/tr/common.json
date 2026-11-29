@@ -61,6 +61,7 @@
     "active": "Aktif",
     "answered": "Yanıtlandı",
     "archived": "Arşivlendi",
+    "bounced": "Geri döndü",
     "cancelled": "İptal edildi",
     "closed": "Kapalı",
     "collections": "Tahsilatta",
@@ -82,13 +83,32 @@
     "pending": "Bekliyor",
     "pending_transfer": "Transfer bekliyor",
     "published": "Yayında",
+    "queued": "Sırada",
     "redemption": "Geri alım",
     "refunded": "İade edildi",
     "scheduled": "Zamanlandı",
+    "sent": "Gönderildi",
+    "started": "Başlatıldı",
+    "succeeded": "Başarılı",
     "suspended": "Askıda",
     "terminated": "Sonlandırıldı",
     "trial": "Deneme",
+    "undelivered": "İletilmedi",
     "unpaid": "Ödenmedi"
   },
-  "yes": "Evet"
+  "yes": "Evet",
+  "gateways": {
+    "bank_transfer": "Havale / EFT",
+    "cash": "Nakit",
+    "credit": "Hesap bakiyesi",
+    "iyzico": "iyzico",
+    "manual": "Elle kaydedilen ödeme",
+    "mock": "Test ödemesi",
+    "nestpay": "NestPay",
+    "papara": "Papara",
+    "paynet": "Paynet",
+    "paypal": "PayPal",
+    "paytr": "PayTR",
+    "stripe": "Stripe"
+  }
 }

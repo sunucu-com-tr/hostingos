@@ -101,6 +101,14 @@ impl FxRate {
         Money::new(amount * self.factor, self.target).round().amount
     }
 
+    /// The sum of `parts` (base-currency amounts) each converted on its own
+    /// with [`convert`](Self::convert): the converted amount of something
+    /// shown as several lines (a product and its options) is the sum of the
+    /// lines shown, never the whole converted at once.
+    pub fn convert_parts(&self, parts: &[Decimal]) -> Decimal {
+        parts.iter().map(|p| self.convert(*p)).sum()
+    }
+
     /// [`convert`](Self::convert) of an optional amount.
     pub fn convert_opt(&self, amount: Option<Decimal>) -> Option<Decimal> {
         amount.map(|a| self.convert(a))

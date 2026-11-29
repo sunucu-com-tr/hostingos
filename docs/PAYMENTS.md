@@ -92,6 +92,11 @@ integration that started it).
 2. Keep **secret key hashing disabled** (its exact format is not documented, so HostingOS only accepts the plain secret).
 3. Optional: restrict API access to your server IP in the Papara panel.
 
+### Bank transfer
+1. Enter the account holder and one account per line (`Bank | IBAN | currency | BIC`); a wrong line is reported with its number.
+2. The client sees the accounts, the amount and one code (`HOS…`, prefix configurable) to write in the transfer description. Showing the details again reuses the same open payment attempt and code; the admin invoice page shows the code and the admin search finds the invoice by it.
+3. The attempt fixes no exchange rate: an invoice in another currency follows the rate until staff record the transfer (Admin → invoice → *Record payment*). That payment fixes the rate and closes the attempt.
+
 ## Not implemented
 
 Turkish providers considered and left out because their official documentation

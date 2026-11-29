@@ -47,6 +47,10 @@ struct DashboardPage {
     failed: Vec<JobRow>,
     activity: Vec<Activity>,
     integrations: Vec<IntegrationRow>,
+    /// No mail service is configured: nothing reaches customers' inboxes.
+    mail_off: bool,
+    /// Whether the viewer can set up a mail integration.
+    can_integrations: bool,
     /// KPI range (`7d|30d|90d|12m`).
     range: &'static str,
 }
@@ -192,7 +196,9 @@ pub(super) async fn show(
     .await?
     .items;
     let activity = activity_lines(&state, &ctx, &tenant, audit_rows).await?;
-    let integrations = if staff.can(Permission::INTEGRATIONS_MANAGE) {
+    let mail_off = !state.billing.registry().mail_delivers(tenant.id).await;
+    let can_integrations = staff.can(Permission::INTEGRATIONS_MANAGE);
+    let integrations = if can_integrations {
         integrations::list_integrations(&state.pool, tenant.id, None).await?
     } else {
         Vec::new()
@@ -208,6 +214,8 @@ pub(super) async fn show(
         failed,
         activity,
         integrations,
+        mail_off,
+        can_integrations,
         range,
     })
 }

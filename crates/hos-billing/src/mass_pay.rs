@@ -12,6 +12,12 @@
 //! (paid elsewhere meanwhile) stays as client credit; refunding the payment
 //! takes the credit back like any top-up.
 //!
+//! While a mass payment is open, the invoices it pays keep the rate its
+//! combined invoice was made with (a floating invoice is re-priced to it
+//! when the combined invoice is made and then left out of rate updates), so
+//! each shows the amount the combined invoice lists for it; the client area
+//! offers no separate payment for them, only the combined invoice.
+//!
 //! Combined invoices are left out of reminders, late fees, auto-charge and
 //! the add-funds cap; an unpaid one is cancelled when a newer mass payment
 //! takes over one of its invoices, when one of its invoices is paid some
@@ -94,10 +100,22 @@ impl Billing {
         // Lock and check every invoice (ids sorted: stable lock order).
         let mut picked: Vec<InvoiceRow> = Vec::with_capacity(ids.len());
         for id in &ids {
-            let inv = billing_support::lock_invoice_row(&mut tx, tenant_id, *id)
+            let mut inv = billing_support::lock_invoice_row(&mut tx, tenant_id, *id)
                 .await?
                 .filter(|i| i.client_id == client_id)
                 .ok_or_else(|| CoreError::not_found("invoice", *id))?;
+            // At the rate the combined invoice is made with: from now on the
+            // invoice keeps it until the mass payment is paid or cancelled
+            // (`invoices::floating_invoices` leaves it out), so it shows
+            // the amount the combined invoice lists for it.
+            if inv.fx_floating()
+                && let Some(fx) =
+                    hos_db::repo::fx::rate_opt(&mut *tx, tenant_id, inv.currency).await?
+                && let Some(updated) =
+                    invoices::reprice_invoice(&mut tx, tenant_id, inv.id, &fx).await?
+            {
+                inv = updated;
+            }
             if inv.status != InvoiceStatus::Unpaid || inv.balance <= Decimal::ZERO {
                 return Err(CoreError::validation(format!(
                     "invoice {} is not awaiting payment",
@@ -390,7 +408,8 @@ impl Billing {
         leftover: Decimal,
         balance_before: Decimal,
     ) -> BillingResult<()> {
-        let limits = crate::funds::FundsLimits::load(&mut *conn, tenant_id).await?;
+        let limits =
+            crate::funds::FundsLimits::load_in(&mut *conn, tenant_id, invoice.currency).await?;
         let excess = limits.excess(leftover, balance_before);
         if excess <= Decimal::ZERO {
             return Ok(());
@@ -400,16 +419,26 @@ impl Billing {
             conn,
             tenant_id,
             "payment.mass_pay_excess_credit",
-            &format!(
-                "A combined payment left {} {} of credit over the add-funds limits",
-                excess.normalize(),
-                invoice.currency
+            &crate::notify::StaffText::new(
+                format!(
+                    "Bir toplu ödeme, bakiye yükleme sınırlarını {} {} aşan bakiye bıraktı",
+                    excess.normalize(),
+                    invoice.currency
+                ),
+                format!(
+                    "A combined payment left {} {} of credit over the add-funds limits",
+                    excess.normalize(),
+                    invoice.currency
+                ),
             ),
-            Some(
+            Some(&crate::notify::StaffText::new(
+                "Toplu ödemedeki faturalar, ödemesi gelmeden önce başka yoldan ödendi. Artık \
+                 gerekmeyen tutar müşteri bakiyesine eklendi; bu kısım bir bakiye yüklemesinin \
+                 izin verdiğinden fazla. Müşteriye iade edin.",
                 "Invoices of the combined payment were paid some other way before its payment \
                  arrived. What they no longer needed became client credit; this part is more \
                  than a credit top-up may be. Refund it to the client.",
-            ),
+            )),
             Some(&format!("/admin/clients/{}", invoice.client_id)),
             &json!({"invoice_id": invoice.id, "client_id": invoice.client_id,
                     "leftover": leftover, "excess": excess, "currency": invoice.currency}),

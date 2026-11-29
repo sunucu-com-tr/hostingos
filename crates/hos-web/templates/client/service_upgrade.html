@@ -13,6 +13,7 @@
     {%- if o.error.is_empty() %}
       <p class="stat__value">{{ o.recurring }}</p>
       <p>{% if o.credit %}{{ tv("client.upgrade.credit_now", "amount", o.due_now) }}{% else %}{{ tv("client.upgrade.due_now", "amount", o.due_now) }}{% endif %}</p>
+      {%- if !o.tax_note.is_empty() %}<p class="small muted">{{ o.tax_note }}</p>{% endif %}
       <p class="small muted">{{ o.note }}</p>
       <form class="stack-sm" method="post" action="{{ url("/client/services/") }}{{ s.id }}/upgrade">
         {% call ui::csrf() %}{% endcall %}

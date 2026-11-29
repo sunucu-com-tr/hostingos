@@ -19,6 +19,9 @@
 </div>
 
 <div class="ax-dash">
+{%- if mail_off %}
+<div class="alert alert--warning" role="status" data-testid="mail-off">{{ icon("alert-triangle") }}<div>{{ t("admin.dashboard.mail_off") }}{% if can_integrations %} <a href="{{ url("/admin/integrations") }}#cat-mail">{{ t("admin.dashboard.mail_off_action") }}</a>{% endif %}</div></div>
+{%- endif %}
 {%- match stats %}
 {%- when Some(s) %}
 <div id="kpi-trends" class="kpi-trends" hx-get="{{ url("/admin/dashboard/kpis") }}?range={{ range }}" hx-trigger="load" hx-swap="outerHTML" aria-busy="true" aria-label="{{ t("admin.dashboard.overview") }}">

@@ -112,7 +112,9 @@
     "date": "Tarih",
     "default": "Varsayılan",
     "description": "Açıklama",
+    "funds_cap": "Bu yüklemeyle hesap bakiyeniz {cap} sınırını aşar.",
     "funds_limits": "Yükleme tutarı: en az {min}, en fazla {max}.",
+    "funds_range": "Yükleme tutarı {min} ile {max} arasında olmalıdır.",
     "gateway": "Ödeme yöntemi",
     "invoice_link": "Faturayı gör",
     "last_used": "Son kullanım: {date}",
@@ -232,7 +234,8 @@
       "other": "{count} ödenmemiş fatura",
       "zero": "Ödenmemiş fatura yok"
     },
-    "verify_email": "E-posta adresinizi henüz doğrulamadınız. Gelen kutunuzdaki bağlantıya tıklayın."
+    "verify_email": "E-posta adresinizi henüz doğrulamadınız. Gelen kutunuzdaki bağlantıya tıklayın.",
+    "verify_email_no_mail": "E-posta adresiniz henüz doğrulanmadı. Şu anda e-posta gönderemediğimiz için size doğrulama bağlantısı iletilemedi; gerekirse bizimle iletişime geçin."
   },
   "domains": {
     "auto_renew": "Otomatik yenileme",
@@ -345,6 +348,10 @@
     "mass_applied": "Uygulandı",
     "mass_cancelled": "İptal edildi",
     "mass_created": "Seçili faturalar için toplu ödeme faturası oluşturuldu. Ödemeyi aşağıdan tamamlayın.",
+    "mass_member": "Bu fatura {number} numaralı toplu ödeme faturasıyla ödenecek. Toplu ödeme açık kaldığı sürece tutarı, toplu ödemenin oluşturulduğu andaki kurda sabit kalır.",
+    "mass_member_open": "{number} numaralı toplu ödemeye git",
+    "mass_member_pay": "Bu fatura bir toplu ödemeye dahil; ödemeyi toplu ödeme faturasından yapın.",
+    "mass_member_short": "Toplu ödemede",
     "mass_pays": "Bu faturayla ödenen faturalar",
     "mass_pays_text": "Bu fatura ödendiğinde tutar aşağıdaki her faturaya uygulanır; artık gerekmeyen tutar hesap bakiyenizde kalır.",
     "mass_pick": "{number} numaralı faturayı seç",
@@ -423,11 +430,11 @@
     "back": "Faturaya dön",
     "continue": "Ödeme sayfasına git",
     "frame_title": "Güvenli ödeme formu",
-    "offline_lead": "Aşağıdaki hesaba ödeme yaparken açıklamaya referans kodunu yazın.",
-    "offline_note": "Ödemeniz hesabımıza ulaştığında faturanız onaylanır.",
+    "offline_lead": "Ödemeyi aşağıdaki hesaplardan birine yapın; açıklama alanına yalnızca bu kodu yazın.",
+    "offline_note": "Faturanız, havaleniz hesabımıza ulaşıp personelimiz tarafından kaydedildiğinde ödenmiş olur. Döviz cinsinden bir faturada tutar, havale kaydedilene kadar güncel kuru izler.",
     "offline_title": "Havale / EFT ile ödeme",
     "redirecting": "Ödeme sayfasına yönlendiriliyorsunuz…",
-    "reference": "Referans kodu",
+    "reference": "Havale açıklamasına yazılacak kod (zorunlu)",
     "title": "Fatura {number} ödemesi"
   },
   "privacy": {
@@ -661,13 +668,14 @@
   "upgrade": {
     "confirm": "Paket değişikliğini onaylıyorum.",
     "credit_now": "Hesabınıza aktarılacak: {amount}",
-    "due_now": "Şimdi ödenecek: {amount}",
+    "due_now": "Şimdi ödenecek (vergi dahil): {amount}",
     "lead": "{name} paketinizi yükseltin ya da düşürün; fark kalan güne göre hesaplanır.",
     "none": "Bu paket için değişiklik seçeneği yok.",
     "order": "Bu pakete geç",
     "ordered": "Paket değişikliği uygulandı.",
     "ordered_invoice": "Paket değişikliği faturası oluşturuldu; ödendiğinde uygulanır.",
     "proration": "Dönemin kalan {days} / {period} günü için hesaplandı.",
+    "tax_breakdown": "{amount} + vergi {tax}",
     "title": "Paket değişikliği"
   },
   "users": {

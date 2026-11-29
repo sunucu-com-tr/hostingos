@@ -199,6 +199,46 @@ pub async fn open_containing(
     .await?)
 }
 
+/// The open mass payment that includes invoice `invoice_id` (as one of the
+/// invoices it pays, not as its combined invoice), with the combined
+/// invoice's id. While it is open, the invoice is paid through the combined
+/// invoice: its amount stays at the rate the combined invoice was made with
+/// and it offers no payment of its own.
+pub async fn open_for_member(
+    db: impl PgExecutor<'_>,
+    tenant_id: TenantId,
+    invoice_id: InvoiceId,
+) -> DbResult<Option<MassPaymentRow>> {
+    Ok(sqlx::query_as::<_, MassPaymentRow>(
+        "select m.* from mass_payments m
+           join mass_payment_items x on x.tenant_id = m.tenant_id and x.mass_payment_id = m.id
+          where m.tenant_id = $1 and m.status = 'open' and x.invoice_id = $2
+          order by m.created_at desc limit 1",
+    )
+    .bind(tenant_id)
+    .bind(invoice_id)
+    .fetch_optional(db)
+    .await?)
+}
+
+/// `(invoice, combined invoice)` of every invoice of `client_id` that an
+/// open mass payment pays (see [`open_for_member`]).
+pub async fn open_members(
+    db: impl PgExecutor<'_>,
+    tenant_id: TenantId,
+    client_id: ClientId,
+) -> DbResult<Vec<(InvoiceId, InvoiceId)>> {
+    Ok(sqlx::query_as::<_, (InvoiceId, InvoiceId)>(
+        "select x.invoice_id, m.invoice_id from mass_payments m
+           join mass_payment_items x on x.tenant_id = m.tenant_id and x.mass_payment_id = m.id
+          where m.tenant_id = $1 and m.client_id = $2 and m.status = 'open'",
+    )
+    .bind(tenant_id)
+    .bind(client_id)
+    .fetch_all(db)
+    .await?)
+}
+
 /// Open mass payments whose combined invoice is still unpaid and older than
 /// `before` (daily clean-up).
 pub async fn stale(

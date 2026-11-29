@@ -51,7 +51,12 @@ pub struct PaymentAttemptRow {
     pub updated_at: DateTime<Utc>,
     /// Factor base → `currency` of the invoice when the attempt started
     /// (floating invoices): the gateway result settles at this rate.
+    /// Always `None` for offline attempts.
     pub fx_rate: Option<Decimal>,
+    /// Attempt of an offline gateway (bank transfer): reused while open,
+    /// pins no amount or rate, closed when the invoice is paid / cancelled
+    /// (migration 0055).
+    pub offline: bool,
 }
 
 /// Input of [`create_payment_attempt`].
@@ -64,15 +69,42 @@ pub struct NewPaymentAttempt {
     pub amount: Decimal,
     pub currency: Currency,
     pub save_payment_method: bool,
+    /// An offline gateway's attempt (see [`PaymentAttemptRow::offline`]).
+    pub offline: bool,
 }
 
 /// Records the start of a hosted payment. The invoice's current factor is
 /// stored with it when the invoice floats (see `PaymentAttemptRow::fx_rate`).
+///
+/// An offline attempt is reused: while one is open for the same invoice and
+/// integration, it is returned (with its own `reference`) and its amount
+/// updated to `a.amount` (what the customer was shown last); it never pins a
+/// rate.
 pub async fn create_payment_attempt(
     db: impl PgExecutor<'_>,
     tenant_id: TenantId,
     a: &NewPaymentAttempt,
 ) -> DbResult<PaymentAttemptRow> {
+    if a.offline {
+        return Ok(sqlx::query_as::<_, PaymentAttemptRow>(
+            "insert into payment_attempts (id, tenant_id, invoice_id, integration_id, reference, amount, currency,
+                                           save_payment_method, fx_rate, offline)
+             values ($1, $2, $3, $4, $5, $6, $7, false, null, true)
+             on conflict (tenant_id, invoice_id, integration_id)
+                where offline and status in ('started', 'pending')
+             do update set amount = excluded.amount, currency = excluded.currency, updated_at = now()
+             returning *",
+        )
+        .bind(Uuid::now_v7())
+        .bind(tenant_id)
+        .bind(a.invoice_id)
+        .bind(a.integration_id)
+        .bind(&a.reference)
+        .bind(a.amount)
+        .bind(a.currency)
+        .fetch_one(db)
+        .await?);
+    }
     Ok(sqlx::query_as::<_, PaymentAttemptRow>(
         "insert into payment_attempts (id, tenant_id, invoice_id, integration_id, reference, amount, currency,
                                        save_payment_method, fx_rate)
@@ -127,6 +159,58 @@ pub async fn set_attempt_status(
             .execute(db)
             .await?;
     Ok(res.rows_affected() == 1)
+}
+
+/// Closes the open offline attempts of an invoice that was paid or
+/// cancelled: `succeeded` when a payment through the attempt's integration
+/// (or of its kind, recorded without an integration) is on the invoice,
+/// otherwise `cancelled`. Returns how many.
+pub async fn close_offline_attempts(
+    db: impl PgExecutor<'_>,
+    tenant_id: TenantId,
+    invoice_id: InvoiceId,
+) -> DbResult<u64> {
+    Ok(sqlx::query(OFFLINE_CLOSE_SQL)
+        .bind(tenant_id)
+        .bind(invoice_id)
+        .execute(db)
+        .await?
+        .rows_affected())
+}
+
+/// Closes the open offline attempts of invoice `$2` of tenant `$1` (see
+/// [`close_offline_attempts`]).
+pub(crate) const OFFLINE_CLOSE_SQL: &str = "update payment_attempts a
+    set status = case
+            when exists (select 1 from transactions x
+                          where x.tenant_id = a.tenant_id and x.invoice_id = a.invoice_id
+                            and x.kind = 'payment' and x.status = 'succeeded'
+                            and (x.integration_id = a.integration_id
+                                 or (x.integration_id is null
+                                     and x.gateway = (select g.kind from integrations g
+                                                       where g.tenant_id = a.tenant_id
+                                                         and g.id = a.integration_id))))
+            then 'succeeded' else 'cancelled' end
+  where a.tenant_id = $1 and a.invoice_id = $2 and a.offline
+    and a.status in ('started', 'pending')";
+
+/// The open offline attempts of an invoice, newest first (staff matching a
+/// transfer: their `gateway_ref` is the code the customer was asked to
+/// write in the transfer description).
+pub async fn open_offline_attempts(
+    db: impl PgExecutor<'_>,
+    tenant_id: TenantId,
+    invoice_id: InvoiceId,
+) -> DbResult<Vec<PaymentAttemptRow>> {
+    Ok(sqlx::query_as::<_, PaymentAttemptRow>(
+        "select * from payment_attempts
+          where tenant_id = $1 and invoice_id = $2 and offline and status in ('started', 'pending')
+          order by created_at desc",
+    )
+    .bind(tenant_id)
+    .bind(invoice_id)
+    .fetch_all(db)
+    .await?)
 }
 
 /// Attempt by its merchant reference.

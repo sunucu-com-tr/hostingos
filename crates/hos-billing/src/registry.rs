@@ -463,6 +463,13 @@ impl IntegrationRegistry {
         }
     }
 
+    /// Whether outgoing e-mail reaches its recipients: the tenant's mailer is
+    /// a real mail service, not the log mailer (no mail integration, or one
+    /// that cannot be built).
+    pub async fn mail_delivers(&self, tenant_id: TenantId) -> bool {
+        self.mailer(tenant_id).await.kind() != hos_mail::kinds::LOG
+    }
+
     /// The tenant's AI provider (its default `ai` integration), else the
     /// platform's `ANTHROPIC_API_KEY`; `None` when neither exists. Returns the
     /// integration id when it came from the tenant.

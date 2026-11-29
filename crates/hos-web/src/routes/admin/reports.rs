@@ -139,7 +139,7 @@ impl Filters {
     }
 }
 
-/// Parses the query: defaults to the last 12 months in the tenant currency;
+/// Parses the query: defaults to the last 12 months in the base currency;
 /// swaps a reversed range, caps it at three years and coarsens a unit that
 /// would produce too many buckets.
 async fn filters(state: &AppState, tenant: &Tenant, q: &ReportQuery) -> AppResult<Filters> {
@@ -191,8 +191,10 @@ async fn filters(state: &AppState, tenant: &Tenant, q: &ReportQuery) -> AppResul
             )
         })
         .collect();
+    // Default: the base currency (prices are entered in it).
+    let base = hos_db::repo::fx::base_currency(&state.pool, tenant.id).await?;
     if currencies.is_empty() {
-        let c = tenant.default_currency.as_str().to_owned();
+        let c = base.as_str().to_owned();
         currencies.push((c.clone(), c));
     }
     let currency = q
@@ -200,7 +202,7 @@ async fn filters(state: &AppState, tenant: &Tenant, q: &ReportQuery) -> AppResul
         .as_deref()
         .and_then(|c| c.parse::<Currency>().ok())
         .filter(|c| currencies.iter().any(|(v, _)| v == c.as_str()))
-        .unwrap_or(tenant.default_currency);
+        .unwrap_or(base);
     let mut qs = url::form_urlencoded::Serializer::new(String::new());
     qs.append_pair("from", &from.to_string())
         .append_pair("to", &to.to_string())
@@ -360,6 +362,19 @@ impl RevenuePage {
     fn group(&self, r: &GroupRevenueRow) -> String {
         group_label(&self.ctx, r)
     }
+
+    fn product(&self, r: &ProductRevenueRow) -> String {
+        product_label(&self.ctx, r)
+    }
+}
+
+/// Product name, or "Domains" / "Other" for lines without a product.
+fn product_label(ctx: &PageCtx, r: &ProductRevenueRow) -> String {
+    match r.kind.as_str() {
+        "domain" => ctx.t("admin_settings.reports.group_domains"),
+        "other" => ctx.t("admin_settings.reports.ungrouped"),
+        _ => r.product_name.clone(),
+    }
 }
 
 /// Product group name, or "Domains" / "Ungrouped" for lines without one.
@@ -422,7 +437,7 @@ async fn revenue(
                     .iter()
                     .map(|r| {
                         vec![
-                            r.product_name.clone(),
+                            product_label(&ctx, r),
                             r.currency.as_str().to_owned(),
                             dec(&r.amount),
                             r.line_count.to_string(),
@@ -463,7 +478,7 @@ async fn revenue(
                     .iter()
                     .map(|r| {
                         vec![
-                            r.gateway.clone(),
+                            ctx.gateway_name(&r.gateway),
                             r.currency.as_str().to_owned(),
                             dec(&r.amount),
                             dec(&r.fees),
@@ -530,7 +545,7 @@ async fn revenue(
         .iter()
         .take(10)
         .map(|r| Point {
-            label: r.product_name.clone(),
+            label: product_label(&ctx, r),
             value: r.amount,
             display: ctx.money_in(&r.amount, &r.currency),
         })

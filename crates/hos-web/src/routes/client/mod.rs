@@ -507,6 +507,8 @@ struct DashboardPage {
     summary: ClientSummary,
     first_name: String,
     email_verified: bool,
+    /// No mail service is configured: no verification mail was sent.
+    mail_off: bool,
     services: Vec<ServiceListRow>,
     invoices: Vec<InvoiceRow>,
     renewals: Vec<Upcoming>,
@@ -660,9 +662,12 @@ async fn dashboard(
     };
     let title = ctx.t("client.dashboard.title");
     setup(&mut ctx, &client, &access, title, Vec::new());
+    let email_verified = client.user.email_verified_at.is_some();
+    let mail_off = !email_verified && !state.billing.registry().mail_delivers(tenant.id).await;
     render(&DashboardPage {
         first_name: client.user.first_name.clone(),
-        email_verified: client.user.email_verified_at.is_some(),
+        email_verified,
+        mail_off,
         ctx,
         access,
         summary,

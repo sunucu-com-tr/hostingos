@@ -98,7 +98,8 @@ pub struct OrderBody {
     /// Required for staff keys; client keys always order for themselves.
     #[serde(default)]
     pub client_id: Option<ClientId>,
-    /// Defaults to the client's currency.
+    /// Defaults to the client's currency; an order must be in it (a quote
+    /// may use another currency).
     #[serde(default)]
     pub currency: Option<String>,
     /// Lines.
@@ -325,6 +326,12 @@ pub(super) async fn place_order(
         check_plan_limit(state, tenant.id, Limit::Services).await?;
     }
     let currency = order_currency(input.currency.as_deref(), client.currency)?;
+    if currency != client.currency {
+        return Err(ApiError::field(
+            "currency",
+            "orders are placed in the client's account currency",
+        ));
+    }
     let cart = carts::create_cart(
         &state.pool,
         tenant.id,

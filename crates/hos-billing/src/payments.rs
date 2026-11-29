@@ -49,6 +49,7 @@ use uuid::Uuid;
 
 use crate::checkout::ProvisionTrigger;
 use crate::jobs::{self, JobKind};
+use crate::notify::StaffText;
 use crate::secrets;
 use crate::settings::BillingSettings;
 use crate::{Billing, BillingResult};
@@ -327,7 +328,12 @@ impl Billing {
         if req.client_id.is_some_and(|c| c != invoice.client_id) {
             return Err(CoreError::not_found("invoice", invoice_id));
         }
+        // An invoice an open mass payment pays keeps the combined invoice's
+        // rate (crate::mass_pay).
         if invoice.fx_floating()
+            && hos_db::repo::mass_pay::open_for_member(&mut *conn, tenant_id, invoice_id)
+                .await?
+                .is_none()
             && let Some(fx) =
                 hos_db::repo::fx::rate_opt(&mut *conn, tenant_id, invoice.currency).await?
             && let Some(updated) =
@@ -374,20 +380,28 @@ impl Billing {
                 "{n} installments are not offered for this payment"
             )));
         }
-        let reference = new_reference();
+        // An offline gateway (bank transfer) has one open attempt per invoice,
+        // reused every time its details are shown: it pins no amount or rate
+        // (what staff record when the transfer arrives is the payment, and it
+        // locks the rate). Card / redirect attempts settle at their own amount.
+        let offline = caps.offline;
         let attempt = billing_support::create_payment_attempt(
             &mut *conn,
             tenant_id,
             &NewPaymentAttempt {
                 invoice_id,
                 integration_id: Some(integration_id),
-                reference: reference.clone(),
+                reference: new_reference(),
                 amount: amount.amount,
                 currency: amount.currency,
-                save_payment_method: req.save_payment_method && caps.stored_payment_methods,
+                save_payment_method: !offline
+                    && req.save_payment_method
+                    && caps.stored_payment_methods,
+                offline,
             },
         )
         .await?;
+        let reference = attempt.reference.clone();
         let base = self.tenant_url(tenant_id).await?;
         let label = invoice_label(&invoice, client.locale);
         let request =
@@ -454,7 +468,8 @@ impl Billing {
                 })
             }
             Err(e) => {
-                billing_support::set_attempt_status(&mut *conn, tenant_id, attempt.id, "failed")
+                let status = if offline { "cancelled" } else { "failed" };
+                billing_support::set_attempt_status(&mut *conn, tenant_id, attempt.id, status)
                     .await?;
                 Err(e.into())
             }
@@ -919,11 +934,14 @@ impl Billing {
                 conn,
                 tenant_id,
                 "payment.attempt_mismatch",
-                "A gateway payment did not match its payment attempt",
-                Some(&format!(
+                &StaffText::new(
+                    "Bir ödeme kuruluşu ödemesi, ödeme denemesiyle eşleşmedi",
+                    "A gateway payment did not match its payment attempt",
+                ),
+                Some(&StaffText::same(format!(
                     "{reason}: {} {} ({gateway_kind} {})",
                     event.amount.amount, event.amount.currency, event.gateway_txn_id
-                )),
+                ))),
                 attempt
                     .as_ref()
                     .map(|a| format!("/admin/invoices/{}", a.invoice_id))
@@ -952,11 +970,14 @@ impl Billing {
                 conn,
                 tenant_id,
                 "payment.unmatched",
-                "A payment could not be matched to an invoice",
-                Some(&format!(
+                &StaffText::new(
+                    "Bir ödeme hiçbir faturayla eşleştirilemedi",
+                    "A payment could not be matched to an invoice",
+                ),
+                Some(&StaffText::same(format!(
                     "{} {} ({gateway_kind} {})",
                     event.amount.amount, event.amount.currency, event.gateway_txn_id
-                )),
+                ))),
                 None,
                 &json!({"integration_id": integration_id, "gateway_txn_id": event.gateway_txn_id}),
             )
@@ -1064,11 +1085,19 @@ impl Billing {
                 conn,
                 tenant_id,
                 "payment.currency_mismatch",
-                &format!(
-                    "Payment in {} for invoice {} ({}) was credited",
-                    amount.currency,
-                    invoice.number.as_deref().unwrap_or("-"),
-                    invoice.currency
+                &StaffText::new(
+                    format!(
+                        "{} numaralı faturaya ({}) {} cinsinden gelen ödeme bakiyeye eklendi",
+                        invoice.number.as_deref().unwrap_or("-"),
+                        invoice.currency,
+                        amount.currency
+                    ),
+                    format!(
+                        "Payment in {} for invoice {} ({}) was credited",
+                        amount.currency,
+                        invoice.number.as_deref().unwrap_or("-"),
+                        invoice.currency
+                    ),
                 ),
                 None,
                 Some(&format!("/admin/invoices/{}", invoice.id)),
@@ -1087,16 +1116,34 @@ impl Billing {
                 conn,
                 tenant_id,
                 "payment.partial",
-                &format!(
-                    "Partial payment for invoice {}",
-                    invoice.number.as_deref().unwrap_or("-")
+                &StaffText::new(
+                    format!(
+                        "{} numaralı faturaya kısmi ödeme",
+                        invoice.number.as_deref().unwrap_or("-")
+                    ),
+                    format!(
+                        "Partial payment for invoice {}",
+                        invoice.number.as_deref().unwrap_or("-")
+                    ),
                 ),
-                Some(&format!(
-                    "Received {} {}, {} still open",
-                    amount.amount,
-                    amount.currency,
-                    paid_invoice.map_or(Decimal::ZERO, |i| i.balance)
-                )),
+                Some(&{
+                    let open = Money::new(
+                        paid_invoice.map_or(Decimal::ZERO, |i| i.balance),
+                        invoice.currency,
+                    );
+                    StaffText::new(
+                        format!(
+                            "{} alındı, {} açık kaldı",
+                            crate::format::money(&amount, Locale::Tr),
+                            crate::format::money(&open, Locale::Tr)
+                        ),
+                        format!(
+                            "Received {}, {} still open",
+                            crate::format::money(&amount, Locale::En),
+                            crate::format::money(&open, Locale::En)
+                        ),
+                    )
+                }),
                 Some(&format!("/admin/invoices/{}", invoice.id)),
                 &json!({"invoice_id": invoice.id}),
             )
@@ -1351,8 +1398,11 @@ impl Billing {
             conn,
             tenant_id,
             "payment.chargeback",
-            &format!("Chargeback of {amount} {}", original.currency),
-            event.message.as_deref(),
+            &StaffText::new(
+                format!("Ters ibraz: {amount} {}", original.currency),
+                format!("Chargeback of {amount} {}", original.currency),
+            ),
+            event.message.as_deref().map(StaffText::same).as_ref(),
             original
                 .invoice_id
                 .map(|i| format!("/admin/invoices/{i}"))
@@ -1395,6 +1445,9 @@ impl Billing {
             )));
         }
         if invoice.fx_floating()
+            && hos_db::repo::mass_pay::open_for_member(&mut *tx, tenant_id, invoice.id)
+                .await?
+                .is_none()
             && let Some(fx) =
                 hos_db::repo::fx::rate_opt(&mut *tx, tenant_id, invoice.currency).await?
         {
@@ -1465,22 +1518,21 @@ impl Billing {
     ) -> BillingResult<InvoiceRow> {
         let mut tx = self.pool().begin().await?;
         let client = self.load_client(&mut tx, tenant_id, client_id).await?;
-        // Tenant limits (crate::funds): min / max per top-up, balance cap.
-        let limits = crate::funds::FundsLimits::load(&mut *tx, tenant_id).await?;
+        // Tenant limits (crate::funds): min / max per top-up, balance cap;
+        // base-currency settings converted to the client's currency, the
+        // amounts the client area shows.
+        let limits =
+            crate::funds::FundsLimits::load_in(&mut tx, tenant_id, client.currency).await?;
         let balance = payments::credit_balance(&mut *tx, tenant_id, client_id, client.currency)
             .await?
             + payments::open_topups_total(&mut *tx, tenant_id, client_id, client.currency).await?;
-        // The limits are amounts in the base currency.
-        match hos_db::repo::fx::rate_opt(&mut *tx, tenant_id, client.currency).await? {
-            Some(fx) => limits.check(fx.to_base(amount), fx.to_base(balance))?,
-            None => limits.check(amount, balance)?,
-        }
+        let amount = Money::new(amount, client.currency).round().amount;
+        limits.check(amount, balance)?;
         if client.status != hos_db::enums::ClientStatus::Active {
             return Err(CoreError::Forbidden(
                 "the client account is not active".into(),
             ));
         }
-        let amount = Money::new(amount, client.currency).round().amount;
         let label = match client.locale {
             Locale::Tr => "Hesaba bakiye yükleme",
             Locale::En => "Account credit top-up",
@@ -1600,16 +1652,25 @@ impl Billing {
             conn,
             tenant_id,
             "payment.refund_credit_shortfall",
-            &format!(
-                "Refund took back {} {} of credit the client had already used",
-                settled.shortfall.normalize(),
-                r.currency
+            &StaffText::new(
+                format!(
+                    "İade, müşterinin harcadığı {} {} bakiyeyi geri aldı",
+                    settled.shortfall.normalize(),
+                    r.currency
+                ),
+                format!(
+                    "Refund took back {} {} of credit the client had already used",
+                    settled.shortfall.normalize(),
+                    r.currency
+                ),
             ),
-            Some(
+            Some(&StaffText::new(
+                "Ödeme, oluşturduğu bakiye (fazla ödeme veya bakiye yükleme) harcandıktan sonra \
+                 ödeme kuruluşunda iade edildi. Müşterinin bakiyesi artık eksiye düştü: farkı tahsil edin.",
                 "The payment was refunded at the gateway after the credit it created \
                  (overpayment or top-up) was spent. The client's credit balance is now \
                  negative: collect the difference.",
-            ),
+            )),
             Some(&format!("/admin/clients/{}", r.client_id)),
             &json!({"refund_id": r.id, "transaction_id": r.transaction_id,
                     "client_id": r.client_id, "shortfall": settled.shortfall,
@@ -1637,16 +1698,25 @@ impl Billing {
             conn,
             tenant_id,
             "payment.chargeback_credit_shortfall",
-            &format!(
-                "Chargeback took back {} {} of credit the client had already used",
-                settled.shortfall.normalize(),
-                original.currency
+            &StaffText::new(
+                format!(
+                    "Ters ibraz, müşterinin harcadığı {} {} bakiyeyi geri aldı",
+                    settled.shortfall.normalize(),
+                    original.currency
+                ),
+                format!(
+                    "Chargeback took back {} {} of credit the client had already used",
+                    settled.shortfall.normalize(),
+                    original.currency
+                ),
             ),
-            Some(
+            Some(&StaffText::new(
+                "Ödeme, oluşturduğu bakiye (fazla ödeme veya bakiye yükleme) harcandıktan sonra \
+                 ters ibraz edildi. Müşterinin bakiyesi artık eksiye düştü: farkı tahsil edin.",
                 "The payment was charged back after the credit it created \
                  (overpayment or top-up) was spent. The client's credit balance is now \
                  negative: collect the difference.",
-            ),
+            )),
             Some(&format!("/admin/clients/{}", original.client_id)),
             &json!({"transaction_id": original.id, "client_id": original.client_id,
                     "shortfall": settled.shortfall, "credit_reversed": settled.credit_reversed,
@@ -1814,6 +1884,7 @@ impl Billing {
                 amount: amount.amount,
                 currency: amount.currency,
                 save_payment_method: false,
+                offline: false,
             },
         )
         .await?;
@@ -1921,6 +1992,8 @@ impl Billing {
             return Ok(());
         }
         let settings = BillingSettings::load(&mut *conn, tenant_id).await?;
+        // Bank transfer details shown for it are no longer awaited.
+        billing_support::close_offline_attempts(&mut *conn, tenant_id, invoice_id).await?;
 
         // ---- order: accept + provision -------------------------------------
         if let Some(order) =

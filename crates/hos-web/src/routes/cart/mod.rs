@@ -207,11 +207,30 @@ pub async fn resolve_cart(
             carts::assign_cart_owner(pool, tenant.id, o.id, user_id, Some(client_id)).await?;
             own = carts::get_cart(pool, tenant.id, o.id).await?;
         }
+        // A signed-in client is always priced (and invoiced) in the account
+        // currency: a cart started as a guest in another one follows it.
+        let account = clients::get_client(pool, tenant.id, client_id)
+            .await?
+            .map(|c| c.currency);
+        if let (Some(o), Some(account)) = (&own, account)
+            && o.currency != account
+        {
+            carts::update_cart_checkout(
+                pool,
+                tenant.id,
+                o.id,
+                account,
+                o.payment_integration_id,
+                o.notes.as_deref(),
+            )
+            .await?;
+            own = carts::get_cart(pool, tenant.id, o.id).await?;
+        }
         if own.is_none() && create {
-            let wanted = clients::get_client(pool, tenant.id, client_id)
-                .await?
-                .map_or(tenant.default_currency, |c| c.currency);
-            let currency = active_currency(state, tenant, wanted).await?;
+            let currency = match account {
+                Some(c) => c,
+                None => active_currency(state, tenant, tenant.default_currency).await?,
+            };
             own = Some(
                 carts::create_cart(
                     pool,
@@ -487,16 +506,21 @@ pub async fn cart_view(
     cart: Option<&CartRow>,
     client_id: Option<ClientId>,
 ) -> AppResult<CartView> {
-    let currencies: Vec<(String, String)> = catalog::list_currencies(&state.pool, tenant.id, true)
-        .await?
-        .into_iter()
-        .map(|c| {
-            (
-                c.code.as_str().to_owned(),
-                format!("{} ({})", c.code.as_str(), c.symbol),
-            )
-        })
-        .collect();
+    // No currency choice for a signed-in client: the account currency.
+    let currencies: Vec<(String, String)> = if client_of(ctx, tenant.id).is_some() {
+        Vec::new()
+    } else {
+        catalog::list_currencies(&state.pool, tenant.id, true)
+            .await?
+            .into_iter()
+            .map(|c| {
+                (
+                    c.code.as_str().to_owned(),
+                    format!("{} ({})", c.code.as_str(), c.symbol),
+                )
+            })
+            .collect()
+    };
     let Some(cart) = cart else {
         return Ok(CartView {
             lines: Vec::new(),
@@ -1396,6 +1420,20 @@ async fn set_currency(
         .currency
         .parse()
         .map_err(|_| AppError::bad_request("currency"))?;
+    // Signed in: the account currency, nothing else (`resolve_cart` keeps
+    // the cart in it).
+    if client_of(&ctx, tenant.id).is_some() {
+        let msg = if wanted == cart.currency {
+            SetFlash::success(ctx.tv("cart.flash.currency", "currency", wanted.as_str()))
+        } else {
+            SetFlash::warning(ctx.tv(
+                "cart.flash.account_currency",
+                "currency",
+                cart.currency.as_str(),
+            ))
+        };
+        return after_change(&state, &tenant, ctx, &htmx, &resolved, msg).await;
+    }
     let active = catalog::list_currencies(&state.pool, tenant.id, true).await?;
     if !active.iter().any(|c| c.code == wanted) {
         return Err(AppError::bad_request("currency not offered"));

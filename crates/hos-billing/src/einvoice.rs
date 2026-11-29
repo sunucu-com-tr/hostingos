@@ -931,16 +931,17 @@ impl Billing {
             let locale = platform::get_tenant(&mut *conn, tenant_id)
                 .await?
                 .map_or(Locale::Tr, |t| t.default_locale);
-            let title = match locale {
-                Locale::Tr => "e-Fatura / e-Arşiv belgesi işlem bekliyor",
-                Locale::En => "An e-invoice document needs attention",
-            };
+            let _ = locale;
+            let title = crate::notify::StaffText::new(
+                "e-Fatura / e-Arşiv belgesi işlem bekliyor",
+                "An e-invoice document needs attention",
+            );
             self.notify_staff(
                 conn,
                 tenant_id,
                 "einvoice",
-                title,
-                Some(&short(why, 300)),
+                &title,
+                Some(&crate::notify::StaffText::same(short(why, 300))),
                 Some(&format!("/admin/invoices/{}", doc.invoice_id)),
                 &json!({"document_id": doc.id, "invoice_id": doc.invoice_id}),
             )

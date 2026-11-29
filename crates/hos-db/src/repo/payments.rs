@@ -827,6 +827,7 @@ pub async fn cancel_invoice_with_credit(
     .bind(invoice_id)
     .fetch_one(&mut *tx)
     .await?;
+    super::billing_support::close_offline_attempts(&mut *tx, tenant_id, invoice_id).await?;
     tx.commit().await?;
     Ok(CancelOutcome::Cancelled {
         invoice: Box::new(invoice),

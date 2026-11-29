@@ -134,14 +134,20 @@ pub(super) async fn submit(
     ua: UserAgent,
     user: MaybeUser,
     referral: crate::routes::storefront::referral::ReferralCookie,
+    headers: http::HeaderMap,
     ctx: PageCtx,
     Form(mut form): Form<RegisterForm>,
 ) -> AppResult<Response> {
+    // Without a mail service nothing reaches the inbox: say so instead of
+    // promising a verification mail (the verify page explains the same).
+    let mail_on = state.billing.registry().mail_delivers(tenant.id).await;
     let check_inbox = |ctx: &PageCtx| {
-        flash::redirect(
-            &ctx.url("/auth/verify"),
-            SetFlash::info(ctx.t("auth.register.check_inbox")),
-        )
+        let note = if mail_on {
+            SetFlash::info(ctx.t("auth.register.check_inbox"))
+        } else {
+            SetFlash::warning(ctx.t("auth.register.no_mail"))
+        };
+        flash::redirect(&ctx.url("/auth/verify"), note)
     };
     if forms::honeypot_tripped(form.website.as_deref()) {
         return Ok(check_inbox(&ctx));
@@ -235,7 +241,10 @@ pub(super) async fn submit(
             &form.first_name,
             &form.last_name,
             &form.email,
-            tenant.default_currency,
+            // The currency the visitor shopped in becomes the account's.
+            ctx.cookie_currency(&headers)
+                .await
+                .unwrap_or(tenant.default_currency),
         ),
         new_user.id,
     )

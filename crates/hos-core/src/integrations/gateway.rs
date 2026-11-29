@@ -160,6 +160,10 @@ pub enum CheckoutSession {
     Offline {
         /// Payment instructions (plain text / Markdown: IBAN, account holder, reference).
         instructions: String,
+        /// The code the customer writes in the transfer description (bank
+        /// transfer: `HOS…`); staff match incoming transfers by it. It is
+        /// the attempt's gateway reference.
+        reference: Option<String>,
     },
 }
 
@@ -171,7 +175,7 @@ impl CheckoutSession {
             | Self::Form { gateway_ref, .. }
             | Self::Iframe { gateway_ref, .. }
             | Self::Embed { gateway_ref, .. } => gateway_ref.as_deref(),
-            Self::Offline { .. } => None,
+            Self::Offline { reference, .. } => reference.as_deref(),
         }
     }
 }
@@ -521,8 +525,9 @@ mod tests {
         assert_eq!(v["type"], "redirect");
         let off = CheckoutSession::Offline {
             instructions: "IBAN TR..".into(),
+            reference: Some("HOS7K3M9QX2PA25".into()),
         };
-        assert_eq!(off.gateway_ref(), None);
+        assert_eq!(off.gateway_ref(), Some("HOS7K3M9QX2PA25"));
         let form = CheckoutSession::Form {
             action: "https://x".into(),
             method: FormMethod::Post,

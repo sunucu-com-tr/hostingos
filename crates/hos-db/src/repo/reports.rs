@@ -94,32 +94,60 @@ pub async fn revenue_by_period(
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, FromRow)]
 pub struct ProductRevenueRow {
     pub product_id: Option<ProductId>,
+    /// The product's name; `Domains` / `Other` (see `kind`) for lines
+    /// without a product.
     pub product_name: String,
+    /// `product`, `domain` (domain lines without a service) or `other`.
+    pub kind: String,
     pub currency: Currency,
     pub amount: Decimal,
     pub line_count: i64,
 }
 
-/// Paid invoice lines grouped by the product of their service.
+/// The product an invoice line was sold under (`ii` invoice item, `i` its
+/// invoice, `s` its service): the plan an upgrade invoice moved to; for any
+/// other line the product the service had when the invoice was created (the
+/// `from` product of the first package change applied after it), else the
+/// service's current product. Used as a lateral subquery yielding
+/// `product_id`.
+pub(crate) const LINE_PRODUCT_SQL: &str = "
+    select coalesce(
+        (select su.to_product_id from service_upgrades su
+          where su.tenant_id = i.tenant_id and su.invoice_id = i.id and su.service_id = s.id
+          order by su.created_at desc, su.id desc limit 1),
+        (select su.from_product_id from service_upgrades su
+          where su.tenant_id = i.tenant_id and su.service_id = s.id and su.status = 'applied'
+            and su.applied_at > i.created_at and su.invoice_id is distinct from i.id
+          order by su.applied_at, su.id limit 1),
+        s.product_id) as product_id";
+
+/// Paid invoice lines grouped by the product they were sold under (see
+/// [`LINE_PRODUCT_SQL`]). Credit lines (top-ups and a combined payment's
+/// lines) are not sales: the invoices they pay are counted themselves.
 pub async fn revenue_by_product(
     db: impl PgExecutor<'_>,
     tenant_id: TenantId,
     from: DateTime<Utc>,
     to: DateTime<Utc>,
 ) -> DbResult<Vec<ProductRevenueRow>> {
-    Ok(sqlx::query_as::<_, ProductRevenueRow>(
+    Ok(sqlx::query_as::<_, ProductRevenueRow>(&format!(
         "select p.id as product_id,
                 coalesce(p.name, case when ii.domain_id is not null or ii.item_type = 'domain' then 'Domains'
                                       else 'Other' end) as product_name,
+                case when p.id is not null then 'product'
+                     when ii.domain_id is not null or ii.item_type = 'domain' then 'domain'
+                     else 'other' end as kind,
                 i.currency, sum(ii.amount) as amount, count(*) as line_count
          from invoice_items ii
-         join invoices i on i.id = ii.invoice_id
-         left join services s on s.id = ii.service_id
-         left join products p on p.id = s.product_id
+         join invoices i on i.tenant_id = ii.tenant_id and i.id = ii.invoice_id
+         left join services s on s.tenant_id = ii.tenant_id and s.id = ii.service_id
+         left join lateral ({LINE_PRODUCT_SQL}) lp on true
+         left join products p on p.tenant_id = i.tenant_id and p.id = lp.product_id
          where i.tenant_id = $1 and i.status in ('paid', 'partially_refunded')
            and i.paid_at >= $2 and i.paid_at < $3
-         group by 1, 2, 3 order by 4 desc",
-    )
+           and ii.item_type <> 'credit'
+         group by 1, 2, 3, 4 order by 5 desc"
+    ))
     .bind(tenant_id)
     .bind(from)
     .bind(to)

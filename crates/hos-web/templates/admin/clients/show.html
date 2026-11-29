@@ -89,7 +89,11 @@
     {%- endif %}
     {% call ui::card(t("admin.clients.logins")) %}
     {%- if logins.is_empty() %}<p class="muted">{{ t("admin.clients.no_logins") }}</p>{% else %}
-    <ul class="health">{% for l in logins %}<li><span>{{ l.user.email }}{% if l.is_owner %} <span class="sub">{{ t("admin.clients.owner") }}</span>{% endif %}</span>{{ sbadge(l.user.status.as_str()) }}</li>{% endfor %}</ul>
+    <ul class="health">{% for l in logins %}<li><span>{{ l.user.email }}{% if l.is_owner %} <span class="sub">{{ t("admin.clients.owner") }}</span>{% endif %}
+      {%- if l.user.email_verified_at.is_none() %} <span class="sub">{{ t("admin.clients.email_unverified") }}</span>
+      {%- if can("clients.manage") %}
+      <form class="inline-form" method="post" action="{{ url(base ~ "/logins/" ~ l.user.id ~ "/verify-email") }}" data-confirm="{{ t("admin.clients.mark_verified_confirm") }}">{% call ui::csrf() %}{% endcall %}<button class="btn btn--ghost btn--sm" type="submit">{{ icon("check") }}{{ t("admin.clients.mark_verified") }}</button></form>
+      {%- endif %}{% endif %}</span>{{ sbadge(l.user.status.as_str()) }}</li>{% endfor %}</ul>
     {%- endif %}
     {%- if can("clients.manage") %}
     <form class="inline-form mt-4" method="post" action="{{ url(base ~ "/logins") }}">
@@ -140,7 +144,7 @@
   {%- if transactions.is_empty() %}{% call ui::empty("credit-card", t("admin.clients.no_transactions"), "") %}{% endcall %}{% else %}
   <div class="table-wrap"><table class="table table--dense">
     <thead><tr><th>{{ t("admin.common.date") }}</th><th>{{ t("admin.transactions.col_gateway") }}</th><th>{{ t("admin.transactions.col_kind") }}</th><th class="num">{{ t("admin.common.amount") }}</th><th>{{ t("admin.common.status") }}</th></tr></thead>
-    <tbody>{% for tx in transactions %}<tr><td>{{ datetime(tx.occurred_at) }}</td><td>{{ tx.gateway }}{% match tx.gateway_txn_id %}{% when Some(r) %}<span class="sub mono">{{ r }}</span>{% when None %}{% endmatch %}</td><td>{{ lbl("admin.transactions.kinds", tx.kind.as_str()) }}</td><td class="num">{{ m(tx.amount, tx.currency) }}</td><td>{{ sbadge(tx.status.as_str()) }}</td></tr>{% endfor %}</tbody>
+    <tbody>{% for tx in transactions %}<tr><td>{{ datetime(tx.occurred_at) }}</td><td>{{ gateway_name(tx.gateway) }}{% match tx.gateway_txn_id %}{% when Some(r) %}<span class="sub mono">{{ r }}</span>{% when None %}{% endmatch %}</td><td>{{ lbl("admin.transactions.kinds", tx.kind.as_str()) }}</td><td class="num">{{ m(tx.amount, tx.currency) }}</td><td>{{ sbadge(tx.status.as_str()) }}</td></tr>{% endfor %}</tbody>
   </table></div>{% endif %}
   {% call ui::card(t("admin.clients.credit_history")) %}
   {%- if credits.is_empty() %}<p class="muted">{{ t("admin.clients.no_credits") }}</p>{% else %}

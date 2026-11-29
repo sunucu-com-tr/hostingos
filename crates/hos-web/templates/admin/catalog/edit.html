@@ -129,6 +129,11 @@
     {%- if config_groups.is_empty() %}<p class="muted">{{ t("admin.catalog.no_config_groups") }} <a href="{{ url("/admin/catalog/options") }}">{{ t("admin.options.title") }}</a></p>{% endif %}
     <div class="checks checks--grid">{% for g in config_groups %}<label class="check"><input type="checkbox" name="config_groups" value="{{ g.id }}"{% if attached_group(g.id) %} checked{% endif %}> {{ g.name }} <span class="muted">({{ g.option_count }})</span></label>{% endfor %}</div>
   </fieldset>
+  <fieldset class="fieldset" id="upgrades"><legend>{{ t("admin.catalog.upgrades") }}</legend>
+    <p class="muted small">{{ t("admin.catalog.upgrades_hint") }}</p>
+    {%- if upgrade_choices.is_empty() %}<p class="muted">{{ t("admin.catalog.no_upgrade_choices") }}</p>{% endif %}
+    <div class="checks checks--grid">{% for (id, name, retired) in upgrade_choices %}<label class="check"><input type="checkbox" name="upgrade_products" value="{{ id }}"{% if upgrade_sel(id) %} checked{% endif %}> {{ name }}{% if *retired %} <span class="muted">({{ t("admin.catalog.retired") }})</span>{% endif %}</label>{% endfor %}</div>
+  </fieldset>
   <div class="form-grid">
     {% call ui::field("stock_quantity", t("admin.catalog.stock_quantity"), p.stock_quantity.to_string(), inputmode="numeric") %}{% endcall %}
   </div>

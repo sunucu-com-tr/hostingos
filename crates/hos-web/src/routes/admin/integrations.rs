@@ -356,8 +356,10 @@ async fn form_page(
             d.category.as_str()
         )),
         kind: d.kind.to_owned(),
-        display_name: d.display_name.to_owned(),
-        description: d.description.unwrap_or_default().to_owned(),
+        display_name: descriptor_text(&ctx, d.kind, "name")
+            .unwrap_or_else(|| d.display_name.to_owned()),
+        description: descriptor_text(&ctx, d.kind, "description")
+            .unwrap_or_else(|| d.description.unwrap_or_default().to_owned()),
         docs_url: d.docs_url.unwrap_or_default().to_owned(),
         sort_order: row.as_ref().map_or(0, |r| r.sort_order),
         linkable: d.category == IntegrationCategory::Virt && row.is_some(),
@@ -528,10 +530,10 @@ async fn save(
     // Settings parsed without a remote call are checked on save: a method that
     // cannot be built is hidden from customers without any sign of it.
     if d.kind == hos_core::integrations::kinds::BANK_TRANSFER
-        && let Err(e) = hos_payments::bank_transfer::BankTransferSettings::from_values(&config)
+        && let Err(problem) = hos_payments::bank_transfer::check_settings(&config)
     {
         let fields = rebuild(&json!({}));
-        let err = classify_integration_error(&e);
+        let err = bank_transfer_problem(&ctx, problem);
         return form_page(
             state, tenant, staff, ctx, d, row, fields, name, is_active, err,
         )
@@ -623,6 +625,36 @@ crate::page!(TestFragment);
 /// Classified, admin-facing summary of a failed integration call
 /// ([`IntegrationError::summary`], shared with hos-billing, which stores the
 /// same text as the connection-test result).
+/// Translated name / description of a provider
+/// (`integrations.descriptors.<kind>.<what>`), when the locale files have it.
+fn descriptor_text(ctx: &PageCtx, kind: &str, what: &str) -> Option<String> {
+    let key = format!("integrations.descriptors.{kind}.{what}");
+    ctx.cat.has(&key).then(|| ctx.t(&key))
+}
+
+/// A bank transfer settings problem in the staff member's language.
+fn bank_transfer_problem(
+    ctx: &PageCtx,
+    problem: hos_payments::bank_transfer::SettingsProblem,
+) -> String {
+    use hos_payments::bank_transfer::SettingsProblem as P;
+    let line = |key: &str, line: usize| {
+        ctx.tv(
+            &format!("integrations.bank_transfer.errors.{key}"),
+            "line",
+            line,
+        )
+    };
+    match problem {
+        P::NoHolder => ctx.t("integrations.bank_transfer.errors.no_holder"),
+        P::NoAccounts => ctx.t("integrations.bank_transfer.errors.no_accounts"),
+        P::AccountFormat { line: n } => line("account_format", n),
+        P::AccountIban { line: n } => line("account_iban", n),
+        P::AccountCurrency { line: n } => line("account_currency", n),
+        P::Prefix => ctx.t("integrations.bank_transfer.errors.prefix"),
+    }
+}
+
 fn classify_integration_error(err: &IntegrationError) -> String {
     err.summary()
 }

@@ -147,20 +147,85 @@ pub fn reference_code_for(
 }
 
 fn parse_prefix(c: &FieldReader<'_>) -> Result<String, IntegrationError> {
+    // Blank = the default prefix.
     let prefix = c
-        .string_or("reference_prefix", DEFAULT_PREFIX)?
+        .opt_str("reference_prefix")?
+        .filter(|p| !p.is_empty())
+        .unwrap_or(DEFAULT_PREFIX)
         .to_ascii_uppercase();
-    if prefix.is_empty() || prefix.len() > 6 || !prefix.bytes().all(|b| b.is_ascii_alphanumeric()) {
-        return Err(IntegrationError::Config(
-            "config.reference_prefix must be 1–6 letters/digits".into(),
-        ));
+    if !valid_prefix(&prefix) {
+        return Err(SettingsProblem::Prefix.into_error());
     }
     Ok(prefix)
+}
+
+/// What is wrong with bank transfer settings, for a message in the staff
+/// member's language (`hos-web` translates it; [`IntegrationError`] keeps
+/// the English text for logs and the API).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SettingsProblem {
+    /// The account holder is empty.
+    NoHolder,
+    /// No bank account is listed.
+    NoAccounts,
+    /// Line `line` (1-based) of the accounts is not
+    /// `Bank | IBAN | currency | BIC`.
+    AccountFormat { line: usize },
+    /// Line `line` has an invalid IBAN.
+    AccountIban { line: usize },
+    /// Line `line` has an invalid currency code.
+    AccountCurrency { line: usize },
+    /// The reference prefix is not 1–6 letters / digits.
+    Prefix,
+}
+
+impl SettingsProblem {
+    fn into_error(self) -> IntegrationError {
+        IntegrationError::Config(match self {
+            Self::NoHolder => "config.account_holder is required".into(),
+            Self::NoAccounts => "config.accounts must list at least one bank account".into(),
+            Self::AccountFormat { line } => {
+                format!("config.accounts line {line}: expected `Bank | IBAN | currency | BIC`")
+            }
+            Self::AccountIban { line } => format!("config.accounts line {line}: invalid IBAN"),
+            Self::AccountCurrency { line } => {
+                format!("config.accounts line {line}: invalid currency")
+            }
+            Self::Prefix => "config.reference_prefix must be 1–6 letters/digits".into(),
+        })
+    }
+}
+
+/// Checks bank transfer settings as the admin form saves them.
+pub fn check_settings(config: &Value) -> Result<(), SettingsProblem> {
+    let text = |key: &str| config.get(key).and_then(Value::as_str).unwrap_or_default();
+    if text("account_holder").trim().is_empty() {
+        return Err(SettingsProblem::NoHolder);
+    }
+    accounts_checked(text("accounts"))?;
+    let prefix = config
+        .get("reference_prefix")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+        .unwrap_or(DEFAULT_PREFIX);
+    if !valid_prefix(prefix) {
+        return Err(SettingsProblem::Prefix);
+    }
+    Ok(())
+}
+
+fn valid_prefix(prefix: &str) -> bool {
+    !prefix.is_empty() && prefix.len() <= 6 && prefix.bytes().all(|b| b.is_ascii_alphanumeric())
 }
 
 /// Parses the `accounts` text area: one account per line,
 /// `Bank name | IBAN | currency (optional) | BIC (optional)` (`;` also works).
 pub fn parse_accounts(text: &str) -> Result<Vec<BankAccount>, IntegrationError> {
+    accounts_checked(text).map_err(SettingsProblem::into_error)
+}
+
+fn accounts_checked(text: &str) -> Result<Vec<BankAccount>, SettingsProblem> {
     let mut accounts = Vec::new();
     for (n, line) in text.lines().enumerate() {
         let line = line.trim();
@@ -168,22 +233,22 @@ pub fn parse_accounts(text: &str) -> Result<Vec<BankAccount>, IntegrationError> 
             continue;
         }
         let parts: Vec<&str> = line.split(['|', ';']).map(str::trim).collect();
-        let invalid = |what: &str| {
-            IntegrationError::Config(format!("config.accounts line {}: {what}", n + 1))
-        };
+        let line_no = n + 1;
         let (bank, iban) = match parts.as_slice() {
             [bank, iban, ..] if !bank.is_empty() => (*bank, *iban),
-            _ => return Err(invalid("expected `Bank | IBAN | currency | BIC`")),
+            _ => return Err(SettingsProblem::AccountFormat { line: line_no }),
         };
         let iban: String = iban
             .split_whitespace()
             .collect::<String>()
             .to_ascii_uppercase();
         if !validate_iban(&iban) {
-            return Err(invalid("invalid IBAN"));
+            return Err(SettingsProblem::AccountIban { line: line_no });
         }
         let currency = match parts.get(2).copied().filter(|c| !c.is_empty()) {
-            Some(c) => Some(Currency::new(c).map_err(|_| invalid("invalid currency"))?),
+            Some(c) => Some(
+                Currency::new(c).map_err(|_| SettingsProblem::AccountCurrency { line: line_no })?,
+            ),
             None => None,
         };
         let bic = parts
@@ -199,9 +264,7 @@ pub fn parse_accounts(text: &str) -> Result<Vec<BankAccount>, IntegrationError> 
         });
     }
     if accounts.is_empty() {
-        return Err(IntegrationError::Config(
-            "config.accounts must list at least one bank account".into(),
-        ));
+        return Err(SettingsProblem::NoAccounts);
     }
     Ok(accounts)
 }
@@ -291,10 +354,9 @@ impl BankTransferGateway {
     fn instructions(&self, request: &CheckoutRequest, accounts: &[&BankAccount]) -> String {
         let en = request.locale == Some(Locale::En);
         let code = self.reference_code(request.invoice_id);
-        let amount = format!(
-            "{} {}",
-            request.amount.to_decimal_string(),
-            request.amount.currency
+        let amount = hos_core::money::format_money(
+            &request.amount.round(),
+            if en { Locale::En } else { Locale::Tr },
         );
         let holder = escape_md(&self.settings.account_holder);
         let (title, l_amount, l_holder, l_ref, h_bank, h_cur, footer) = if en {
@@ -404,6 +466,7 @@ impl PaymentGateway for BankTransferGateway {
         }
         Ok(CheckoutSession::Offline {
             instructions: self.instructions(request, &accounts),
+            reference: Some(self.reference_code(request.invoice_id)),
         })
     }
 
@@ -503,12 +566,17 @@ mod tests {
     async fn offline_instructions_per_currency_and_locale() {
         let gw = BankTransferGateway::new(settings());
         let req = request(Currency::TRY, Some(Locale::Tr));
-        let CheckoutSession::Offline { instructions } = gw.create_checkout(&req).await.unwrap()
+        let CheckoutSession::Offline {
+            instructions,
+            reference,
+        } = gw.create_checkout(&req).await.unwrap()
         else {
             panic!("expected offline session");
         };
+        assert_eq!(reference, Some(gw.reference_code(req.invoice_id)));
         assert!(instructions.contains("Havale / EFT"));
-        assert!(instructions.contains("1250.00 TRY"));
+        assert!(instructions.contains("₺1.250,00"), "{instructions}");
+        assert!(!instructions.contains("1250.00"), "{instructions}");
         assert!(instructions.contains(TR_IBAN));
         assert!(!instructions.contains("GB82"));
         assert!(instructions.contains(&gw.reference_code(req.invoice_id)));
@@ -516,7 +584,7 @@ mod tests {
         assert!(instructions.ends_with("Thanks!"));
 
         let en = request(Currency::EUR, Some(Locale::En));
-        let CheckoutSession::Offline { instructions } = gw.create_checkout(&en).await.unwrap()
+        let CheckoutSession::Offline { instructions, .. } = gw.create_checkout(&en).await.unwrap()
         else {
             panic!("expected offline session");
         };
@@ -537,6 +605,30 @@ mod tests {
             gw.parse_webhook(&WebhookRequest::default()).await,
             Err(IntegrationError::Unsupported(_))
         ));
+    }
+
+    #[test]
+    fn settings_problems_name_the_line() {
+        let ok = json!({"account_holder": "ACME", "accounts": format!("Bank | {TR_IBAN} | TRY")});
+        assert_eq!(check_settings(&ok), Ok(()));
+        let bad = json!({"account_holder": "ACME",
+                         "accounts": format!("Bank | {TR_IBAN}\n\nonly one column")});
+        assert_eq!(
+            check_settings(&bad),
+            Err(SettingsProblem::AccountFormat { line: 3 })
+        );
+        let iban = json!({"account_holder": "ACME", "accounts": "Bank | TR00 1234"});
+        assert_eq!(
+            check_settings(&iban),
+            Err(SettingsProblem::AccountIban { line: 1 })
+        );
+        assert_eq!(
+            check_settings(&json!({"accounts": format!("Bank | {TR_IBAN}")})),
+            Err(SettingsProblem::NoHolder)
+        );
+        let prefix = json!({"account_holder": "A", "accounts": format!("Bank | {TR_IBAN}"),
+                            "reference_prefix": "TOOLONG1"});
+        assert_eq!(check_settings(&prefix), Err(SettingsProblem::Prefix));
     }
 
     #[test]

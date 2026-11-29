@@ -174,6 +174,7 @@ pub async fn dispatch(ctx: &HandlerContext, job: &JobRow) -> Result<Outcome, Han
                 DeliveryOutcome::Sent => done(json!({"sent": true})),
                 DeliveryOutcome::AlreadySent => done(json!({"sent": true, "duplicate": true})),
                 DeliveryOutcome::Failed(e) => Err(HandlerError::Permanent(e)),
+                DeliveryOutcome::Undelivered => done(json!({"sent": false, "undelivered": true})),
             }
         }
         JobKind::DeliverWebhook => {

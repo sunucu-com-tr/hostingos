@@ -520,7 +520,8 @@ pub(super) async fn callback(
                     "admin_settings.limits.signup_unavailable",
                 ));
             }
-            let created = create_from_profile(&state, &tenant, &ctx, &profile, &db_profile).await?;
+            let created =
+                create_from_profile(&state, &tenant, &ctx, &headers, &profile, &db_profile).await?;
             let referral = crate::routes::storefront::referral::ReferralCookie(
                 headers
                     .get_all(axum::http::header::COOKIE)
@@ -571,9 +572,15 @@ async fn create_from_profile(
     state: &AppState,
     tenant: &Tenant,
     ctx: &PageCtx,
+    headers: &HeaderMap,
     profile: &OAuthProfile,
     db_profile: &identity::OAuthProfile,
 ) -> AppResult<identity::UserRow> {
+    // The currency the visitor shopped in becomes the account's.
+    let currency = ctx
+        .cookie_currency(headers)
+        .await
+        .unwrap_or(tenant.default_currency);
     let email = crate::forms::normalize_email(profile.email.as_deref().unwrap_or_default());
     let name = profile.name.clone().unwrap_or_default();
     let (first, last) = match name.trim().rsplit_once(' ') {
@@ -603,7 +610,7 @@ async fn create_from_profile(
     clients::create_client_with_owner(
         &mut tx,
         tenant.id,
-        &clients::ClientInput::individual(&first, &last, &email, tenant.default_currency),
+        &clients::ClientInput::individual(&first, &last, &email, currency),
         user.id,
     )
     .await?;

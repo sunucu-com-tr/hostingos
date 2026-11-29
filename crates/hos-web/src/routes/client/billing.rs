@@ -160,10 +160,19 @@ struct ListPage {
     today: NaiveDate,
     /// Invoices that may join a mass payment (unpaid, no credit lines).
     selectable: Vec<InvoiceId>,
+    /// `(invoice, combined invoice)`: invoices an open mass payment pays.
+    held: Vec<(InvoiceId, InvoiceId)>,
 }
 crate::page!(ListPage);
 
 impl ListPage {
+    /// The combined invoice paying `i` while its mass payment is open.
+    fn combined_of(&self, i: &InvoiceRow) -> Option<String> {
+        self.held
+            .iter()
+            .find(|(m, _)| *m == i.id)
+            .map(|(_, c)| c.to_string())
+    }
     fn overdue(&self, i: &InvoiceRow) -> bool {
         i.is_overdue(self.today)
     }
@@ -239,6 +248,7 @@ async fn list(
         .into_iter()
         .filter(|i| !excluded.contains(i))
         .collect();
+    let held = mass_pay::open_members(&state.pool, tenant.id, client.client_id).await?;
     let title = ctx.t("client.invoices.title");
     setup(
         &mut ctx,
@@ -255,6 +265,7 @@ async fn list(
         statuses,
         today: Utc::now().date_naive(),
         selectable,
+        held,
     })
 }
 
@@ -336,6 +347,9 @@ struct InvoicePage {
     overdue: bool,
     /// Set when this is a mass payment's combined invoice.
     mass: Option<MassPayment>,
+    /// `(id, number)` of the combined invoice of an open mass payment that
+    /// pays this invoice: no payment of its own is offered meanwhile.
+    combined: Option<(String, String)>,
 }
 crate::page!(InvoicePage);
 
@@ -471,6 +485,20 @@ async fn pay_box(
     }))
 }
 
+/// The open combined invoice that pays `invoice` (a mass payment member).
+async fn held_by(
+    state: &AppState,
+    tenant: &Tenant,
+    invoice: &InvoiceRow,
+) -> AppResult<Option<InvoiceRow>> {
+    let Some(mp) = mass_pay::open_for_member(&state.pool, tenant.id, invoice.id).await? else {
+        return Ok(None);
+    };
+    Ok(invoices::get_invoice(&state.pool, tenant.id, mp.invoice_id)
+        .await?
+        .filter(|c| c.status.is_open()))
+}
+
 async fn show(
     State(state): State<AppState>,
     tenant: Tenant,
@@ -483,7 +511,12 @@ async fn show(
     fresh_rates(&state, &tenant, &client).await?;
     let d = own_invoice(&state, &tenant, &client, &id).await?;
     let txns = payments::invoice_transactions(&state.pool, tenant.id, d.invoice.id).await?;
-    let pay = pay_box(&state, &tenant, &ctx, &client, &d.invoice).await?;
+    let combined = held_by(&state, &tenant, &d.invoice).await?;
+    let pay = if combined.is_some() {
+        None
+    } else {
+        pay_box(&state, &tenant, &ctx, &client, &d.invoice).await?
+    };
     let number = invoice_number(&d.invoice);
     let title = ctx.tv("client.invoices.detail_title", "number", &number);
     let crumbs = vec![
@@ -516,6 +549,7 @@ async fn show(
         snapshot,
         overdue,
         mass,
+        combined: combined.map(|c| (c.id.to_string(), invoice_number(&c))),
     })?;
     Ok(no_store(with_csp(
         &state,
@@ -588,6 +622,13 @@ async fn pay(
         return Ok(flash::redirect(
             &back,
             SetFlash::info(ctx.t("client.invoices.nothing_due")),
+        ));
+    }
+    // Paid through the combined invoice of its open mass payment.
+    if let Some(c) = held_by(&state, &tenant, &d.invoice).await? {
+        return Ok(flash::redirect(
+            &ctx.url(format!("/client/invoices/{}", c.id)),
+            SetFlash::info(ctx.t("client.invoices.mass_member_pay")),
         ));
     }
     if method == "credit" {
@@ -734,6 +775,7 @@ pub async fn payment_response(
         String::new(),
     );
     let mut csp: Vec<(&str, String)> = Vec::new();
+    let mut code = String::new();
     match started.session {
         CheckoutSession::Redirect { url, .. } => {
             if origin_of(&url).is_none() {
@@ -781,9 +823,15 @@ pub async fn payment_response(
             csp.push(("connect-src", "'self' https:".into()));
             csp.push(("form-action", "'self' https:".into()));
         }
-        CheckoutSession::Offline { instructions } => {
+        CheckoutSession::Offline {
+            instructions,
+            reference,
+        } => {
             mode = "offline";
             html = crate::markdown::render(&instructions);
+            // The one code the customer writes in the transfer description
+            // (not the attempt's internal reference).
+            code = reference.unwrap_or_default();
         }
     }
     let title = ctx.tv("client.pay.title", "number", &number);
@@ -794,7 +842,7 @@ pub async fn payment_response(
         invoice_id: invoice.id.to_string(),
         number,
         amount,
-        reference: started.reference.clone(),
+        reference: code,
         action,
         method,
         fields,
@@ -919,7 +967,12 @@ async fn overview(
         title.clone(),
         vec![Crumb::current(title)],
     );
-    let limits = hos_billing::funds::FundsLimits::load(&state.pool, tenant.id).await?;
+    // The limits are base-currency settings: shown in the account's
+    // currency, converted like prices.
+    let limits = {
+        let mut conn = state.pool.acquire().await?;
+        hos_billing::funds::FundsLimits::load_in(&mut conn, tenant.id, c.currency).await?
+    };
     let funds_hint = ctx.tv2(
         "client.billing.funds_limits",
         "min",
@@ -1132,6 +1185,11 @@ async fn add_funds(
             SetFlash::error(ctx.t("client.billing.amount_invalid")),
         ));
     };
+    // The limits in the account's currency, with a message the client can
+    // act on (the billing layer checks the same again).
+    if let Some(problem) = funds_problem(&state, &tenant, &client, amount).await? {
+        return Ok(flash::redirect(&back, SetFlash::error(problem.text(&ctx))));
+    }
     let res = state
         .billing
         .order_add_funds(tenant.id, client.client_id, amount)
@@ -1158,6 +1216,55 @@ async fn add_funds(
             None => Err(e.into()),
         },
     }
+}
+
+/// A refused top-up, with the amounts in the account's currency.
+struct FundsRefusal {
+    problem: hos_billing::funds::FundsProblem,
+    currency: Currency,
+}
+
+impl FundsRefusal {
+    fn text(&self, ctx: &PageCtx) -> String {
+        use hos_billing::funds::FundsProblem;
+        match self.problem {
+            FundsProblem::Range { min, max } => ctx.tv2(
+                "client.billing.funds_range",
+                "min",
+                ctx.money_in(&min, &self.currency),
+                "max",
+                ctx.money_in(&max, &self.currency),
+            ),
+            FundsProblem::BalanceCap { cap } => ctx.tv(
+                "client.billing.funds_cap",
+                "cap",
+                ctx.money_in(&cap, &self.currency),
+            ),
+        }
+    }
+}
+
+/// Why a top-up of `amount` (in the account's currency) is refused, if it is.
+async fn funds_problem(
+    state: &AppState,
+    tenant: &Tenant,
+    client: &CurrentClient,
+    amount: Decimal,
+) -> AppResult<Option<FundsRefusal>> {
+    let mut conn = state.pool.acquire().await?;
+    let Some(c) = clients::get_client(&mut *conn, tenant.id, client.client_id).await? else {
+        return Ok(None);
+    };
+    let limits = hos_billing::funds::FundsLimits::load_in(&mut conn, tenant.id, c.currency).await?;
+    let balance = payments::credit_balance(&mut *conn, tenant.id, c.id, c.currency).await?
+        + payments::open_topups_total(&mut *conn, tenant.id, c.id, c.currency).await?;
+    let amount = hos_core::money::Money::new(amount, c.currency)
+        .round()
+        .amount;
+    Ok(limits.problem(amount, balance).map(|problem| FundsRefusal {
+        problem,
+        currency: c.currency,
+    }))
 }
 
 #[derive(Template)]

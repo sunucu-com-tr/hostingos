@@ -51,6 +51,7 @@ use serde_json::{Map, Value, json};
 use sqlx::PgConnection;
 
 use crate::jobs::{self, PollVmTaskPayload, VmTaskPurpose};
+use crate::notify::StaffText;
 use crate::secrets;
 use crate::settings::BillingSettings;
 use crate::{Billing, BillingResult};
@@ -347,6 +348,36 @@ fn expiry_after_years(from: chrono::DateTime<Utc>, years: i16) -> chrono::DateTi
     from.checked_add_months(Months::new(months)).unwrap_or(from)
 }
 
+/// Manual setup reason: the product has no provisioning module.
+pub const MANUAL_NO_MODULE: &str = "no_module";
+/// Manual setup reason: the product is set to manual setup (`auto_setup`).
+pub const MANUAL_PRODUCT: &str = "manual_product";
+/// Manual setup reason prefix: the product's integration (category after
+/// the colon) does not provision services.
+pub const MANUAL_NOT_PROVISIONING: &str = "not_provisioning:";
+
+/// A manual setup reason code ([`MANUAL_NO_MODULE`] …) for staff, in both
+/// languages; older free-text reasons as they are.
+pub fn manual_reason_text(why: &str) -> StaffText {
+    match why {
+        MANUAL_NO_MODULE | "no provisioning module" => StaffText::new(
+            "Ürüne bağlı bir kurulum modülü yok.",
+            "The product has no provisioning module.",
+        ),
+        MANUAL_PRODUCT => StaffText::new(
+            "Ürün elle kurulacak şekilde ayarlı.",
+            "The product is set to manual setup.",
+        ),
+        other => match other.strip_prefix(MANUAL_NOT_PROVISIONING) {
+            Some(category) => StaffText::new(
+                format!("Ürünün entegrasyonu ({category}) hizmet kurmaz."),
+                format!("The product's integration ({category}) does not provision services."),
+            ),
+            None => StaffText::same(other),
+        },
+    }
+}
+
 impl Billing {
     async fn product_of(
         &self,
@@ -395,7 +426,7 @@ impl Billing {
         };
         let result = match loaded {
             None => {
-                self.queue_manual(tenant_id, &svc, &product, "no provisioning module", ctx)
+                self.queue_manual(tenant_id, &svc, &product, MANUAL_NO_MODULE, ctx)
                     .await
             }
             Some(Err(e)) => Err(e),
@@ -413,7 +444,7 @@ impl Billing {
                         tenant_id,
                         &svc,
                         &product,
-                        &format!("{other} integrations do not provision services"),
+                        &format!("{MANUAL_NOT_PROVISIONING}{other}"),
                         ctx,
                     )
                     .await
@@ -494,11 +525,17 @@ impl Billing {
             &mut tx,
             tenant_id,
             "service.provisioning_failed",
-            &format!(
-                "Provisioning failed for {}",
-                svc.domain.as_deref().unwrap_or("a service")
+            &StaffText::new(
+                format!(
+                    "Kurulum başarısız: {}",
+                    svc.domain.as_deref().unwrap_or("bir hizmet")
+                ),
+                format!(
+                    "Provisioning failed for {}",
+                    svc.domain.as_deref().unwrap_or("a service")
+                ),
             ),
-            Some(reason),
+            Some(&StaffText::same(reason)),
             Some(&format!("/admin/services/{service_id}")),
             &json!({"service_id": service_id}),
         )
@@ -525,28 +562,47 @@ impl Billing {
         ctx: RunContext,
     ) -> BillingResult<ProvisionOutcome> {
         let mut tx = self.pool().begin().await?;
-        let Some(cur) = billing_support::lock_service(&mut tx, tenant_id, svc.id).await? else {
-            return Err(CoreError::not_found("service", svc.id));
+        let out = self
+            .queue_manual_in(&mut tx, tenant_id, svc.id, product, why, ctx)
+            .await?;
+        tx.commit().await?;
+        Ok(out)
+    }
+
+    /// [`Billing::queue_manual`] inside the caller's transaction. `why` is a
+    /// reason code (`no_module`, `manual_product`,
+    /// `not_provisioning:<category>`; [`manual_reason_text`]).
+    pub(crate) async fn queue_manual_in(
+        &self,
+        conn: &mut PgConnection,
+        tenant_id: TenantId,
+        service_id: ServiceId,
+        product: &ProductRow,
+        why: &str,
+        ctx: RunContext,
+    ) -> BillingResult<ProvisionOutcome> {
+        let Some(cur) = billing_support::lock_service(&mut *conn, tenant_id, service_id).await?
+        else {
+            return Err(CoreError::not_found("service", service_id));
         };
         if !matches!(cur.status, ServiceStatus::Pending | ServiceStatus::Failed) {
-            tx.commit().await?;
             return Ok(ProvisionOutcome::Skipped {
                 reason: format!("service is {}", cur.status),
             });
         }
         services::transition_service(
-            &mut *tx,
+            &mut *conn,
             tenant_id,
-            svc.id,
+            service_id,
             cur.status,
             ServiceStatus::Provisioning,
             None,
         )
         .await?;
         services::update_provisioning(
-            &mut *tx,
+            &mut *conn,
             tenant_id,
-            svc.id,
+            service_id,
             &ProvisioningUpdate {
                 module_data: Some(json!({"manual": true, "manual_reason": why})),
                 ..Default::default()
@@ -554,9 +610,9 @@ impl Billing {
         )
         .await?;
         services::log_event(
-            &mut *tx,
+            &mut *conn,
             tenant_id,
-            svc.id,
+            service_id,
             &NewServiceEvent {
                 from_status: Some(cur.status),
                 to_status: Some(ServiceStatus::Provisioning),
@@ -565,16 +621,18 @@ impl Billing {
         )
         .await?;
         self.notify_staff(
-            &mut tx,
+            conn,
             tenant_id,
             "service.manual_setup",
-            &format!("{} needs manual setup", product.name),
-            Some(why),
-            Some(&format!("/admin/services/{}", svc.id)),
-            &json!({"service_id": svc.id}),
+            &StaffText::new(
+                format!("{} elle kurulum bekliyor", product.name),
+                format!("{} needs manual setup", product.name),
+            ),
+            Some(&manual_reason_text(why)),
+            Some(&format!("/admin/services/{service_id}")),
+            &json!({"service_id": service_id}),
         )
         .await?;
-        tx.commit().await?;
         Ok(ProvisionOutcome::Manual)
     }
 
@@ -1451,8 +1509,22 @@ impl Billing {
             &mut conn,
             tenant_id,
             "domain.manual_action",
-            &format!("{} needs manual {what}", d.name),
-            Some("No registrar integration is configured for this TLD."),
+            &StaffText::new(
+                format!(
+                    "{} için elle {} gerekiyor",
+                    d.name,
+                    if what == "transfer" {
+                        "transfer"
+                    } else {
+                        "kayıt"
+                    }
+                ),
+                format!("{} needs manual {what}", d.name),
+            ),
+            Some(&StaffText::new(
+                "Bu uzantı için tanımlı bir alan adı kayıt firması entegrasyonu yok.",
+                "No registrar integration is configured for this TLD.",
+            )),
             Some(&format!("/admin/domains/{}", d.id)),
             &json!({"domain_id": d.id, "action": what}),
         )
@@ -1495,8 +1567,19 @@ impl Billing {
             &mut tx,
             tenant_id,
             "domain.failed",
-            &format!("Domain {what} failed for {}", d.name),
-            Some(&reason),
+            &StaffText::new(
+                format!(
+                    "{} alan adı {} başarısız",
+                    d.name,
+                    if what == "transfer" {
+                        "transferi"
+                    } else {
+                        "kaydı"
+                    }
+                ),
+                format!("Domain {what} failed for {}", d.name),
+            ),
+            Some(&StaffText::same(reason.clone())),
             Some(&format!("/admin/domains/{}", d.id)),
             &json!({"domain_id": d.id, "action": what}),
         )

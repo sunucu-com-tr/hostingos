@@ -646,26 +646,30 @@ pub struct GroupRevenueRow {
     pub line_count: i64,
 }
 
-/// Paid invoice lines grouped by the product group of their service.
+/// Paid invoice lines grouped by the product group of the product they were
+/// sold under ([`super::reports::LINE_PRODUCT_SQL`]); credit lines excluded.
 pub async fn revenue_by_product_group(
     db: impl PgExecutor<'_>,
     tenant_id: TenantId,
     from: DateTime<Utc>,
     to: DateTime<Utc>,
 ) -> DbResult<Vec<GroupRevenueRow>> {
-    Ok(sqlx::query_as::<_, GroupRevenueRow>(
+    Ok(sqlx::query_as::<_, GroupRevenueRow>(&format!(
         "select g.name as group_name,
                 (g.id is null and (ii.domain_id is not null or ii.item_type = 'domain')) as is_domain,
                 i.currency, sum(ii.amount) as amount, count(*) as line_count
          from invoice_items ii
-         join invoices i on i.id = ii.invoice_id
-         left join services s on s.id = ii.service_id
-         left join products p on p.id = s.product_id
-         left join product_groups g on g.id = p.group_id
+         join invoices i on i.tenant_id = ii.tenant_id and i.id = ii.invoice_id
+         left join services s on s.tenant_id = ii.tenant_id and s.id = ii.service_id
+         left join lateral ({}) lp on true
+         left join products p on p.tenant_id = i.tenant_id and p.id = lp.product_id
+         left join product_groups g on g.tenant_id = i.tenant_id and g.id = p.group_id
          where i.tenant_id = $1 and i.status in ('paid', 'partially_refunded')
            and i.paid_at >= $2 and i.paid_at < $3
+           and ii.item_type <> 'credit'
          group by g.id, g.name, 2, i.currency order by amount desc",
-    )
+        super::reports::LINE_PRODUCT_SQL
+    ))
     .bind(tenant_id)
     .bind(from)
     .bind(to)

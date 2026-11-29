@@ -36,13 +36,16 @@ use serde_json::json;
 
 const SECRET: &str = "whsec_fx_test_0123456789abcdef";
 
-fn d(s: &str) -> Decimal {
+pub(crate) fn d(s: &str) -> Decimal {
     s.parse().expect("decimal")
 }
 
 /// A test company whose base currency is TRY, with USD following the
 /// bulletin (`USD` = `lira_per_usd`, margin `margin`) of the returned source.
-async fn fx_app(lira_per_usd: &str, margin: &str) -> Option<(TestApp, Arc<StaticRates>)> {
+pub(crate) async fn fx_app(
+    lira_per_usd: &str,
+    margin: &str,
+) -> Option<(TestApp, Arc<StaticRates>)> {
     let app = TestApp::new().await?;
     let base = hos_db::repo::fx::base_currency(app.pool(), app.tenant_id)
         .await
@@ -56,7 +59,7 @@ async fn fx_app(lira_per_usd: &str, margin: &str) -> Option<(TestApp, Arc<Static
 
 /// A bulletin: USD at `lira_per_usd`, EUR (also automatic in a new
 /// company) at a fixed 45 lira.
-fn bulletin(lira_per_usd: &str) -> Vec<(Currency, Decimal)> {
+pub(crate) fn bulletin(lira_per_usd: &str) -> Vec<(Currency, Decimal)> {
     vec![(Currency::USD, d(lira_per_usd)), (Currency::EUR, d("45"))]
 }
 
@@ -84,7 +87,7 @@ async fn usd_rate(app: &TestApp) -> catalog::CurrencyRow {
 }
 
 /// A non-taxable monthly product priced `monthly` (setup `setup`) in TRY.
-async fn product(app: &TestApp, slug: &str, monthly: &str, setup: &str) -> ProductId {
+pub(crate) async fn product(app: &TestApp, slug: &str, monthly: &str, setup: &str) -> ProductId {
     let group = catalog::create_product_group(
         app.pool(),
         app.tenant_id,
@@ -121,7 +124,7 @@ async fn product(app: &TestApp, slug: &str, monthly: &str, setup: &str) -> Produ
 }
 
 /// A client account in `currency` with a signed-in-able owner.
-async fn client(app: &TestApp, label: &str, currency: Currency) -> (ClientId, String) {
+pub(crate) async fn client(app: &TestApp, label: &str, currency: Currency) -> (ClientId, String) {
     let email = format!("{label}-{}@client.test", uuid::Uuid::now_v7().simple());
     let (_u, client, email) = owner_with_email(app, label, &email).await;
     sqlx::query("update clients set currency = $3 where tenant_id = $1 and id = $2")
@@ -135,7 +138,7 @@ async fn client(app: &TestApp, label: &str, currency: Currency) -> (ClientId, St
 }
 
 /// Orders `product` monthly for `client` in its currency; the unpaid invoice.
-async fn order(
+pub(crate) async fn order(
     app: &TestApp,
     client: ClientId,
     currency: Currency,
@@ -177,14 +180,14 @@ async fn order(
         .expect("checkout")
 }
 
-async fn invoice(app: &TestApp, id: InvoiceId) -> invoices::InvoiceRow {
+pub(crate) async fn invoice(app: &TestApp, id: InvoiceId) -> invoices::InvoiceRow {
     invoices::get_invoice(app.pool(), app.tenant_id, id)
         .await
         .unwrap()
         .expect("invoice")
 }
 
-async fn gateway(app: &TestApp) -> IntegrationId {
+pub(crate) async fn gateway(app: &TestApp) -> IntegrationId {
     app.state
         .billing
         .registry()
@@ -206,7 +209,7 @@ async fn gateway(app: &TestApp) -> IntegrationId {
         .id
 }
 
-async fn refresh(app: &TestApp) -> hos_billing::fx::RefreshReport {
+pub(crate) async fn refresh(app: &TestApp) -> hos_billing::fx::RefreshReport {
     app.state
         .billing
         .refresh_rates(app.tenant_id)

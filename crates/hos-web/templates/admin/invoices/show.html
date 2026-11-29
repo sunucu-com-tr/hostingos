@@ -69,7 +69,7 @@
       <thead><tr><th>{{ t("admin.common.date") }}</th><th>{{ t("admin.transactions.col_gateway") }}</th><th>{{ t("admin.transactions.col_kind") }}</th><th class="num">{{ t("admin.common.amount") }}</th><th>{{ t("admin.common.status") }}</th><th class="actions"></th></tr></thead>
       <tbody>
       {%- for v in txs %}
-      <tr><td>{{ datetime(v.tx.occurred_at) }}</td><td>{{ v.tx.gateway }}{% match v.tx.gateway_txn_id %}{% when Some(r) %}<span class="sub mono">{{ r }}</span>{% when None %}{% endmatch %}</td>
+      <tr><td>{{ datetime(v.tx.occurred_at) }}</td><td>{{ gateway_name(v.tx.gateway) }}{% match v.tx.gateway_txn_id %}{% when Some(r) %}<span class="sub mono">{{ r }}</span>{% when None %}{% endmatch %}</td>
         <td>{{ lbl("admin.transactions.kinds", v.tx.kind.as_str()) }}</td><td class="num">{{ m(v.tx.amount, v.tx.currency) }}</td><td>{{ sbadge(v.tx.status.as_str()) }}</td>
         <td class="actions">{% if !v.refundable.is_zero() && can("billing.manage") %}<button type="button" class="btn btn--ghost btn--sm" data-dialog-open="dlg-refund-{{ v.tx.id }}">{{ t("admin.invoices.refund") }}</button>{% endif %}</td></tr>
       {%- for rf in v.refunds %}
@@ -85,7 +85,7 @@
     {% call ui::card(t("admin.invoices.billed_to")) %}
     <p><strong>{{ client.display_name() }}</strong><br><span class="muted">{{ client.email }}</span></p>
     <p class="small muted">{{ o(client.address_line1) }} {{ o(client.city) }} {{ client.country_code }}<br>{{ o(client.tax_office) }} {{ o(client.tax_number) }}</p>
-    <dl class="kv mt-4"><dt>{{ t("admin.clients.stat_credit") }}</dt><dd>{{ m(credit, inv.currency) }}</dd><dt>{{ t("admin.invoices.reminders") }}</dt><dd>{{ inv.reminder_count }} · {{ dtopt(inv.last_reminder_at) }}</dd><dt>{{ t("admin.invoices.paid_at") }}</dt><dd>{{ dtopt(inv.paid_at) }}</dd></dl>
+    <dl class="kv mt-4"><dt>{{ t("admin.clients.stat_credit") }}</dt><dd>{{ m(credit, inv.currency) }}</dd><dt>{{ t("admin.invoices.reminders") }}</dt><dd>{{ inv.reminder_count }} · {{ dtopt(inv.last_reminder_at) }}</dd><dt>{{ t("admin.invoices.paid_at") }}</dt><dd>{{ dtopt(inv.paid_at) }}</dd>{% if !transfer_codes.is_empty() %}<dt>{{ t("admin.invoices.transfer_code") }}</dt><dd>{% for c in transfer_codes %}<span class="mono">{{ c }}</span>{% if !loop.last %}<br>{% endif %}{% endfor %}<span class="sub small">{{ t("admin.invoices.transfer_code_hint") }}</span></dd>{% endif %}</dl>
     {% endcall %}
     {%- if let Some(ep) = einvoice %}{% include "admin/einvoice/_panel.html" %}{% endif %}
     {%- if can("billing.manage") %}
@@ -124,7 +124,7 @@
   <div class="field"><label class="field__label" for="pm">{{ t("admin.invoices.method") }}</label>
     <select class="select" id="pm" name="method"><option value="bank_transfer">{{ t("admin.invoices.method_bank") }}</option><option value="cash">{{ t("admin.invoices.method_cash") }}</option><option value="manual">{{ t("admin.invoices.method_manual") }}</option></select></div>
   <div class="field"><label class="field__label" for="pi">{{ t("admin.invoices.gateway") }}</label>
-    <select class="select" id="pi" name="integration_id"><option value="">—</option>{% for g in gateways %}<option value="{{ g.id }}">{{ g.name }}</option>{% endfor %}</select></div>
+    <select class="select" id="pi" name="integration_id"><option value="">—</option>{% for g in gateways %}<option value="{{ g.id }}"{% if inv.payment_integration_id == Some(g.id.clone()) %} selected{% endif %}>{{ g.name }}</option>{% endfor %}</select></div>
   {% call ui::field("reference", t("admin.invoices.reference"), "", hint=t("admin.invoices.reference_hint")) %}{% endcall %}
   {% call ui::field("note", t("admin.common.notes"), "") %}{% endcall %}
   {%- if !credit.is_zero() %}{% call ui::checkbox("use_credit", tv("admin.invoices.use_credit", "amount", m(credit, inv.currency))) %}{% endcall %}{% endif %}

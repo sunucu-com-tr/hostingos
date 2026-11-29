@@ -77,9 +77,34 @@ fn to_hit(ctx: &PageCtx, h: SearchHit) -> Hit {
         "transaction_client" => ("/admin/clients/", "credit-card"),
         _ => ("/admin/support/tickets/", "life-buoy"),
     };
-    let subtitle = h.subtitle.unwrap_or_default();
+    let subtitle = h.subtitle.clone().unwrap_or_default();
+    let money = match (h.amount, h.currency) {
+        (Some(a), Some(c)) => ctx.money_in(&a, &c),
+        _ => String::new(),
+    };
+    let status = h
+        .status
+        .as_deref()
+        .map(|s| ctx.lbl("admin.status", s))
+        .unwrap_or_default();
     let subtitle = match h.kind.as_str() {
         "order" | "domain" | "ticket" => ctx.lbl("admin.status", &subtitle),
+        // "Ödendi · 3.589,24 ₺"
+        "invoice" => [status, money]
+            .into_iter()
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<_>>()
+            .join(" · "),
+        // "Ödeme · 3.589,24 ₺ · Başarılı"
+        "transaction" | "transaction_client" => [
+            ctx.lbl("admin.transactions.kinds", &subtitle),
+            money,
+            status,
+        ]
+        .into_iter()
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join(" · "),
         _ => subtitle,
     };
     Hit {
@@ -113,6 +138,59 @@ fn shortcuts(ctx: &PageCtx, staff: &CurrentStaff, q: &str) -> Vec<Shortcut> {
         .collect()
 }
 
+/// Most recent invoices checked against a bank transfer code typed into
+/// the search.
+const TRANSFER_CODE_SCAN: i64 = 100_000;
+
+/// Invoices whose bank transfer code (`HOS…`, what the customer wrote in
+/// the transfer description) is `term`. The code is derived from the
+/// invoice id, so it is recomputed for the tenant's invoices, and only when
+/// `term` looks like one (check digits) and starts with the prefix of a
+/// bank transfer integration.
+async fn transfer_code_invoices(
+    state: &AppState,
+    tenant: &Tenant,
+    term: &str,
+) -> AppResult<Vec<hos_core::ids::InvoiceId>> {
+    use hos_payments::bank_transfer::{reference_code_for, verify_reference_code};
+    let code: String = term
+        .chars()
+        .filter(char::is_ascii_alphanumeric)
+        .collect::<String>()
+        .to_ascii_uppercase();
+    if code.len() < 8 || !verify_reference_code(&code) {
+        return Ok(Vec::new());
+    }
+    let configs: Vec<serde_json::Value> = hos_db::repo::integrations::list_integrations(
+        &state.pool,
+        tenant.id,
+        Some(hos_core::domain::IntegrationCategory::Gateway),
+    )
+    .await?
+    .into_iter()
+    .filter(|g| g.kind == hos_core::integrations::kinds::BANK_TRANSFER)
+    .map(|g| g.config)
+    .filter(|c| {
+        let probe = hos_core::ids::InvoiceId::new();
+        reference_code_for(c, probe)
+            .is_ok_and(|p| code.starts_with(&p[..p.len().saturating_sub(12)]))
+    })
+    .collect();
+    if configs.is_empty() {
+        return Ok(Vec::new());
+    }
+    let ids = arepo::invoice_ids(&state.pool, tenant.id, TRANSFER_CODE_SCAN).await?;
+    Ok(ids
+        .into_iter()
+        .filter(|id| {
+            configs
+                .iter()
+                .any(|c| reference_code_for(c, *id).is_ok_and(|r| r == code))
+        })
+        .take(5)
+        .collect())
+}
+
 pub(super) async fn search(
     State(state): State<AppState>,
     tenant: Tenant,
@@ -123,7 +201,8 @@ pub(super) async fn search(
 ) -> AppResult<Response> {
     let term = q.q.clone().unwrap_or_default();
     let (hits, shortcuts) = if term.chars().count() >= 2 {
-        let mut hits: Vec<Hit> = arepo::search(&state.pool, tenant.id, &term)
+        let by_code = transfer_code_invoices(&state, &tenant, &term).await?;
+        let mut hits: Vec<Hit> = arepo::search(&state.pool, tenant.id, &term, &by_code)
             .await?
             .into_iter()
             .filter(|h| allowed(&staff, &h.kind))

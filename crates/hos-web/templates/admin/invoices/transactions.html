@@ -34,7 +34,7 @@
   <thead><tr><th>{{ t("admin.common.date") }}</th><th>{{ t("admin.transactions.col_gateway") }}</th><th>{{ t("admin.transactions.col_kind") }}</th><th>{{ t("admin.transactions.col_invoice") }}</th><th class="num">{{ t("admin.common.amount") }}</th><th class="num">{{ t("admin.transactions.col_fee") }}</th><th>{{ t("admin.common.status") }}</th><th scope="col" class="col-actions"><span class="visually-hidden">{{ t("admin.common.actions") }}</span></th></tr></thead>
   <tbody>{% for tx in rows %}<tr>
     <td data-label="{{ t("admin.common.date") }}" class="muted nowrap">{{ datetime(tx.occurred_at) }}</td>
-    <td data-label="{{ t("admin.transactions.col_gateway") }}">{{ tx.gateway }}{% match tx.gateway_txn_id %}{% when Some(r) %}<span class="sub mono">{{ r }}</span>{% when None %}{% endmatch %}</td>
+    <td data-label="{{ t("admin.transactions.col_gateway") }}">{{ gateway_name(tx.gateway) }}{% match tx.gateway_txn_id %}{% when Some(r) %}<span class="sub mono">{{ r }}</span>{% when None %}{% endmatch %}</td>
     <td data-label="{{ t("admin.transactions.col_kind") }}">{{ lbl("admin.transactions.kinds", tx.kind.as_str()) }}</td>
     <td data-label="{{ t("admin.transactions.col_invoice") }}">{% match tx.invoice_id %}{% when Some(i) %}<a href="{{ url("/admin/invoices/" ~ i) }}">{{ t("admin.common.open") }}</a>{% when None %}—{% endmatch %} · <a href="{{ url("/admin/clients/" ~ tx.client_id) }}">{{ t("admin.orders.col_client") }}</a></td>
     <td data-label="{{ t("admin.common.amount") }}" class="num">{{ m(tx.amount, tx.currency) }}</td>
