@@ -545,11 +545,18 @@ mod tests {
             &code[..6],
             code[6..].to_lowercase()
         )));
-        // A single-character change or an adjacent swap is detected. The one
+        // A single-character change of the same kind or an adjacent swap is detected. The one
         // exception is a swap that spells the same digits (letters count as
         // two digits, so "1B" and "B1" are both 111).
         let mut chars: Vec<char> = code.chars().collect();
-        chars[5] = if chars[5] == 'A' { 'B' } else { 'A' };
+        // Same kind of character, so the digit count stays the same (a digit
+        // typed as a letter changes the length and is not always caught).
+        chars[5] = match chars[5] {
+            '1' => '2',
+            c if c.is_ascii_digit() => '1',
+            'A' => 'B',
+            _ => 'A',
+        };
         assert!(!verify_reference_code(&chars.iter().collect::<String>()));
         let mut swapped: Vec<char> = code.chars().collect();
         let digits = |c: char| c.to_digit(36).map(|d| d.to_string()).unwrap_or_default();
