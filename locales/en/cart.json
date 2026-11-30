@@ -74,7 +74,10 @@
   "configure": {
     "add": "Add to cart",
     "addons": "Add-ons",
+    "addons_lead": "Extras billed together with your plan.",
     "cycle": "Billing period",
+    "cycle_lead": "Longer periods cost less per month.",
+    "decrease": "Fewer: {name}",
     "domain": "Domain",
     "domain_existing": "Use a domain I already own",
     "domain_lead": "The domain your service will use.",
@@ -83,16 +86,30 @@
     "domain_register": "Register a new domain",
     "domain_transfer": "Transfer my domain",
     "epp_hint": "Required for transfers.",
+    "hide_summary": "Close summary",
     "hostname": "Hostname",
     "hostname_hint": "A fully qualified name, e.g. vps1.example.com",
+    "included": "Included",
+    "increase": "More: {name}",
     "note": "Prices update as you change the options.",
     "options": "Options",
+    "options_lead": "Shape the plan around what you run on it.",
+    "paid_once": "Paid once",
+    "per_month": "≈ {amount} per month",
+    "plan": "Plan",
+    "plan_current": "Selected",
+    "plan_lead": "Switch plans here; your choices below are kept where they apply.",
+    "plan_no_cycle": "Not offered for this period",
     "server": "Server",
     "server_lead": "Your server's name and an optional SSH key.",
     "setup_fee": "setup {amount}",
+    "show_summary": "Show the order summary",
     "ssh_key": "SSH public key",
     "ssh_key_hint": "Optional. One line in OpenSSH format (ssh-ed25519 …).",
-    "title": "Configure {name}"
+    "then": "then {amount}",
+    "title": "Configure {name}",
+    "unavailable": "Not available for this period",
+    "unit_price": "{price} each"
   },
   "continue": "Continue shopping",
   "coupon": {
@@ -144,6 +161,7 @@
     "transfer_added": "The transfer of {domain} was added to the cart.",
     "updated": "Cart updated."
   },
+  "items_title": "Your items",
   "lead": "Review your order, adjust periods and apply a coupon.",
   "line": {
     "addon": "Add-on",
@@ -155,6 +173,7 @@
     "register": "Registration",
     "renew": "Renewal",
     "renews": "Renews at {amount}",
+    "selected": "Yes",
     "setup": "Setup: {amount}",
     "ssh_key": "SSH key added",
     "transfer": "Transfer",
@@ -163,10 +182,19 @@
       "other": "{count} years"
     }
   },
+  "period_of": "Billing period of {name}",
   "remove": "Remove {name} from the cart",
   "remove_short": "Remove",
   "search_domain": "Search a domain",
   "secure_note": "Payment details are sent to the payment provider over a secure connection.",
+  "steps": {
+    "cart": "Cart",
+    "configure": "Configure",
+    "details": "Account & billing",
+    "done": "completed",
+    "label": "Order steps",
+    "payment": "Payment"
+  },
   "summary": {
     "discount": "Discount",
     "edit": "Edit cart",
@@ -174,6 +202,8 @@
       "one": "/ {count} month",
       "other": "/ {count} months"
     },
+    "renew_excl_tax": "Renewal amounts are before tax.",
+    "setup_fee": "One-time setup",
     "setup_included": "Setup fees (included)",
     "subtotal": "Subtotal",
     "tax_included": "Prices include tax.",

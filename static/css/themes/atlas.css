@@ -643,7 +643,8 @@
     block-size: 0.375rem;
     background: var(--brand);
   }
-  [data-template="atlas"] .price-card > .btn {
+  [data-template="atlas"] .price-card > .btn,
+  [data-template="atlas"] .price-card__actions {
     width: auto;
     margin: 0 var(--space-5) var(--space-5);
   }

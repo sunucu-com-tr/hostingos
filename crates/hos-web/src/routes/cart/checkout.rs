@@ -314,20 +314,6 @@ struct CheckoutPage {
 }
 crate::page!(CheckoutPage);
 
-impl CheckoutPage {
-    fn step_no(&self) -> usize {
-        if self.step == "details" { 2 } else { 1 }
-    }
-
-    fn steps(&self) -> Vec<String> {
-        vec![
-            self.t("cart.checkout.step_account"),
-            self.t("cart.checkout.step_details"),
-            self.t("cart.checkout.step_review"),
-        ]
-    }
-}
-
 /// The terms of service link: the `orders.terms_url` setting, else the
 /// footer's terms page (empty when the tenant has neither).
 fn terms_link(ctx: &PageCtx) -> String {
@@ -514,16 +500,6 @@ struct ReviewPage {
     credit_note: String,
 }
 crate::page!(ReviewPage);
-
-impl ReviewPage {
-    fn steps(&self) -> Vec<String> {
-        vec![
-            self.t("cart.checkout.step_account"),
-            self.t("cart.checkout.step_details"),
-            self.t("cart.checkout.step_review"),
-        ]
-    }
-}
 
 /// Payment choices for an amount: usable gateways plus account credit when
 /// it covers everything.

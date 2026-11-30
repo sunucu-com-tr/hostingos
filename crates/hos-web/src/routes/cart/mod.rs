@@ -429,7 +429,9 @@ pub struct LineView {
     pub child: bool,
     /// Title.
     pub title: String,
-    /// Small print (options, hostname, domain…).
+    /// Chosen configurable options `(name, value)`, localized.
+    pub specs: Vec<(String, String)>,
+    /// Small print (hostname, domain, SSH key…).
     pub details: Vec<String>,
     /// Selected cycle / years value.
     pub selected: String,
@@ -469,6 +471,13 @@ pub struct TotalsView {
     pub prices_include_tax: bool,
     /// Raw total is zero.
     pub free: bool,
+    /// Per-month equivalent of the renewal when everything renews on one
+    /// period longer than a month ("≈ 89,90 ₺ aylık"); empty otherwise.
+    pub per_month: String,
+    /// Currency code of the amounts.
+    pub currency: String,
+    /// The rows above list setup fees and the discount (configurator).
+    pub itemized: bool,
 }
 
 /// The cart as shown.
@@ -616,6 +625,19 @@ pub fn totals_view(ctx: &PageCtx, q: &Quote) -> TotalsView {
             .collect(),
         prices_include_tax: q.prices_include_tax,
         free: q.total.is_zero(),
+        per_month: match q.recurring.as_slice() {
+            [r] if r.months > 1 && !r.amount.is_zero() => ctx.tv(
+                "cart.configure.per_month",
+                "amount",
+                ctx.money_in(
+                    &(r.amount / rust_decimal::Decimal::from(r.months)).round_dp(2),
+                    &cur,
+                ),
+            ),
+            _ => String::new(),
+        },
+        currency: cur.as_str().to_owned(),
+        itemized: false,
     }
 }
 
@@ -653,6 +675,7 @@ async fn line_view(
 ) -> AppResult<LineView> {
     let it = &l.item;
     let mut details = Vec::new();
+    let mut specs = Vec::new();
     let mut choices = Vec::new();
     let mut choice_field = "";
     let mut selected = String::new();
@@ -694,16 +717,30 @@ async fn line_view(
             {
                 details.push(ctx.t("cart.line.ssh_key"));
             }
-            if let Some(q) = q {
-                for c in &q.config_options {
-                    if c.quantity > 1 {
-                        details.push(format!(
-                            "{}: {} × {}",
-                            c.option_name, c.quantity, c.value_label
-                        ));
-                    } else {
-                        details.push(format!("{}: {}", c.option_name, c.value_label));
+            if let Some(q) = q.filter(|q| !q.config_options.is_empty()) {
+                let options = match it.product_id {
+                    Some(pid) => {
+                        catalog::product_config_options(
+                            &mut *state.pool.acquire().await?,
+                            tenant.id,
+                            pid,
+                            cur,
+                        )
+                        .await?
                     }
+                    None => Vec::new(),
+                };
+                let names = configure::OptionNames::new(ctx, &options);
+                for c in names.in_order(&q.config_options) {
+                    let (name, value) = names.describe(c);
+                    specs.push((
+                        name,
+                        if value.is_empty() {
+                            ctx.t("cart.line.selected")
+                        } else {
+                            value
+                        },
+                    ));
                 }
             }
             (
@@ -790,6 +827,7 @@ async fn line_view(
         id: it.id.to_string(),
         child: it.parent_item_id.is_some(),
         title,
+        specs,
         details,
         selected,
         choices,

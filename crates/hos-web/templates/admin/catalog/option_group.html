@@ -8,7 +8,27 @@
 <div class="stack-lg">
 {%- for o in options %}
 {% call ui::card(o.name.clone(), lbl("admin.options.types", o.option_type.as_str())) %}
-  {%- if !o.module_key.is_empty() %}<p class="small muted">{{ t("admin.options.module_key") }}: <span class="mono">{{ o.module_key }}</span></p>{% endif %}
+  <p class="small muted">{{ icon(o.shown_icon) }} {% if !o.module_key.is_empty() %}{{ t("admin.options.module_key") }}: <span class="mono">{{ o.module_key }}</span>{% endif %}{% if o.option_type == "quantity" %} · {{ t("admin.options.bounds") }}: <span class="mono">{{ o.min_quantity }}–{% if o.max_quantity > 0 %}{{ o.max_quantity }}{% else %}∞{% endif %}{% if !o.unit.is_empty() %} {{ o.unit }}{% endif %}</span>{% endif %}</p>
+  {%- if !o.description.is_empty() %}<p class="small">{{ o.description }}</p>{% endif %}
+  <details class="mt-2"><summary>{{ t("admin.options.edit_option") }}</summary>
+  <form class="stack mt-2" method="post" action="{{ url("/admin/catalog/options/" ~ group.id ~ "/options/" ~ o.id) }}">
+    {% call ui::csrf() %}{% endcall %}
+    <div class="form-grid">
+      <div class="field"><label class="field__label" for="on-{{ o.id }}">{{ t("admin.common.name") }}</label><input class="input" id="on-{{ o.id }}" name="name" value="{{ o.name }}" required maxlength="120"></div>
+      <div class="field"><label class="field__label" for="oi-{{ o.id }}">{{ t("admin.options.icon") }}</label><input class="input mono" id="oi-{{ o.id }}" name="icon" value="{{ o.icon }}" placeholder="{{ o.shown_icon }}" maxlength="40" aria-describedby="oi-{{ o.id }}-hint"><p class="field__hint" id="oi-{{ o.id }}-hint">{{ t("admin.options.icon_hint") }}</p></div>
+      <div class="field"><label class="field__label" for="os-{{ o.id }}">{{ t("admin.options.sort_order") }}</label><input class="input input--sm" id="os-{{ o.id }}" name="sort_order" type="number" value="{{ o.sort_order }}"></div>
+    </div>
+    <div class="field"><label class="field__label" for="od-{{ o.id }}">{{ t("admin.options.description") }}</label><input class="input" id="od-{{ o.id }}" name="description" value="{{ o.description }}" maxlength="300" aria-describedby="od-{{ o.id }}-hint"><p class="field__hint" id="od-{{ o.id }}-hint">{{ t("admin.options.description_hint") }}</p></div>
+    {%- if o.option_type == "quantity" %}
+    <div class="form-grid">
+      <div class="field"><label class="field__label" for="ou-{{ o.id }}">{{ t("admin.options.unit") }}</label><input class="input" id="ou-{{ o.id }}" name="unit" value="{{ o.unit }}" maxlength="20" placeholder="GB"></div>
+      <div class="field"><label class="field__label" for="omin-{{ o.id }}">{{ t("admin.options.min_quantity") }}</label><input class="input input--sm" id="omin-{{ o.id }}" name="min_quantity" type="number" min="0" value="{{ o.min_quantity }}"></div>
+      <div class="field"><label class="field__label" for="omax-{{ o.id }}">{{ t("admin.options.max_quantity") }}</label><input class="input input--sm" id="omax-{{ o.id }}" name="max_quantity" type="number" min="0" value="{{ o.max_quantity }}" aria-describedby="omax-{{ o.id }}-hint"><p class="field__hint" id="omax-{{ o.id }}-hint">{{ t("admin.options.max_quantity_hint") }}</p></div>
+    </div>
+    {%- endif %}
+    <div class="btn-row"><button class="btn btn--primary btn--sm" type="submit">{{ t("common.actions.save") }}</button></div>
+  </form>
+  </details>
   <div class="table-wrap"><table class="table table--dense matrix">
     <thead><tr><th>{{ t("admin.options.value_label") }}</th><th>{{ t("admin.options.currency") }}</th>{% for (cv, cl) in cycles %}<th class="num">{{ cl }}</th>{% endfor %}<th class="actions"></th></tr></thead>
     <tbody>
@@ -16,7 +36,7 @@
     {%- for row in v.rows %}
     <tr>
       {%- if loop.first %}
-      <td rowspan="{{ v.rows.len() }}"><strong>{{ v.label }}</strong><span class="sub mono">{{ v.value }}</span></td>
+      <td rowspan="{{ v.rows.len() }}"><strong>{{ v.label }}</strong><span class="sub mono">{{ v.value }}</span>{% if !v.description.is_empty() %}<span class="sub">{{ v.description }}</span>{% endif %}</td>
       {%- endif %}
       <td class="mono">{{ row.currency }}</td>
       {%- for (cycle, price, setup) in row.cells %}<td class="num"><input form="vp-{{ v.id }}" class="input input--sm" name="price_{{ row.currency }}_{{ cycle }}" value="{{ price }}" inputmode="decimal" aria-label="{{ v.label }} {{ row.currency }} {{ cycle }}"><input form="vp-{{ v.id }}" type="hidden" name="setup_{{ row.currency }}_{{ cycle }}" value="{{ setup }}"></td>{% endfor %}
@@ -33,12 +53,28 @@
     </tbody>
   </table></div>
   {%- if !o.values.is_empty() && currencies.len() > 1 %}<p class="field__hint">{{ t("admin.options.price_hint") }}</p>{% endif %}
+  {%- if !o.values.is_empty() %}
+  <details class="mt-4"><summary>{{ t("admin.options.edit_values") }}</summary>
+  <div class="stack mt-2">
+    {%- for v in o.values %}
+    <form class="form-grid" method="post" action="{{ url("/admin/catalog/options/" ~ group.id ~ "/values/" ~ v.id) }}">
+      {% call ui::csrf() %}{% endcall %}
+      <div class="field"><label class="field__label" for="evl-{{ v.id }}">{{ t("admin.options.value_label") }}</label><input class="input" id="evl-{{ v.id }}" name="label" value="{{ v.label }}" required maxlength="120"></div>
+      <div class="field"><label class="field__label" for="evv-{{ v.id }}">{{ t("admin.options.value_value") }}</label><input class="input mono" id="evv-{{ v.id }}" name="value" value="{{ v.value }}" maxlength="200"></div>
+      <div class="field"><label class="field__label" for="evd-{{ v.id }}">{{ t("admin.options.value_description") }}</label><input class="input" id="evd-{{ v.id }}" name="description" value="{{ v.description }}" maxlength="200"></div>
+      <div class="field"><span class="field__label">&nbsp;</span><button class="btn btn--soft btn--sm" type="submit">{{ t("common.actions.save") }}</button></div>
+    </form>
+    {%- endfor %}
+  </div>
+  </details>
+  {%- endif %}
   <details class="mt-4"><summary>{{ t("admin.options.add_value") }}</summary>
   <form class="stack mt-2" method="post" action="{{ url("/admin/catalog/options/" ~ group.id ~ "/options/" ~ o.id ~ "/values") }}">
     {% call ui::csrf() %}{% endcall %}
     <div class="form-grid">
       <div class="field"><label class="field__label" for="vl-{{ o.id }}">{{ t("admin.options.value_label") }}</label><input class="input" id="vl-{{ o.id }}" name="label" required placeholder="4 GB"></div>
       <div class="field"><label class="field__label" for="vv-{{ o.id }}">{{ t("admin.options.value_value") }}</label><input class="input" id="vv-{{ o.id }}" name="value" placeholder="4096"></div>
+      <div class="field"><label class="field__label" for="vd-{{ o.id }}">{{ t("admin.options.value_description") }}</label><input class="input" id="vd-{{ o.id }}" name="description" maxlength="200"></div>
     </div>
     <div class="table-wrap"><table class="table table--dense matrix">
       <thead><tr><th>{{ t("admin.options.currency") }}</th>{% for (cv, cl) in cycles %}<th class="num">{{ cl }}</th>{% endfor %}</tr></thead>
@@ -62,6 +98,11 @@
   {% call ui::field("name", t("admin.common.name"), "", required=true, placeholder="RAM") %}{% endcall %}
   <div class="field"><label class="field__label" for="o-type">{{ t("admin.options.type") }}</label><select class="select" id="o-type" name="option_type">{% for (v, l) in types %}<option value="{{ v }}">{{ l }}</option>{% endfor %}</select></div>
   {% call ui::field("module_key", t("admin.options.module_key"), "", placeholder="memory_mb", hint=t("admin.options.module_key_hint")) %}{% endcall %}
+  {% call ui::field("description", t("admin.options.description"), "", hint=t("admin.options.description_hint")) %}{% endcall %}
+  {% call ui::field("icon", t("admin.options.icon"), "", placeholder="cpu", hint=t("admin.options.icon_hint")) %}{% endcall %}
+  {% call ui::field("unit", t("admin.options.unit"), "", placeholder="GB", hint=t("admin.options.unit_hint")) %}{% endcall %}
+  {% call ui::field("min_quantity", t("admin.options.min_quantity"), "0", kind="number") %}{% endcall %}
+  {% call ui::field("max_quantity", t("admin.options.max_quantity"), "0", kind="number", hint=t("admin.options.max_quantity_hint")) %}{% endcall %}
   <div class="field"><span class="field__label">&nbsp;</span><button class="btn btn--primary" type="submit">{{ icon("plus") }}{{ t("admin.common.create") }}</button></div>
 </form>
 {% endcall %}

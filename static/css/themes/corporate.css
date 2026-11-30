@@ -586,10 +586,12 @@
   [data-template="corporate"] .feature-list .icon {
     color: var(--success);
   }
-  [data-template="corporate"] .price-card > .btn {
+  [data-template="corporate"] .price-card > .btn,
+  [data-template="corporate"] .price-card__actions .btn {
     border-radius: var(--radius);
   }
-  [data-template="corporate"] .price-card > .btn--soft {
+  [data-template="corporate"] .price-card > .btn--soft,
+  [data-template="corporate"] .price-card__actions .btn--soft {
     --btn-bg: transparent;
     --btn-ink: var(--brand-strong);
     --btn-line: var(--brand);

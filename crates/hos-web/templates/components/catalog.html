@@ -11,10 +11,12 @@
 {% endmacro %}
 
 {#- Price card from routes::storefront::ProductCard. Always five rows (name,
-    tagline, prices, features, action) so cards in a .price-grid share row
-    heights (subgrid). All cycle variants sit in one cell (.price-card__prices):
-    switching cycles toggles visibility only. `card.eyebrow` (e.g. the group
-    on the home page) replaces the "popular" ribbon. -#}
+    tagline, prices, features, actions) so cards in a .price-grid share row
+    heights (subgrid). All cycle variants sit in one cell (.price-card__prices,
+    and the order buttons in .price-card__order): switching cycles toggles
+    visibility only, and "Order" opens the configurator with the cycle shown.
+    `card.eyebrow` (e.g. the group on the home page) replaces the "popular"
+    ribbon. -#}
 {% macro price_card(card) %}
 <article class="price-card{% if card.featured && card.eyebrow.is_empty() %} price-card--featured{% endif %}">
   {%- if !card.eyebrow.is_empty() %}<span class="price-card__ribbon price-card__ribbon--quiet">{{ card.eyebrow }}</span>
@@ -39,7 +41,18 @@
   <ul class="feature-list">
     {%- for f in card.features %}<li>{{ icon("check") }}<span>{{ f }}</span></li>{% endfor %}
   </ul>
-  <a class="btn {% if card.featured %}btn--primary{% else %}btn--soft{% endif %} btn--block" href="{{ card.href }}">{{ t("storefront.catalog.details") }}<span class="visually-hidden">: {{ card.name }}</span>{{ icon("arrow-right") }}</a>
+  <div class="price-card__actions">
+    {%- if card.prices.is_empty() %}
+    <a class="btn {% if card.featured %}btn--primary{% else %}btn--soft{% endif %} btn--block" href="{{ card.href }}">{{ t("storefront.catalog.details") }}<span class="visually-hidden">: {{ card.name }}</span>{{ icon("arrow-right") }}</a>
+    {%- else %}
+    <div class="price-card__order">
+      {%- for p in card.prices %}
+      <a class="btn {% if card.featured %}btn--primary{% else %}btn--soft{% endif %} btn--block" data-cycle="{{ p.slot }}" href="{{ url("/cart/configure/") }}{{ card.slug }}?cycle={{ p.cycle.as_str() }}" rel="nofollow">{{ t("storefront.catalog.order") }}<span class="visually-hidden">: {{ card.name }}, {{ cycle(p.cycle) }}</span>{{ icon("arrow-right") }}</a>
+      {%- endfor %}
+    </div>
+    <a class="price-card__more" href="{{ card.href }}">{{ t("storefront.catalog.details") }}<span class="visually-hidden">: {{ card.name }}</span></a>
+    {%- endif %}
+  </div>
 </article>
 {% endmacro %}
 

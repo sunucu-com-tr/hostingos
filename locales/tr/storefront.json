@@ -22,6 +22,7 @@
   },
   "catalog": {
     "billed_annually": "Yıllık {amount} olarak faturalandırılır",
+    "billed_monthly": "Aylık faturalandırılır",
     "compare_caption": "{group} paketlerinin karşılaştırması",
     "compare_lead": "Fiyatlar ve özellikler yan yana.",
     "compare_title": "Paketleri karşılaştırın",
@@ -30,6 +31,7 @@
     "details": "Paketi incele",
     "empty_text": "Yakında yeni paketler eklenecek.",
     "empty_title": "Bu grupta henüz paket yok",
+    "facts_label": "Kategori özeti",
     "feature": "Özellik",
     "feature_n": "Özellik {n}",
     "free": "Ücretsiz",
@@ -37,6 +39,7 @@
     "from_label": "Başlangıç",
     "meta_from": "Aylık {amount} başlayan fiyatlar, otomatik kurulum ve Türkçe destek.",
     "meta_plans": "{group} paketleri: {plans}.",
+    "order": "Sipariş ver",
     "other_groups": "Diğer hizmetlerimiz",
     "plans": {
       "one": "{count} paket",
@@ -46,9 +49,7 @@
     "popular": "Popüler",
     "save_pct": "%{pct} tasarruf",
     "setup": "Kurulum",
-    "setup_fee": "Kurulum ücreti {amount}",
-    "billed_monthly": "Aylık faturalandırılır",
-    "facts_label": "Kategori özeti"
+    "setup_fee": "Kurulum ücreti {amount}"
   },
   "contact": {
     "address": "Adres",

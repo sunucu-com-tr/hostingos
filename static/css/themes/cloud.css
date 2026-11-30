@@ -544,7 +544,7 @@
   [data-template="cloud"] .section--alt .price-card--featured:not(.price-card--featured ~ .price-card--featured) {
     box-shadow: 0 30px 60px -28px var(--card-glow);
   }
-  [data-template="cloud"] .price-card--featured:not(.price-card--featured ~ .price-card--featured) :is(.price-card__name, .price-card__tagline, .price__per, .price__note, .feature-list, .price__amount, .muted) {
+  [data-template="cloud"] .price-card--featured:not(.price-card--featured ~ .price-card--featured) :is(.price-card__name, .price-card__tagline, .price__per, .price__note, .feature-list, .price__amount, .muted, .price-card__more) {
     color: var(--brand-ink);
   }
   [data-template="cloud"] .price-card--featured:not(.price-card--featured ~ .price-card--featured) .feature-list {

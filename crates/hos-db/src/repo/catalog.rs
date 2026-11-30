@@ -944,6 +944,12 @@ pub struct ConfigOptionRow {
     pub sort_order: i32,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+    /// Short help text on the order page (default language; others in
+    /// `translations.<locale>.description`).
+    pub description: Option<String>,
+    /// Icon name from the storefront icon set (`None`: chosen from the
+    /// module key / name).
+    pub icon: Option<String>,
 }
 
 /// A selectable value with its prices (all cycles) in one currency.
@@ -959,6 +965,9 @@ pub struct ConfigValueTag {
     pub label: String,
     pub value: String,
     pub translations: Json,
+    /// Short line under the label on the order page (default language).
+    #[serde(default)]
+    pub description: Option<String>,
     pub prices: Vec<PriceTag>,
     /// Cycles priced in another currency but not in this one. Always empty
     /// since prices are kept only in the base currency (every currency
@@ -1091,6 +1100,76 @@ pub async fn create_config_option_value(
     Ok(id)
 }
 
+/// What the admin form edits on an existing config option: its name, how it
+/// looks on the order page and the quantity bounds.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ConfigOptionDetails {
+    pub name: String,
+    /// Short help text on the order page (`None`: none).
+    pub description: Option<String>,
+    /// Icon name from the storefront icon set (`None`: chosen automatically).
+    pub icon: Option<String>,
+    /// Unit of a quantity option ("GB", "IP").
+    pub unit: Option<String>,
+    pub min_quantity: i32,
+    /// Upper bound of a quantity option (0 = none).
+    pub max_quantity: i32,
+    pub sort_order: i32,
+}
+
+/// Updates an option's name, presentation and quantity bounds; `false` when
+/// no such option.
+pub async fn update_config_option(
+    db: impl PgExecutor<'_>,
+    tenant_id: TenantId,
+    id: ConfigOptionId,
+    d: &ConfigOptionDetails,
+) -> DbResult<bool> {
+    let res = sqlx::query(
+        "update config_options
+            set name = $3, description = $4, icon = $5, unit = $6, min_quantity = $7,
+                max_quantity = $8, sort_order = $9, updated_at = now()
+          where tenant_id = $1 and id = $2",
+    )
+    .bind(tenant_id)
+    .bind(id)
+    .bind(&d.name)
+    .bind(&d.description)
+    .bind(&d.icon)
+    .bind(&d.unit)
+    .bind(d.min_quantity)
+    .bind(d.max_quantity)
+    .bind(d.sort_order)
+    .execute(db)
+    .await?;
+    Ok(res.rows_affected() == 1)
+}
+
+/// Updates a value's label, module value and description; `false` when no
+/// such value.
+pub async fn update_config_option_value(
+    db: impl PgExecutor<'_>,
+    tenant_id: TenantId,
+    id: ConfigOptionValueId,
+    label: &str,
+    value: &str,
+    description: Option<&str>,
+) -> DbResult<bool> {
+    let res = sqlx::query(
+        "update config_option_values
+            set label = $3, value = $4, description = $5, updated_at = now()
+          where tenant_id = $1 and id = $2",
+    )
+    .bind(tenant_id)
+    .bind(id)
+    .bind(label)
+    .bind(value)
+    .bind(description)
+    .execute(db)
+    .await?;
+    Ok(res.rows_affected() == 1)
+}
+
 /// Sets the price of a config option value for one currency / cycle.
 pub async fn set_config_option_price(
     db: impl PgExecutor<'_>,
@@ -1165,6 +1244,7 @@ pub async fn product_config_options(
         "select o.*,
                 coalesce((select json_agg(json_build_object(
                              'id', v.id, 'label', v.label, 'value', v.value, 'translations', v.translations,
+                             'description', v.description,
                              'prices', coalesce((select json_agg(json_build_object(
                                           'billing_cycle', cp.billing_cycle, 'price', cp.price::text,
                                           'setup_fee', cp.setup_fee::text))

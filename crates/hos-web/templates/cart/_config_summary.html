@@ -1,13 +1,27 @@
-{#- Live configuration summary (htmx target #config-summary). -#}
+{#- Live configuration summary (htmx target #config-summary). Rendered alone
+    (`oob`) it also carries the phone bar's total and the screen-reader
+    announcement, swapped out of band. -#}
 {% import "components/ui.html" as ui %}
-<div id="config-summary" class="stack" aria-live="polite">
+<div id="config-summary" class="osum__live">
   {%- if !summary.error.is_empty() %}{% call ui::alert("warning", summary.error) %}{% endcall %}{% endif %}
   {%- if !summary.lines.is_empty() %}
-  <ul class="summary-lines">
-    {%- for (label, amount, child) in summary.lines %}
-    <li{% if *child %} class="summary-lines__child"{% endif %}><span>{{ label }}</span><span>{{ amount }}</span></li>
+  <ul class="osum__lines">
+    {%- for l in summary.lines %}
+    <li class="osum__line osum__line--{{ l.kind }}{% if l.sub %} is-sub{% endif %}">
+      <span class="osum__label">{{ l.label }}{% if !l.detail.is_empty() %}<small>{{ l.detail }}</small>{% endif %}</span>
+      <span class="osum__amount">{% if l.included %}<span class="osum__incl">{{ t("cart.configure.included") }}</span>{% else %}{{ l.amount }}{% endif %}</span>
+    </li>
     {%- endfor %}
   </ul>
   {%- endif %}
   {%- match summary.totals %}{% when Some(tt) %}{% include "cart/_totals.html" %}{% when None %}{% endmatch %}
 </div>
+{%- match summary.totals %}{% when Some(tt) %}
+<p class="visually-hidden" id="cfg-announce" role="status"{% if oob %} hx-swap-oob="innerHTML"{% endif %}>{{ t("cart.summary.total") }}: {{ tt.total }}</p>
+{%- if oob %}
+<span class="cfg-bar__total" id="cfg-bar-total" hx-swap-oob="innerHTML"><strong>{{ tt.total }}</strong>{% if !tt.recurring.is_empty() %}<small>{{ tv("cart.configure.then", "amount", tt.recurring.join(" + ")) }}</small>{% endif %}</span>
+{%- endif %}
+{%- when None %}
+<p class="visually-hidden" id="cfg-announce" role="status"{% if oob %} hx-swap-oob="innerHTML"{% endif %}></p>
+{%- if oob %}<span class="cfg-bar__total" id="cfg-bar-total" hx-swap-oob="innerHTML"><strong>—</strong></span>{% endif %}
+{%- endmatch %}

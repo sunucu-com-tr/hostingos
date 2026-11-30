@@ -1424,8 +1424,40 @@
     border-top: 1px solid var(--line);
     align-content: start;
   }
-  .price-card > .btn {
+  .price-card > .btn,
+  .price-card__actions {
     align-self: end;
+  }
+  /* Order button (one per cycle variant, stacked in one cell like the
+     prices) above a quiet link to the plan page. */
+  .price-card__actions {
+    display: grid;
+    gap: var(--space-3);
+    justify-items: center;
+  }
+  .price-card__order {
+    display: grid;
+    width: 100%;
+  }
+  .price-card__order > * {
+    grid-area: 1 / 1;
+  }
+  .price-card__order > [data-cycle] {
+    visibility: hidden;
+  }
+  .price-card__order > [data-cycle]:first-child {
+    visibility: visible;
+  }
+  .price-card__more {
+    font-size: 0.875rem;
+    font-weight: var(--weight-medium);
+    color: var(--muted);
+    text-decoration: none;
+  }
+  .price-card__more:hover {
+    color: var(--brand-strong);
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
   }
   .price {
     display: flex;
@@ -1458,16 +1490,16 @@
   /* Only the price of the selected cycle is visible (pure CSS switch). All
      variants share one grid cell and toggle visibility, so the cell is as
      tall/wide as the largest one: switching cycles moves nothing. */
-  .js-cycle-scope .price[data-cycle] {
+  .js-cycle-scope :is(.price, .price-card__order > *)[data-cycle] {
     visibility: hidden;
   }
-  .js-cycle-scope:has(.cycle-switch input[value="monthly"]:checked) .price[data-cycle="monthly"],
-  .js-cycle-scope:has(.cycle-switch input[value="annual"]:checked) .price[data-cycle="annual"],
-  .js-cycle-scope .price[data-cycle="fallback"] {
+  .js-cycle-scope:has(.cycle-switch input[value="monthly"]:checked) :is(.price, .price-card__order > *)[data-cycle="monthly"],
+  .js-cycle-scope:has(.cycle-switch input[value="annual"]:checked) :is(.price, .price-card__order > *)[data-cycle="annual"],
+  .js-cycle-scope :is(.price, .price-card__order > *)[data-cycle="fallback"] {
     visibility: visible;
   }
   @supports not selector(:has(*)) {
-    .js-cycle-scope .price[data-cycle="monthly"] {
+    .js-cycle-scope :is(.price, .price-card__order > *)[data-cycle="monthly"] {
       visibility: visible;
     }
   }

@@ -22,6 +22,7 @@
   },
   "catalog": {
     "billed_annually": "Billed {amount} yearly",
+    "billed_monthly": "Billed monthly",
     "compare_caption": "Comparison of {group} plans",
     "compare_lead": "Prices and features side by side.",
     "compare_title": "Compare plans",
@@ -30,6 +31,7 @@
     "details": "View plan",
     "empty_text": "New plans are coming soon.",
     "empty_title": "No plans in this group yet",
+    "facts_label": "Category summary",
     "feature": "Feature",
     "feature_n": "Feature {n}",
     "free": "Free",
@@ -37,6 +39,7 @@
     "from_label": "From",
     "meta_from": "From {amount} per month with automatic setup and real support.",
     "meta_plans": "{group} plans: {plans}.",
+    "order": "Order",
     "other_groups": "Our other services",
     "plans": {
       "one": "{count} plan",
@@ -46,9 +49,7 @@
     "popular": "Popular",
     "save_pct": "Save {pct}%",
     "setup": "Setup",
-    "setup_fee": "Setup fee {amount}",
-    "billed_monthly": "Billed monthly",
-    "facts_label": "Category summary"
+    "setup_fee": "Setup fee {amount}"
   },
   "contact": {
     "address": "Address",

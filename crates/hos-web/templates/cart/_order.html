@@ -1,0 +1,34 @@
+{#- Order flow pieces shared by the configure, cart, checkout and review pages:
+    {% import "cart/_order.html" as order %} -#}
+
+{#- One step of `steps`; `href` links a done step (empty: plain text). -#}
+{% macro step(n, current, label, href="") %}
+<li class="osteps__item{% if n < current %} is-done{% elif n == current %} is-current{% endif %}"{% if n == current %} aria-current="step"{% endif %}>
+  {%- if n < current && !href.is_empty() %}<a class="osteps__link" href="{{ href }}">{% endif %}
+  <span class="osteps__dot" aria-hidden="true">{% if n < current %}{{ icon("check") }}{% else %}{{ n }}{% endif %}</span>
+  <span class="osteps__label">{{ label }}{% if n < current %}<span class="visually-hidden"> ({{ t("cart.steps.done") }})</span>{% endif %}</span>
+  {%- if n < current && !href.is_empty() %}</a>{% endif %}
+</li>
+{% endmacro %}
+
+{#- Progress across the order: 1 configure · 2 cart · 3 account & billing ·
+    4 payment. Earlier steps are done; the cart stays reachable later. -#}
+{% macro steps(current) %}
+<nav class="osteps" aria-label="{{ t("cart.steps.label") }}">
+  <ol>
+    {%- call step(1, current, t("cart.steps.configure")) %}{% endcall %}
+    {%- call step(2, current, t("cart.steps.cart"), url("/cart")) %}{% endcall %}
+    {%- call step(3, current, t("cart.steps.details")) %}{% endcall %}
+    {%- call step(4, current, t("cart.steps.payment")) %}{% endcall %}
+  </ol>
+</nav>
+{% endmacro %}
+
+{#- Reassurance under the order button. -#}
+{% macro assure() %}
+<ul class="osum__assure">
+  <li>{{ icon("lock") }}<span>{{ t("storefront.product.assure_secure") }}</span></li>
+  <li>{{ icon("receipt") }}<span>{{ t("storefront.product.assure_invoice") }}</span></li>
+  <li>{{ icon("life-buoy") }}<span>{{ t("storefront.product.assure_support") }}</span></li>
+</ul>
+{% endmacro %}

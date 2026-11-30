@@ -39,12 +39,20 @@ pub(super) fn routes() -> Router<AppState> {
         .route("/admin/catalog/options/{gid}/delete", post(group_delete))
         .route("/admin/catalog/options/{gid}/options", post(option_create))
         .route(
+            "/admin/catalog/options/{gid}/options/{oid}",
+            post(option_update),
+        )
+        .route(
             "/admin/catalog/options/{gid}/options/{oid}/delete",
             post(option_delete),
         )
         .route(
             "/admin/catalog/options/{gid}/options/{oid}/values",
             post(value_create),
+        )
+        .route(
+            "/admin/catalog/options/{gid}/values/{vid}",
+            post(value_update),
         )
         .route(
             "/admin/catalog/options/{gid}/values/{vid}/prices",
@@ -164,6 +172,8 @@ pub struct ValueView {
     pub id: ConfigOptionValueId,
     pub label: String,
     pub value: String,
+    /// Short line under the label on the order page.
+    pub description: String,
     pub rows: Vec<CurrencyPrices>,
 }
 
@@ -173,6 +183,16 @@ pub struct OptionView {
     pub name: String,
     pub option_type: String,
     pub module_key: String,
+    /// Help text on the order page.
+    pub description: String,
+    /// Icon name (empty: chosen automatically).
+    pub icon: String,
+    /// The icon the order page shows.
+    pub shown_icon: String,
+    pub unit: String,
+    pub min_quantity: i32,
+    pub max_quantity: i32,
+    pub sort_order: i32,
     pub values: Vec<ValueView>,
 }
 
@@ -236,6 +256,17 @@ async fn group_show(
                 name: r.option_name.clone(),
                 option_type: r.option_type.as_str().into(),
                 module_key: r.module_key.clone().unwrap_or_default(),
+                description: r.option_description.clone().unwrap_or_default(),
+                icon: r.option_icon.clone().unwrap_or_default(),
+                shown_icon: crate::routes::cart::configure::option_icon(
+                    r.module_key.as_deref(),
+                    &r.option_name,
+                    r.option_icon.as_deref(),
+                ),
+                unit: r.unit.clone().unwrap_or_default(),
+                min_quantity: r.min_quantity,
+                max_quantity: r.max_quantity,
+                sort_order: r.option_sort,
                 values: Vec::new(),
             });
         }
@@ -244,6 +275,7 @@ async fn group_show(
                 id: vid,
                 label: r.label.clone().unwrap_or_default(),
                 value: r.value.clone().unwrap_or_default(),
+                description: r.value_description.clone().unwrap_or_default(),
                 rows: currencies
                     .iter()
                     .map(|cur| CurrencyPrices {
@@ -338,17 +370,24 @@ async fn option_create(
         return Ok(failed(&ctx, &back, ctx.t("admin.common.required")));
     }
     let module_key = f.opt("module_key", 60);
+    let details = match option_details(&f, name.clone()) {
+        Ok(d) => d,
+        Err(msg) => return Ok(failed(&ctx, &back, ctx.t(msg))),
+    };
+    let mut tx = state.pool.begin().await?;
     let id = catalog::create_config_option(
-        &state.pool,
+        &mut *tx,
         tenant.id,
         group.id,
         &name,
         kind,
         module_key.as_deref(),
         &json!({}),
-        int_field(&f, "sort_order"),
+        details.sort_order,
     )
     .await?;
+    catalog::update_config_option(&mut *tx, tenant.id, id, &details).await?;
+    tx.commit().await?;
     au.log(
         &state,
         "config_option.create",
@@ -358,6 +397,79 @@ async fn option_create(
     .await?;
     storefront_changed(&state);
     Ok(done(&ctx, &back, "admin.common.created"))
+}
+
+/// The option fields of the admin forms: help text, icon, unit, quantity
+/// bounds and order. `Err` with the message key of an invalid entry.
+fn option_details(
+    f: &FormData,
+    name: String,
+) -> Result<catalog::ConfigOptionDetails, &'static str> {
+    let icon = f.opt("icon", 40).map(|i| i.to_ascii_lowercase());
+    if icon.as_deref().is_some_and(|i| {
+        !i.chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+    }) {
+        return Err("admin.options.icon_invalid");
+    }
+    let min_quantity = int_field(f, "min_quantity");
+    let max_quantity = int_field(f, "max_quantity");
+    if min_quantity < 0 || max_quantity < 0 || (max_quantity > 0 && max_quantity < min_quantity) {
+        return Err("admin.options.bounds_invalid");
+    }
+    Ok(catalog::ConfigOptionDetails {
+        name,
+        description: f.opt("description", 300),
+        icon,
+        unit: f.opt("unit", 20),
+        min_quantity,
+        max_quantity,
+        sort_order: int_field(f, "sort_order"),
+    })
+}
+
+/// `POST /admin/catalog/options/{gid}/options/{oid}`: name, help text,
+/// icon, unit, quantity bounds and order of an option.
+async fn option_update(
+    State(state): State<AppState>,
+    tenant: Tenant,
+    RequirePermission { .. }: RequirePermission<perm::ProductsManage>,
+    au: Audit,
+    Path((gid, oid)): Path<(Uuid, Uuid)>,
+    ctx: PageCtx,
+    f: FormData,
+) -> AppResult<Response> {
+    let group = load_group(&state, &tenant, gid).await?;
+    let back = format!("/admin/catalog/options/{}", group.id);
+    let oid = ConfigOptionId::from(oid);
+    if arepo::config_option_group(&state.pool, tenant.id, oid).await? != Some(group.id) {
+        return Err(AppError::NotFound);
+    }
+    let name = f.text("name", 120);
+    if name.is_empty() {
+        return Ok(failed(&ctx, &back, ctx.t("admin.common.required")));
+    }
+    let details = match option_details(&f, name) {
+        Ok(d) => d,
+        Err(msg) => return Ok(failed(&ctx, &back, ctx.t(msg))),
+    };
+    catalog::update_config_option(&state.pool, tenant.id, oid, &details).await?;
+    au.log(
+        &state,
+        "config_option.update",
+        Some(("config_group", group.id.into())),
+        json!({
+            "option": oid,
+            "name": details.name,
+            "icon": details.icon,
+            "unit": details.unit,
+            "min_quantity": details.min_quantity,
+            "max_quantity": details.max_quantity,
+        }),
+    )
+    .await?;
+    storefront_changed(&state);
+    Ok(done(&ctx, &back, "admin.common.saved"))
 }
 
 async fn option_delete(
@@ -504,6 +616,17 @@ async fn value_create(
         int_field(&f, "sort_order"),
     )
     .await?;
+    if let Some(description) = f.opt("description", 200) {
+        catalog::update_config_option_value(
+            &state.pool,
+            tenant.id,
+            vid,
+            &label,
+            &value,
+            Some(&description),
+        )
+        .await?;
+    }
     store_value_prices(&state, &tenant, vid, &prices).await?;
     au.log(
         &state,
@@ -532,6 +655,46 @@ async fn owned_value(
     } else {
         Err(AppError::NotFound)
     }
+}
+
+/// `POST /admin/catalog/options/{gid}/values/{vid}`: label, module value
+/// and description of a value.
+async fn value_update(
+    State(state): State<AppState>,
+    tenant: Tenant,
+    RequirePermission { .. }: RequirePermission<perm::ProductsManage>,
+    au: Audit,
+    Path((gid, vid)): Path<(Uuid, Uuid)>,
+    ctx: PageCtx,
+    f: FormData,
+) -> AppResult<Response> {
+    let group = load_group(&state, &tenant, gid).await?;
+    let back = format!("/admin/catalog/options/{}", group.id);
+    let vid = owned_value(&state, &tenant, group.id, vid).await?;
+    let label = f.text("label", 120);
+    if label.is_empty() {
+        return Ok(failed(&ctx, &back, ctx.t("admin.common.required")));
+    }
+    let value = f.opt("value", 200).unwrap_or_else(|| label.clone());
+    let description = f.opt("description", 200);
+    catalog::update_config_option_value(
+        &state.pool,
+        tenant.id,
+        vid,
+        &label,
+        &value,
+        description.as_deref(),
+    )
+    .await?;
+    au.log(
+        &state,
+        "config_value.update",
+        Some(("config_group", group.id.into())),
+        json!({"value": vid, "label": label}),
+    )
+    .await?;
+    storefront_changed(&state);
+    Ok(done(&ctx, &back, "admin.common.saved"))
 }
 
 async fn value_prices(

@@ -740,46 +740,161 @@ async fn seed_vps_options(
         report.add("config_option_group_products", res.rows_affected());
     }
 
-    // (name, name_en, type, module_key, sort, values: (label, value, monthly price TRY/USD/EUR cents))
-    type ValueSeed = (&'static str, &'static str, Cents);
-    type OptionSeed = (
-        &'static str,
-        &'static str,
-        &'static str,
-        &'static str,
-        i32,
-        &'static [ValueSeed],
-    );
-    let options: [OptionSeed; 2] = [
-        (
-            "İşletim Sistemi",
-            "Operating System",
-            "dropdown",
-            "os_template",
-            0,
-            &[
-                ("Ubuntu 24.04 LTS", "ubuntu-24.04", (0, 0, 0)),
-                ("Debian 12", "debian-12", (0, 0, 0)),
-                ("AlmaLinux 9", "almalinux-9", (0, 0, 0)),
-                ("Rocky Linux 9", "rockylinux-9", (0, 0, 0)),
-                ("Windows Server 2022", "windows-2022", (45000, 1000, 900)),
+    // One option of every kind the order page shows (tiles, a radio group, a
+    // yes/no toggle and a quantity stepper), with their help texts.
+    struct ValueSeed {
+        label: &'static str,
+        label_en: Option<&'static str>,
+        value: &'static str,
+        description: &'static str,
+        description_en: &'static str,
+        /// Monthly price TRY / USD / EUR in cents.
+        monthly: Cents,
+    }
+    struct OptionSeed {
+        name: &'static str,
+        name_en: &'static str,
+        kind: &'static str,
+        module_key: &'static str,
+        sort: i32,
+        unit: Option<&'static str>,
+        description: &'static str,
+        description_en: &'static str,
+        values: &'static [ValueSeed],
+    }
+    const fn v(
+        label: &'static str,
+        value: &'static str,
+        description: &'static str,
+        description_en: &'static str,
+        monthly: Cents,
+    ) -> ValueSeed {
+        ValueSeed {
+            label,
+            label_en: None,
+            value,
+            description,
+            description_en,
+            monthly,
+        }
+    }
+    const OPTIONS: [OptionSeed; 4] = [
+        OptionSeed {
+            name: "Veri Merkezi",
+            name_en: "Data Centre",
+            kind: "radio",
+            module_key: "location",
+            sort: -1,
+            unit: None,
+            description: "Sunucunuzun çalışacağı konum; ziyaretçilerinize en yakın olanı seçin.",
+            description_en: "Where your server runs; pick the one closest to your visitors.",
+            values: &[
+                v(
+                    "İstanbul",
+                    "ist",
+                    "Türkiye'deki ziyaretçilere en düşük gecikme",
+                    "Lowest latency for visitors in Türkiye",
+                    (0, 0, 0),
+                ),
+                v(
+                    "Frankfurt",
+                    "fra",
+                    "Avrupa geneline düşük gecikme",
+                    "Low latency across Europe",
+                    (0, 0, 0),
+                ),
+                v(
+                    "Amsterdam",
+                    "ams",
+                    "Batı Avrupa ve küresel bağlantı",
+                    "Western Europe and global transit",
+                    (0, 0, 0),
+                ),
             ],
-        ),
-        (
-            "Ek IPv4 Adresi",
-            "Additional IPv4",
-            "quantity",
-            "extra_ipv4",
-            1,
-            &[("IPv4 adresi", "ipv4", (6000, 150, 140))],
-        ),
+        },
+        OptionSeed {
+            name: "İşletim Sistemi",
+            name_en: "Operating System",
+            kind: "dropdown",
+            module_key: "os_template",
+            sort: 0,
+            unit: None,
+            description: "Sunucunuza kurulacak sistem; dilediğinizde müşteri panelinden yeniden kurabilirsiniz.",
+            description_en: "Installed on your server; you can reinstall any time from the client area.",
+            values: &[
+                v(
+                    "Ubuntu 24.04 LTS",
+                    "ubuntu-24.04",
+                    "Uzun süreli destek, en yaygın seçim",
+                    "Long-term support, the most common choice",
+                    (0, 0, 0),
+                ),
+                v(
+                    "Debian 12",
+                    "debian-12",
+                    "Kararlı ve sade",
+                    "Stable and minimal",
+                    (0, 0, 0),
+                ),
+                v(
+                    "AlmaLinux 9",
+                    "almalinux-9",
+                    "RHEL uyumlu",
+                    "RHEL compatible",
+                    (0, 0, 0),
+                ),
+                v(
+                    "Rocky Linux 9",
+                    "rockylinux-9",
+                    "RHEL uyumlu, topluluk destekli",
+                    "RHEL compatible, community-driven",
+                    (0, 0, 0),
+                ),
+                v(
+                    "Windows Server 2022",
+                    "windows-2022",
+                    "Lisans dahil",
+                    "Licence included",
+                    (45000, 1000, 900),
+                ),
+            ],
+        },
+        OptionSeed {
+            name: "Ek IPv4 Adresi",
+            name_en: "Additional IPv4",
+            kind: "quantity",
+            module_key: "extra_ipv4",
+            sort: 1,
+            unit: Some("IP"),
+            description: "Sunucunuza eklenecek IPv4 adresi sayısı.",
+            description_en: "Extra IPv4 addresses routed to your server.",
+            values: &[v("IPv4 adresi", "ipv4", "", "", (6000, 150, 140))],
+        },
+        OptionSeed {
+            name: "Yönetilen Hizmet",
+            name_en: "Managed Service",
+            kind: "yes_no",
+            module_key: "managed",
+            sort: 2,
+            unit: None,
+            description: "Kurulum, güncellemeler ve izleme ekibimizce yapılır.",
+            description_en: "Setup, updates and monitoring are handled by our team.",
+            values: &[ValueSeed {
+                label: "Evet",
+                label_en: Some("Yes"),
+                value: "1",
+                description: "",
+                description_en: "",
+                monthly: (35000, 790, 750),
+            }],
+        },
     ];
-    for (name, name_en, kind, module_key, sort, values) in options {
+    for o in &OPTIONS {
         let (option_id, created): (ConfigOptionId, bool) = sqlx::query_as(
             "with ins as (
                  insert into config_options (id, tenant_id, group_id, name, translations, option_type, module_key,
-                                             max_quantity, sort_order)
-                 select $1, $2, $3, $4, $5, $6, $7, case when $6 = 'quantity' then 8 else 0 end, $8
+                                             max_quantity, sort_order, unit, description)
+                 select $1, $2, $3, $4, $5, $6, $7, case when $6 = 'quantity' then 8 else 0 end, $8, $9, $10
                  where not exists (select 1 from config_options where tenant_id = $2 and group_id = $3 and name = $4)
                  returning id
              )
@@ -789,20 +904,35 @@ async fn seed_vps_options(
         .bind(ConfigOptionId::new())
         .bind(tenant_id)
         .bind(group_id)
-        .bind(name)
-        .bind(json!({"en": {"name": name_en}}))
-        .bind(kind)
-        .bind(module_key)
-        .bind(sort)
+        .bind(o.name)
+        .bind(json!({"en": {"name": o.name_en, "description": o.description_en}}))
+        .bind(o.kind)
+        .bind(o.module_key)
+        .bind(o.sort)
+        .bind(o.unit)
+        .bind(o.description)
         .fetch_one(&mut *conn)
         .await?;
         report.add("config_options", u64::from(created));
 
-        for (i, (label, value, monthly)) in values.iter().enumerate() {
+        for (i, val) in o.values.iter().enumerate() {
+            let mut en = serde_json::Map::new();
+            if let Some(l) = val.label_en {
+                en.insert("label".into(), json!(l));
+            }
+            if !val.description_en.is_empty() {
+                en.insert("description".into(), json!(val.description_en));
+            }
+            let translations = if en.is_empty() {
+                json!({})
+            } else {
+                json!({ "en": en })
+            };
             let (value_id, created): (Uuid, bool) = sqlx::query_as(
                 "with ins as (
-                     insert into config_option_values (id, tenant_id, option_id, label, value, sort_order)
-                     select $1, $2, $3, $4, $5, $6
+                     insert into config_option_values (id, tenant_id, option_id, label, value, sort_order,
+                                                       translations, description)
+                     select $1, $2, $3, $4, $5, $6, $7, $8
                      where not exists (select 1 from config_option_values where option_id = $3 and value = $5)
                      returning id
                  )
@@ -812,13 +942,15 @@ async fn seed_vps_options(
             .bind(Uuid::now_v7())
             .bind(tenant_id)
             .bind(option_id)
-            .bind(label)
-            .bind(value)
+            .bind(val.label)
+            .bind(val.value)
             .bind(i32::try_from(i).unwrap_or(0))
+            .bind(translations)
+            .bind((!val.description.is_empty()).then_some(val.description))
             .fetch_one(&mut *conn)
             .await?;
             report.add("config_option_values", u64::from(created));
-            let rows = price_rows(SERVER_CYCLES, *monthly, (0, 0, 0));
+            let rows = price_rows(SERVER_CYCLES, val.monthly, (0, 0, 0));
             let n = insert_prices(
                 conn,
                 "config_option_pricing",

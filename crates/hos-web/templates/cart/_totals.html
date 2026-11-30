@@ -1,15 +1,21 @@
-{#- Totals list; expects `tt: &TotalsView`. -#}
+{#- Totals list; expects `tt: &TotalsView`. Setup fees and the discount are
+    already in the subtotal: listed here only when the rows above do not
+    itemise them (`tt.itemized`). -#}
 <dl class="totals">
   <div><dt>{{ t("cart.summary.subtotal") }}</dt><dd>{{ tt.subtotal }}</dd></div>
-  {%- if !tt.setup.is_empty() %}<div class="muted small"><dt>{{ t("cart.summary.setup_included") }}</dt><dd>{{ tt.setup }}</dd></div>{% endif %}
-  {%- if !tt.discount.is_empty() %}<div class="text-success"><dt>{{ t("cart.summary.discount") }}</dt><dd>−{{ tt.discount }}</dd></div>{% endif %}
+  {%- if !tt.itemized %}
+  {%- if !tt.setup.is_empty() %}<div class="totals__info"><dt>{{ t("cart.summary.setup_included") }}</dt><dd>{{ tt.setup }}</dd></div>{% endif %}
+  {%- if !tt.discount.is_empty() %}<div class="totals__save"><dt>{{ t("cart.summary.discount") }}</dt><dd>−{{ tt.discount }}</dd></div>{% endif %}
+  {%- endif %}
   {%- for (name, amount) in tt.taxes %}<div><dt>{{ name }}</dt><dd>{{ amount }}</dd></div>{% endfor %}
-  <div class="totals__grand"><dt>{{ t("cart.summary.total") }}</dt><dd>{{ tt.total }}</dd></div>
+  <div class="totals__grand"><dt>{{ t("cart.summary.total") }}<span class="totals__cur">{{ tt.currency }}</span></dt><dd>{{ tt.total }}</dd></div>
 </dl>
-{%- if tt.prices_include_tax %}<p class="small muted">{{ t("cart.summary.tax_included") }}</p>{% endif %}
+{%- if tt.prices_include_tax %}<p class="totals__note">{{ t("cart.summary.tax_included") }}</p>{% endif %}
 {%- if !tt.recurring.is_empty() %}
-<div class="small">
-  <p class="muted">{{ t("cart.summary.then") }}</p>
-  <ul class="plain">{% for r in tt.recurring %}<li>{{ r }}</li>{% endfor %}</ul>
+<div class="totals__renew">
+  <p class="totals__renew-label">{{ icon("refresh") }}{{ t("cart.summary.then") }}</p>
+  <ul>{% for r in tt.recurring %}<li>{{ r }}</li>{% endfor %}</ul>
+  {%- if !tt.per_month.is_empty() %}<p class="totals__per">{{ tt.per_month }}</p>{% endif %}
+  {%- if !tt.prices_include_tax && !tt.taxes.is_empty() %}<p class="totals__per">{{ t("cart.summary.renew_excl_tax") }}</p>{% endif %}
 </div>
 {%- endif %}

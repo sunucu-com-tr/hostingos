@@ -787,6 +787,15 @@ pub struct OptionValueRow {
     pub label: Option<String>,
     pub value: Option<String>,
     pub monthly: Option<Decimal>,
+    /// Option: help text, icon, unit, quantity bounds and order.
+    pub option_description: Option<String>,
+    pub option_icon: Option<String>,
+    pub unit: Option<String>,
+    pub min_quantity: i32,
+    pub max_quantity: i32,
+    pub option_sort: i32,
+    /// Value: help text.
+    pub value_description: Option<String>,
 }
 
 /// Options + values of a group (flat, ordered), with the monthly price in `currency`.
@@ -799,6 +808,9 @@ pub async fn group_option_values(
     Ok(sqlx::query_as::<_, OptionValueRow>(
         "select o.id as option_id, o.name as option_name, o.option_type, o.module_key,
                 v.id as value_id, v.label, v.value,
+                o.description as option_description, o.icon as option_icon, o.unit,
+                o.min_quantity, o.max_quantity, o.sort_order as option_sort,
+                v.description as value_description,
                 (select pr.price from config_option_pricing pr
                   where pr.value_id = v.id and pr.currency = $3 and pr.billing_cycle = 'monthly') as monthly
            from config_options o

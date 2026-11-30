@@ -19,6 +19,7 @@ mod bundles;
 mod card_pay;
 mod client;
 mod common;
+mod configurator;
 mod currency_switch;
 mod demo;
 mod downloads;

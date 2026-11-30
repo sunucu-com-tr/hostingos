@@ -74,7 +74,10 @@
   "configure": {
     "add": "Sepete ekle",
     "addons": "Ek hizmetler",
+    "addons_lead": "Paketinizle birlikte faturalandırılan ekler.",
     "cycle": "Ödeme dönemi",
+    "cycle_lead": "Dönem uzadıkça aylık maliyet düşer.",
+    "decrease": "Azalt: {name}",
     "domain": "Alan adı",
     "domain_existing": "Mevcut alan adımı kullanacağım",
     "domain_lead": "Hizmetinizin kullanacağı alan adı.",
@@ -83,16 +86,30 @@
     "domain_register": "Yeni alan adı kaydet",
     "domain_transfer": "Alan adımı transfer et",
     "epp_hint": "Transfer seçtiyseniz zorunludur.",
+    "hide_summary": "Özeti kapat",
     "hostname": "Sunucu adı (hostname)",
     "hostname_hint": "Tam alan adı biçiminde, örneğin vps1.ornek.com",
+    "included": "Dahil",
+    "increase": "Artır: {name}",
     "note": "Fiyatlar seçimlerinize göre anında güncellenir.",
     "options": "Seçenekler",
+    "options_lead": "Paketi üzerinde çalıştıracaklarınıza göre şekillendirin.",
+    "paid_once": "Tek seferlik ödeme",
+    "per_month": "Aylık ≈ {amount}",
+    "plan": "Paket",
+    "plan_current": "Seçili",
+    "plan_lead": "Paketi buradan değiştirebilirsiniz; aşağıdaki seçimleriniz geçerli oldukları yerde korunur.",
+    "plan_no_cycle": "Bu dönem için sunulmuyor",
     "server": "Sunucu",
     "server_lead": "Sunucunuzun adı ve isteğe bağlı SSH anahtarı.",
     "setup_fee": "kurulum {amount}",
+    "show_summary": "Sipariş özetini göster",
     "ssh_key": "SSH genel anahtarı",
     "ssh_key_hint": "İsteğe bağlı. Tek satır OpenSSH biçimi (ssh-ed25519 …).",
-    "title": "{name} yapılandırması"
+    "then": "sonra {amount}",
+    "title": "{name} yapılandırması",
+    "unavailable": "Bu dönem için sunulmuyor",
+    "unit_price": "Birim başına {price}"
   },
   "continue": "Alışverişe devam et",
   "coupon": {
@@ -144,6 +161,7 @@
     "transfer_added": "{domain} transferi sepete eklendi.",
     "updated": "Sepet güncellendi."
   },
+  "items_title": "Sepetinizdekiler",
   "lead": "Siparişinizi gözden geçirin, dönemleri ve kuponu ayarlayın.",
   "line": {
     "addon": "Ek hizmet",
@@ -155,6 +173,7 @@
     "register": "Yeni kayıt",
     "renew": "Yenileme",
     "renews": "Yenileme: {amount}",
+    "selected": "Evet",
     "setup": "Kurulum: {amount}",
     "ssh_key": "SSH anahtarı eklendi",
     "transfer": "Transfer",
@@ -163,10 +182,19 @@
       "other": "{count} yıl"
     }
   },
+  "period_of": "{name} ödeme dönemi",
   "remove": "{name} ürününü sepetten çıkar",
   "remove_short": "Çıkar",
   "search_domain": "Alan adı ara",
   "secure_note": "Ödeme bilgileriniz güvenli bağlantı üzerinden ödeme kuruluşuna iletilir.",
+  "steps": {
+    "cart": "Sepet",
+    "configure": "Yapılandırma",
+    "details": "Hesap ve fatura",
+    "done": "tamamlandı",
+    "label": "Sipariş adımları",
+    "payment": "Ödeme"
+  },
   "summary": {
     "discount": "İndirim",
     "edit": "Sepeti düzenle",
@@ -174,6 +202,8 @@
       "one": "/ {count} ay",
       "other": "/ {count} ay"
     },
+    "renew_excl_tax": "Yenileme tutarlarına vergi dahil değildir.",
+    "setup_fee": "Tek seferlik kurulum",
     "setup_included": "Kurulum ücretleri (dahil)",
     "subtotal": "Ara toplam",
     "tax_included": "Fiyatlara vergiler dahildir.",

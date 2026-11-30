@@ -150,6 +150,32 @@ following.
     publishes become automatic; invoices, payments and services are left as
     they are (open invoices in another currency keep their amounts). See
     docs/INSTALL.md, "Upgrading".
+- Order configurator (`/cart/configure/{slug}`), one page in numbered steps
+  with a live order summary, in every storefront template, light and dark:
+  - Plan: the other orderable plans of the group as cards (key features
+    from the product's feature list, price for the chosen period); switching
+    keeps the period and the choices the other plan also offers.
+  - Billing period: cards with the total, the monthly equivalent and how
+    much the period saves against paying monthly (only when it is cheaper).
+  - Options: values as tiles (a list for long ones) with their price
+    difference in the visitor's currency for the chosen period ("Included",
+    "+X"); yes/no options and add-ons as switches; quantities as a stepper
+    with a slider when there is a maximum, and the unit price.
+  - Summary: the plan, each option, add-ons, domains and setup fees, due
+    today against renewals (with the monthly equivalent), tax as the store
+    shows prices, the currency. On phones a bar with the total and the
+    button at the bottom opens the full summary.
+  - Works without JavaScript (a plain form post) and with the keyboard;
+    prices only come from the server (htmx re-quotes); reduced motion is
+    respected; nothing moves when a price changes.
+  - Cart, checkout and confirmation share the step indicator
+    (configure → cart → account & billing → payment) and the summary; cart
+    lines list the chosen options.
+  - Group pages: an "Order" button per billing period leads to the
+    configurator with that period chosen.
+  - Admin (migration 0056): an option's help text, icon, unit, quantity
+    bounds and order, and a value's help text (Catalog → Option groups),
+    also in English through the translations.
 
 ### Fixed
 
