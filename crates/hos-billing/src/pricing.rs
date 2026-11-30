@@ -764,14 +764,29 @@ pub fn unit_parts(l: &QuoteLine, prices_include_tax: bool) -> Vec<Decimal> {
     parts
 }
 
+/// The base-currency amounts of a line's configurable options inside its
+/// renewal price (each option × the line's quantity): the renewal price is
+/// converted part by part like the first charge
+/// ([`hos_core::fx::option_parts`]), so both are equal at the same rate.
+/// Empty — one amount — without options, or when the line's net price
+/// derives from tax-inclusive prices (as in [`unit_parts`]).
+pub fn recurring_options(l: &QuoteLine, prices_include_tax: bool) -> Vec<Decimal> {
+    if l.config_options.is_empty() || (prices_include_tax && l.taxable) {
+        return Vec::new();
+    }
+    let q = Decimal::from(l.quantity);
+    l.config_options.iter().map(|c| c.amount * q).collect()
+}
+
 /// A quote priced in the base currency, converted to `fx.target`.
 ///
 /// Every line component is converted on its own, exactly as the invoice
 /// derives its lines from their base amounts: unit price = the sum of its
 /// converted parts ([`unit_parts`]: the product and each option, as the
 /// summary lists them; line amount `round(quantity × unit)`), setup fee and
-/// discount `fx.convert(…)`; renewal prices `fx.convert(…)` (a renewal is
-/// one invoice line). Taxes are then computed on the converted lines like
+/// discount `fx.convert(…)`; renewal prices from the same parts
+/// ([`recurring_options`]: the product's own price and each option, as the
+/// renewal invoice converts them). Taxes are then computed on the converted lines like
 /// the invoice computes them, so the converted total is the total of the
 /// invoice created from it and the sum of the lines shown. The base quote is
 /// kept in [`Quote::base`].
@@ -789,14 +804,15 @@ pub fn convert_quote(base: Quote, fx: &hos_core::fx::FxRate) -> Quote {
             let base_amount = round_money(Decimal::from(l.quantity) * unit, cur);
             let setup_fee = fx.convert(l.setup_fee);
             let discount = fx.convert(l.discount);
+            let options = recurring_options(l, inclusive);
             QuoteLine {
                 unit_price: unit,
                 base_amount,
                 setup_fee,
                 discount,
                 amount: base_amount + setup_fee - discount,
-                list_recurring_amount: fx.convert(l.list_recurring_amount),
-                recurring_amount: fx.convert(l.recurring_amount),
+                list_recurring_amount: fx.convert_with_options(l.list_recurring_amount, &options),
+                recurring_amount: fx.convert_with_options(l.recurring_amount, &options),
                 config_options: l
                     .config_options
                     .iter()
@@ -1481,6 +1497,207 @@ impl Resolver<'_> {
     }
 }
 
+// ---------------------------------------------------------------------------
+// options of an existing service
+// ---------------------------------------------------------------------------
+
+/// The charge of a selection (one `config_selections` entry, `key` = option
+/// id) when `options` offer it for `cycle` with the same value, priced like
+/// [`Resolver::config_charges`] prices it. `None` when the product does not
+/// offer it (another option group, a hidden option or value, no price for
+/// the cycle, a quantity out of range).
+fn offered_selection(
+    options: &[catalog::ProductConfigOption],
+    cycle: BillingCycle,
+    key: &str,
+    sel: &Value,
+) -> Option<ConfigOptionCharge> {
+    let option = options.iter().find(|o| o.option.id.to_string() == key)?;
+    let value_id = sel.get("value_id").and_then(Value::as_str)?;
+    let value = option
+        .values
+        .iter()
+        .find(|v| v.id.to_string() == value_id)?;
+    let tag = value.price_for(cycle).ok()?;
+    let quantity = match option.option.option_type {
+        ConfigOptionType::Quantity => {
+            let q = sel
+                .get("quantity")
+                .and_then(Value::as_i64)
+                .and_then(|q| i32::try_from(q).ok())
+                .unwrap_or(option.option.min_quantity);
+            let max = option.option.max_quantity;
+            if q < option.option.min_quantity || (max > 0 && q > max) {
+                return None;
+            }
+            q
+        }
+        _ => 1,
+    };
+    let price = tag.map_or(Decimal::ZERO, |t| t.price);
+    Some(ConfigOptionCharge {
+        option_id: option.option.id,
+        option_name: option.option.name.clone(),
+        value_id: value.id,
+        value_label: value.label.clone(),
+        value: value.value.clone(),
+        module_key: option.option.module_key.clone(),
+        quantity,
+        price,
+        setup_fee: tag.map_or(Decimal::ZERO, |t| t.setup_fee),
+        amount: price * Decimal::from(quantity),
+    })
+}
+
+/// The charges of the `selections` that `product_id` offers for `cycle`, in
+/// the base currency; the others are left out (never refused).
+pub(crate) async fn offered_charges(
+    conn: &mut PgConnection,
+    tenant_id: TenantId,
+    product_id: ProductId,
+    cycle: BillingCycle,
+    selections: &Value,
+) -> BillingResult<Vec<ConfigOptionCharge>> {
+    let Some(map) = selections.as_object().filter(|m| !m.is_empty()) else {
+        return Ok(Vec::new());
+    };
+    let base = hos_db::repo::fx::base_currency(&mut *conn, tenant_id).await?;
+    let options = catalog::product_config_options(&mut *conn, tenant_id, product_id, base).await?;
+    let mut out: Vec<ConfigOptionCharge> = map
+        .iter()
+        .filter_map(|(key, sel)| offered_selection(&options, cycle, key, sel))
+        .collect();
+    out.sort_by(|a, b| a.option_name.cmp(&b.option_name));
+    Ok(out)
+}
+
+/// Base-currency prices of the configurable options selected on services:
+/// the parts a service's renewal price is converted in besides the product's
+/// own price ([`hos_core::fx::option_parts`]), as its first charge was
+/// ([`recurring_options`]). Products are loaded once.
+pub struct ServiceOptionPrices {
+    base: Currency,
+    prices_include_tax: bool,
+    /// `product → (taxable, offered options)`.
+    products: HashMap<ProductId, (bool, Vec<catalog::ProductConfigOption>)>,
+}
+
+impl ServiceOptionPrices {
+    /// For the services of a company (its base currency and tax setting).
+    pub async fn load(conn: &mut PgConnection, tenant_id: TenantId) -> BillingResult<Self> {
+        let settings = BillingSettings::load(&mut *conn, tenant_id).await?;
+        Ok(Self {
+            base: hos_db::repo::fx::base_currency(&mut *conn, tenant_id).await?,
+            prices_include_tax: settings.prices_include_tax,
+            products: HashMap::new(),
+        })
+    }
+
+    /// The base-currency amounts (each × the service `quantity`) of the
+    /// options of `selections` that `product_id` offers for `cycle`: what
+    /// [`recurring_options`] gave for the same order. Empty without options,
+    /// and when prices include tax and the product is taxable (its net price
+    /// is converted as one amount).
+    pub async fn amounts(
+        &mut self,
+        conn: &mut PgConnection,
+        tenant_id: TenantId,
+        product_id: ProductId,
+        cycle: BillingCycle,
+        quantity: i32,
+        selections: &Value,
+    ) -> BillingResult<Vec<Decimal>> {
+        let Some(map) = selections.as_object().filter(|m| !m.is_empty()) else {
+            return Ok(Vec::new());
+        };
+        if !self.products.contains_key(&product_id) {
+            let taxable = catalog::get_product(&mut *conn, tenant_id, product_id)
+                .await?
+                .is_some_and(|p| p.is_taxable);
+            let options =
+                catalog::product_config_options(&mut *conn, tenant_id, product_id, self.base)
+                    .await?;
+            self.products.insert(product_id, (taxable, options));
+        }
+        let Some((taxable, options)) = self.products.get(&product_id) else {
+            return Ok(Vec::new());
+        };
+        if self.prices_include_tax && *taxable {
+            return Ok(Vec::new());
+        }
+        let q = Decimal::from(quantity.max(1));
+        Ok(map
+            .iter()
+            .filter_map(|(key, sel)| offered_selection(options, cycle, key, sel))
+            .map(|c| c.amount * q)
+            .collect())
+    }
+}
+
+/// A service's option selections on the product of a plan change.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct CarriedOptions {
+    /// The selections the new product offers for the cycle (the same option
+    /// with the same value, priced at the new product's option price), as
+    /// stored in `config_selections`.
+    pub selections: Value,
+    /// The selections it does not offer ("Option: Value"): dropped.
+    pub dropped: Vec<String>,
+}
+
+/// Which of a service's `selections` carry over to `to_product` in `cycle`
+/// (options are shared through option groups: the same option and value
+/// must be offered by the new product) and which are dropped.
+pub async fn carry_options(
+    conn: &mut PgConnection,
+    tenant_id: TenantId,
+    to_product: ProductId,
+    cycle: BillingCycle,
+    selections: &Value,
+) -> BillingResult<CarriedOptions> {
+    let mut kept = serde_json::Map::new();
+    let mut dropped_sel: Vec<(String, Value)> = Vec::new();
+    if let Some(map) = selections.as_object().filter(|m| !m.is_empty()) {
+        let base = hos_db::repo::fx::base_currency(&mut *conn, tenant_id).await?;
+        let options =
+            catalog::product_config_options(&mut *conn, tenant_id, to_product, base).await?;
+        for (key, sel) in map {
+            if offered_selection(&options, cycle, key, sel).is_some() {
+                kept.insert(key.clone(), sel.clone());
+            } else {
+                dropped_sel.push((key.clone(), sel.clone()));
+            }
+        }
+    }
+    let mut dropped = Vec::with_capacity(dropped_sel.len());
+    if !dropped_sel.is_empty() {
+        let ids: Vec<hos_db::ids::ConfigOptionValueId> = dropped_sel
+            .iter()
+            .filter_map(|(_, sel)| sel.get("value_id")?.as_str()?.parse().ok())
+            .collect();
+        let labels = catalog::config_value_labels(&mut *conn, tenant_id, &ids).await?;
+        for (key, sel) in &dropped_sel {
+            let value_id = sel.get("value_id").and_then(Value::as_str);
+            let label = labels
+                .iter()
+                .find(|(id, ..)| value_id.is_some_and(|v| id.to_string() == v));
+            let quantity = sel.get("quantity").and_then(Value::as_i64).unwrap_or(1);
+            dropped.push(match label {
+                Some((_, option, value)) if quantity > 1 => {
+                    format!("{option}: {quantity} × {value}")
+                }
+                Some((_, option, value)) => format!("{option}: {value}"),
+                None => key.clone(),
+            });
+        }
+        dropped.sort();
+    }
+    Ok(CarriedOptions {
+        selections: Value::Object(kept),
+        dropped,
+    })
+}
+
 /// Coupon validity for a client at `now` (dates, limits, client rules).
 pub(crate) async fn check_coupon(
     conn: &mut PgConnection,
@@ -1889,8 +2106,28 @@ mod tests {
         assert_eq!(l.amount - shown.iter().sum::<Decimal>(), dec!(2991.03));
         assert_eq!(q.subtotal, dec!(5424.41));
         assert_eq!(q.total, dec!(5424.41));
-        // The renewal is one invoice line: converted as one amount.
-        assert_eq!(l.recurring_amount, dec!(5424.42));
+        // The renewal converts the same parts: at the same rate it equals
+        // the first charge (it was 5424.42, the 107 USD converted at once).
+        assert_eq!(l.recurring_amount, dec!(5424.41));
+        assert_eq!(l.list_recurring_amount, dec!(5424.41));
+        assert_eq!(q.recurring[0].amount, l.amount);
+        assert_eq!(
+            recurring_options(&base.lines[0], false),
+            vec![dec!(8), dec!(40)]
+        );
+        // Two units: the options count twice in the renewal price.
+        let mut two = i.clone();
+        two.lines[0].quantity = 2;
+        let base2 = price(&two).unwrap();
+        assert_eq!(
+            recurring_options(&base2.lines[0], false),
+            vec![dec!(16), dec!(80)]
+        );
+        let q2 = convert_quote(base2, &fx);
+        assert_eq!(
+            q2.lines[0].recurring_amount,
+            fx.convert_parts(&[dec!(118), dec!(16), dec!(80)])
+        );
         // The invoice reproduces the line from its parts and the factor.
         assert_eq!(
             hos_db::repo::invoices::convert_unit(
@@ -1907,6 +2144,7 @@ mod tests {
         );
         // Tax-inclusive prices: the net unit converts as one amount.
         assert_eq!(unit_parts(&base.lines[0], true), vec![dec!(107)]);
+        assert!(recurring_options(&base.lines[0], true).is_empty());
     }
 
     #[test]

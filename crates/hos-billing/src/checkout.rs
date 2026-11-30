@@ -119,8 +119,13 @@ fn setup_label(locale: Locale, what: &str) -> String {
 /// `config_options.module_key`: the selected value, or the quantity for
 /// quantity options without a value.
 pub fn module_options(line: &QuoteLine) -> Value {
+    charges_module_options(&line.config_options)
+}
+
+/// [`module_options`] of a list of option charges.
+pub fn charges_module_options(charges: &[crate::pricing::ConfigOptionCharge]) -> Value {
     let mut map = serde_json::Map::new();
-    for o in &line.config_options {
+    for o in charges {
         let Some(key) = o.module_key.as_deref().filter(|k| !k.trim().is_empty()) else {
             continue;
         };

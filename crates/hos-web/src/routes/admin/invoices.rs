@@ -777,6 +777,30 @@ async fn add_payment(
         .billing
         .record_manual_payment(tenant.id, &payment)
         .await;
+    match (&result, payment.reference.as_deref()) {
+        // The same payment submitted again (the reference is already on
+        // this invoice): recorded once, nothing new — never "recorded".
+        (Ok(outcome), Some(reference)) if outcome.duplicate => {
+            return Ok(crate::flash::redirect(
+                &ctx.url(&back),
+                crate::flash::SetFlash::warning(ctx.tv(
+                    "admin.invoices.payment_already_recorded",
+                    "reference",
+                    reference,
+                )),
+            ));
+        }
+        // The reference is already on another invoice's payment: refused,
+        // naming that invoice.
+        (Err(hos_core::CoreError::Conflict(_)), Some(reference)) => {
+            if let Some(text) =
+                reference_in_use_text(&state, &tenant, &ctx, &payment, inv.id, reference).await?
+            {
+                return Ok(failed(&ctx, &back, text));
+            }
+        }
+        _ => {}
+    }
     if let Ok(outcome) = &result {
         au.log(
             &state,
@@ -793,6 +817,51 @@ async fn add_payment(
         .await?;
     }
     common::outcome(&ctx, &back, result, "admin.invoices.payment_recorded")
+}
+
+/// Why a manual payment with `reference` was refused when the reference is
+/// already on a transaction outside invoice `this` (the idempotency key of
+/// the integration, or of entries without one): names that invoice. `None`
+/// for any other conflict.
+async fn reference_in_use_text(
+    state: &AppState,
+    tenant: &Tenant,
+    ctx: &PageCtx,
+    payment: &ManualPayment,
+    this: InvoiceId,
+    reference: &str,
+) -> AppResult<Option<String>> {
+    let Some(txn) = payments::transaction_by_gateway_id(
+        &state.pool,
+        tenant.id,
+        payment.integration_id,
+        reference,
+    )
+    .await?
+    else {
+        return Ok(None);
+    };
+    let other = match txn.invoice_id.filter(|i| *i != this) {
+        Some(id) => invoices::get_invoice(&state.pool, tenant.id, id).await?,
+        None if txn.invoice_id == Some(this) && txn.kind == TransactionKind::Payment => {
+            return Ok(None);
+        }
+        None => None,
+    };
+    Ok(Some(match other {
+        Some(o) => ctx.tv2(
+            "admin.invoices.reference_in_use",
+            "reference",
+            reference,
+            "invoice",
+            o.number.unwrap_or_else(|| o.id.to_string()),
+        ),
+        None => ctx.tv(
+            "admin.invoices.reference_in_use_elsewhere",
+            "reference",
+            reference,
+        ),
+    }))
 }
 
 #[allow(clippy::too_many_arguments)]

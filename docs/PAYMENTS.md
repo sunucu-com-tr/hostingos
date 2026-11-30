@@ -96,6 +96,7 @@ integration that started it).
 1. Enter the account holder and one account per line (`Bank | IBAN | currency | BIC`); a wrong line is reported with its number.
 2. The client sees the accounts, the amount and one code (`HOS…`, prefix configurable) to write in the transfer description. Showing the details again reuses the same open payment attempt and code; the admin invoice page shows the code and the admin search finds the invoice by it.
 3. The attempt fixes no exchange rate: an invoice in another currency follows the rate until staff record the transfer (Admin → invoice → *Record payment*). That payment fixes the rate and closes the attempt.
+4. The receipt reference staff enter identifies the payment (per integration, or among entries without one): entering it again on the same invoice records nothing new and says so; a reference already on another invoice's payment is refused with that invoice's number, and nothing is recorded. The API (`POST /api/v1/invoices/{id}/payments`) answers the first case with `"duplicate": true` and the second with `409 conflict`.
 
 ## Not implemented
 

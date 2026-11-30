@@ -669,3 +669,70 @@ async fn openapi_document_and_reference_page() {
     );
     app.cleanup().await;
 }
+
+/// Offline payments: the reference identifies the payment — the same entry
+/// again on its invoice is answered as a duplicate (nothing new); a
+/// reference already on another invoice's payment is a `409` naming that
+/// invoice, and nothing is recorded.
+#[tokio::test]
+async fn offline_payment_reference_is_never_reused_silently() {
+    let Some(app) = TestApp::new().await else {
+        return;
+    };
+    let key = staff_key(&app, &[]).await;
+    let (client, _) = client_key(&app, "Havale").await;
+    let today = chrono::Utc::now().date_naive();
+    let mut open = Vec::new();
+    for _ in 0..2 {
+        let mut conn = app.pool().acquire().await.expect("conn");
+        let inv = hos_db::repo::invoices::create_invoice(
+            &mut conn,
+            app.tenant_id,
+            &hos_db::repo::invoices::NewInvoice {
+                client_id: client,
+                currency: Currency::TRY,
+                issue_date: today,
+                due_date: today,
+                issue: true,
+                payment_integration_id: None,
+                notes: None,
+                billing_snapshot: json!({}),
+                items: vec![hos_db::repo::invoices::NewInvoiceItem::manual(
+                    "Danışmanlık",
+                    Decimal::new(10000, 2),
+                )],
+                taxes: Vec::new(),
+            },
+        )
+        .await
+        .expect("invoice");
+        open.push(inv);
+    }
+    let body = json!({"amount": "40.00", "method": "bank_transfer", "reference": "EFT-API-1"});
+    let path = |i: usize| format!("/api/v1/invoices/{}/payments", open[i].id);
+    let first = call(&app, "POST", &path(0), Some(&key), Some(body.clone()), &[]).await;
+    assert_eq!(first.status, StatusCode::CREATED, "{}", first.body);
+    assert_eq!(first.body["duplicate"], json!(false));
+    let again = call(&app, "POST", &path(0), Some(&key), Some(body.clone()), &[]).await;
+    assert_eq!(again.body["duplicate"], json!(true), "{}", again.body);
+    assert_eq!(
+        again.body["transaction"]["id"],
+        first.body["transaction"]["id"]
+    );
+
+    let other = call(&app, "POST", &path(1), Some(&key), Some(body), &[]).await;
+    assert_eq!(other.status, StatusCode::CONFLICT, "{}", other.body);
+    let number = open[0].number.clone().expect("number");
+    assert!(other.body.to_string().contains(&number), "{}", other.body);
+    let b = hos_db::repo::invoices::get_invoice(app.pool(), app.tenant_id, open[1].id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(b.amount_paid, Decimal::ZERO);
+    let a = hos_db::repo::invoices::get_invoice(app.pool(), app.tenant_id, open[0].id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(a.amount_paid, Decimal::new(4000, 2), "recorded once");
+    app.cleanup().await;
+}

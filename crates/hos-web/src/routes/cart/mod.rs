@@ -443,7 +443,7 @@ pub struct LineView {
     pub setup: String,
     /// Discount (empty when zero).
     pub discount: String,
-    /// Renewal ("₺100,00 /ay"; empty for one-off lines).
+    /// Renewal ("100,00 ₺ /ay"; empty for one-off lines).
     pub renews: String,
     /// Can be removed on its own.
     pub removable: bool,
@@ -463,7 +463,7 @@ pub struct TotalsView {
     pub taxes: Vec<(String, String)>,
     /// Due today.
     pub total: String,
-    /// Renewal totals ("₺1.200,00 / yıllık").
+    /// Renewal totals ("1.200,00 ₺ / yıllık").
     pub recurring: Vec<String>,
     /// Prices include tax.
     pub prices_include_tax: bool,

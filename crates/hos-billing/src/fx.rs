@@ -477,12 +477,55 @@ impl Billing {
                 repriced += 1;
             }
         }
-        let recurring = repo::reprice_recurring(&mut conn, tenant_id, &fx).await?;
+        // Services with configurable options convert part by part (the
+        // product and each option), like their first charge.
+        let mut option_prices =
+            crate::pricing::ServiceOptionPrices::load(&mut conn, tenant_id).await?;
+        let mut service_options = std::collections::HashMap::new();
+        for (id, product, cycle, quantity, selections) in
+            repo::services_with_options(&mut *conn, tenant_id, code).await?
+        {
+            let amounts = option_prices
+                .amounts(&mut conn, tenant_id, product, cycle, quantity, &selections)
+                .await?;
+            service_options.insert(id, amounts);
+        }
+        let recurring =
+            repo::reprice_recurring(&mut conn, tenant_id, &fx, &service_options).await?;
         if repriced > 0 || recurring > 0 {
             tracing::info!(%tenant_id, currency = %code, factor = %fx.factor, invoices = repriced,
                 recurring, "re-priced at the new exchange rate");
         }
         Ok((repriced, recurring))
+    }
+
+    /// A service's renewal price `base` (base currency) in `fx.target`,
+    /// converted like its first charge and its renewal invoices: the product
+    /// and each selected option on their own
+    /// ([`hos_core::fx::FxRate::convert_with_options`]).
+    pub async fn convert_service_price(
+        &self,
+        tenant_id: TenantId,
+        svc: &hos_db::repo::services::ServiceRow,
+        base: Decimal,
+        fx: &hos_core::fx::FxRate,
+    ) -> BillingResult<Decimal> {
+        if fx.is_identity() {
+            return Ok(base);
+        }
+        let mut conn = self.pool().acquire().await?;
+        let options = crate::pricing::ServiceOptionPrices::load(&mut conn, tenant_id)
+            .await?
+            .amounts(
+                &mut conn,
+                tenant_id,
+                svc.product_id,
+                svc.billing_cycle,
+                svc.quantity,
+                &svc.config_selections,
+            )
+            .await?;
+        Ok(fx.convert_with_options(base, &options))
     }
 
     /// The rate the source publishes now for one base unit in `code` (a

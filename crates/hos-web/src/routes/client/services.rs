@@ -672,6 +672,9 @@ pub struct PlanOption {
     pub note: String,
     /// "prorated charge + tax" when the charge is taxed.
     pub tax_note: String,
+    /// The service's options the new plan does not offer (removed by the
+    /// change); empty when every option carries over.
+    pub dropped: String,
     /// Credit instead of a charge.
     pub credit: bool,
     /// Could not be priced (reason).
@@ -715,6 +718,7 @@ async fn upgrade_form(
             due_now: String::new(),
             note: String::new(),
             tax_note: String::new(),
+            dropped: String::new(),
             credit: false,
             error: String::new(),
         };
@@ -752,6 +756,13 @@ async fn upgrade_form(
                     "period",
                     q.proration.period_days,
                 );
+                if !q.dropped_options.is_empty() {
+                    opt.dropped = ctx.tv(
+                        "client.upgrade.dropped_options",
+                        "options",
+                        q.dropped_options.join(", "),
+                    );
+                }
             }
             Err(e) => opt.error = friendly_error(&ctx, &e).ok_or_else(|| AppError::from(e))?,
         }

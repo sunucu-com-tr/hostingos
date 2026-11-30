@@ -8,11 +8,13 @@
 //! recurring prices of services, addons and domains) keep their base amount
 //! next to them and are re-priced here when a rate changes.
 
+use std::collections::HashMap;
+
 use chrono::{DateTime, Utc};
 use hos_core::CoreError;
 use hos_core::fx::FxRate;
-use hos_core::ids::{DomainId, ServiceAddonId, ServiceId, TenantId};
-use hos_core::money::{Currency, Money};
+use hos_core::ids::{DomainId, ProductId, ServiceAddonId, ServiceId, TenantId};
+use hos_core::money::{BillingCycle, Currency, Money};
 use rust_decimal::Decimal;
 use sqlx::{FromRow, PgConnection, PgExecutor};
 
@@ -222,13 +224,42 @@ pub async fn auto_rate_status(
     })
 }
 
+/// A service in `currency` whose renewal price follows the rate and that has
+/// configurable options selected: `(id, product, cycle, quantity,
+/// config_selections)`.
+pub type ServiceWithOptions = (ServiceId, ProductId, BillingCycle, i32, crate::repo::Json);
+
+/// The services in `currency` with a base renewal price and configurable
+/// options ([`ServiceWithOptions`]): their price converts part by part.
+pub async fn services_with_options(
+    db: impl PgExecutor<'_>,
+    tenant_id: TenantId,
+    currency: Currency,
+) -> DbResult<Vec<ServiceWithOptions>> {
+    Ok(sqlx::query_as(
+        "select id, product_id, billing_cycle, quantity, config_selections from services
+          where tenant_id = $1 and currency = $2 and base_recurring_amount is not null
+            and config_selections <> '{}'::jsonb",
+    )
+    .bind(tenant_id)
+    .bind(currency)
+    .fetch_all(db)
+    .await?)
+}
+
 /// Updates the stored client-currency recurring prices of services, service
 /// addons and domains in `fx.target` that have a base amount. Returns the
 /// number of rows changed.
+///
+/// `service_options`: the base-currency amounts of the configurable options
+/// of services ([`services_with_options`]): their renewal price converts
+/// part by part ([`FxRate::convert_with_options`]), like their first charge
+/// and their renewal invoices.
 pub async fn reprice_recurring(
     conn: &mut PgConnection,
     tenant_id: TenantId,
     fx: &FxRate,
+    service_options: &HashMap<ServiceId, Vec<Decimal>>,
 ) -> DbResult<u64> {
     if fx.is_identity() {
         return Ok(0);
@@ -245,9 +276,16 @@ pub async fn reprice_recurring(
     .fetch_all(&mut *conn)
     .await?;
     if !services.is_empty() {
+        let options = |id: &ServiceId| service_options.get(id).map_or(&[][..], Vec::as_slice);
         let ids: Vec<ServiceId> = services.iter().map(|s| s.0).collect();
-        let amounts: Vec<Decimal> = services.iter().map(|s| fx.convert(s.1)).collect();
-        let lists: Vec<Option<Decimal>> = services.iter().map(|s| fx.convert_opt(s.2)).collect();
+        let amounts: Vec<Decimal> = services
+            .iter()
+            .map(|s| fx.convert_with_options(s.1, options(&s.0)))
+            .collect();
+        let lists: Vec<Option<Decimal>> = services
+            .iter()
+            .map(|s| s.2.map(|l| fx.convert_with_options(l, options(&s.0))))
+            .collect();
         changed += sqlx::query(
             "update services s set recurring_amount = u.amount,
                     list_recurring_amount = coalesce(u.list, s.list_recurring_amount)

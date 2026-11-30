@@ -176,11 +176,39 @@ pub struct ManualPayment {
     pub integration_id: Option<IntegrationId>,
     /// Shown in transaction lists, e.g. `bank_transfer`, `cash`; default `manual`.
     pub method: Option<String>,
-    /// Bank reference; makes the entry idempotent when set.
+    /// Bank reference; makes the entry idempotent when set (with
+    /// `integration_id`): entered again on the same invoice it is recorded
+    /// once (`duplicate`); already on another invoice's payment it is
+    /// refused (`Conflict`, naming that invoice).
     pub reference: Option<String>,
     pub occurred_at: Option<DateTime<Utc>>,
     pub note: Option<String>,
     pub staff_user_id: Option<UserId>,
+}
+
+/// Why [`Billing::record_manual_payment`] refuses `reference`: `existing`
+/// (a transaction outside the invoice being paid) already carries it. Names
+/// that transaction's invoice.
+async fn reference_in_use(
+    conn: &mut PgConnection,
+    tenant_id: TenantId,
+    reference: &str,
+    existing: &TransactionRow,
+) -> BillingResult<CoreError> {
+    let number = match existing.invoice_id {
+        Some(id) => invoices::get_invoice(&mut *conn, tenant_id, id)
+            .await?
+            .map(|i| i.number.unwrap_or_else(|| i.id.to_string())),
+        None => None,
+    };
+    Ok(CoreError::Conflict(match number {
+        Some(n) => format!(
+            "reference {reference} is already recorded on invoice {n}; the payment was not recorded"
+        ),
+        None => format!(
+            "reference {reference} is already used by another transaction; the payment was not recorded"
+        ),
+    }))
 }
 
 /// Input of [`Billing::refund_payment`].
@@ -1438,6 +1466,30 @@ impl Billing {
         let invoice = billing_support::lock_invoice_row(&mut tx, tenant_id, p.invoice_id)
             .await?
             .ok_or_else(|| CoreError::not_found("invoice", p.invoice_id))?;
+        // The reference is the idempotency key of the entry (with the
+        // integration): the same payment entered twice on this invoice (a
+        // double submit, also once it paid the invoice) is recorded once and
+        // answered as a `duplicate`. A reference another transaction already
+        // carries — a payment of another invoice — is refused, never
+        // swallowed: nothing is recorded.
+        let reference = p.reference.clone().filter(|r| !r.trim().is_empty());
+        if let Some(r) = reference.as_deref()
+            && let Some(existing) =
+                payments::transaction_by_gateway_id(&mut *tx, tenant_id, p.integration_id, r)
+                    .await?
+        {
+            if existing.invoice_id == Some(invoice.id) && existing.kind == TransactionKind::Payment
+            {
+                return Ok(payments::PaymentOutcome {
+                    transaction: existing,
+                    duplicate: true,
+                    invoice: Some(invoice),
+                    invoice_paid: false,
+                    credited: Decimal::ZERO,
+                });
+            }
+            return Err(reference_in_use(&mut tx, tenant_id, r, &existing).await?);
+        }
         if !invoice.status.is_open() {
             return Err(CoreError::Conflict(format!(
                 "invoice is {}, not open",
@@ -1462,7 +1514,7 @@ impl Billing {
                 invoice_id: Some(invoice.id),
                 integration_id: p.integration_id,
                 gateway: p.method.clone().unwrap_or_else(|| "manual".into()),
-                gateway_txn_id: p.reference.clone().filter(|r| !r.trim().is_empty()),
+                gateway_txn_id: reference.clone(),
                 amount,
                 fee: Decimal::ZERO,
                 currency: invoice.currency,
@@ -1473,6 +1525,20 @@ impl Billing {
             },
         )
         .await?;
+        // Recorded by a concurrent entry since the check above: the same
+        // rules (the transaction rolls back on a refusal).
+        if outcome.duplicate
+            && (outcome.transaction.invoice_id != Some(invoice.id)
+                || outcome.transaction.kind != TransactionKind::Payment)
+        {
+            return Err(reference_in_use(
+                &mut tx,
+                tenant_id,
+                reference.as_deref().unwrap_or_default(),
+                &outcome.transaction,
+            )
+            .await?);
+        }
         if outcome.invoice_paid {
             self.after_invoice_paid(&mut tx, tenant_id, invoice.id)
                 .await?;

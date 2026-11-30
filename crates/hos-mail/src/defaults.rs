@@ -19,7 +19,7 @@
 //! * `expires_in_hours`, `expires_in_minutes`, `expires_in_days`, `request.ip`
 //!
 //! Amounts and dates are passed **pre-formatted** for the recipient's locale
-//! (`"₺1.250,00"`, `"30.11.2026"`). Passwords are never put into emails.
+//! (`"1.250,00 ₺"`, `"30.11.2026"`). Passwords are never put into emails.
 
 use hos_core::domain::Locale;
 use serde::Serialize;
@@ -142,7 +142,7 @@ pub fn sample_context(key: &str) -> Value {
         }),
         keys::INVOICE_CREATED => json!({"invoice": {
             "number": "2026-00042",
-            "total": "₺1.250,00",
+            "total": "1.250,00 ₺",
             "due_date": "30.11.2026",
             "url": format!("{panel}/client/invoices/2026-00042"),
             "notes": "Havale/EFT ile ödemelerde açıklama alanına fatura numarasını yazınız."
@@ -150,7 +150,7 @@ pub fn sample_context(key: &str) -> Value {
         keys::INVOICE_PAID => json!({
             "invoice": {
                 "number": "2026-00042",
-                "total": "₺1.250,00",
+                "total": "1.250,00 ₺",
                 "paid_at": "16.11.2026",
                 "url": format!("{panel}/client/invoices/2026-00042")
             },
@@ -158,7 +158,7 @@ pub fn sample_context(key: &str) -> Value {
         }),
         keys::INVOICE_OVERDUE => json!({"invoice": {
             "number": "2026-00042",
-            "total": "₺1.250,00",
+            "total": "1.250,00 ₺",
             "due_date": "10.11.2026",
             "days_overdue": 6,
             "suspension_date": "21.11.2026",
@@ -196,7 +196,7 @@ pub fn sample_context(key: &str) -> Value {
         }}),
         keys::ORDER_CONFIRMATION => json!({"order": {
             "number": "ORD-2026-0815",
-            "total": "₺2.499,00",
+            "total": "2.499,00 ₺",
             "summary": "1 × Kurumsal Hosting - Pro (yıllık), 1 × ornek-firma.com.tr (1 yıl)",
             "url": format!("{panel}/client/orders/ORD-2026-0815")
         }}),
@@ -223,7 +223,7 @@ pub fn sample_context(key: &str) -> Value {
             "quote": {
                 "number": "Q-00042",
                 "subject": "Kurumsal e-posta ve VPS geçişi",
-                "total": "₺18.240,00",
+                "total": "18.240,00 ₺",
                 "valid_until": "30 Kasım 2026"
             },
             "action_url": format!("{panel}/quote/0190c5e2-7b3a-7c51-9a1e-3f2b8c9d0e11?token=qT7wLm2")

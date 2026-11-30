@@ -669,6 +669,7 @@
     "confirm": "I confirm the plan change.",
     "credit_now": "Credited to your account: {amount}",
     "due_now": "Due now (tax included): {amount}",
+    "dropped_options": "Not offered on this plan; these options will be removed: {options}",
     "lead": "Upgrade or downgrade {name}; the difference is prorated.",
     "none": "No plan changes are available.",
     "order": "Switch to this plan",

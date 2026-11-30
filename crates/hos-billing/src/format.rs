@@ -7,7 +7,8 @@ use hos_core::domain::Locale;
 use hos_core::money::Currency;
 use hos_core::money::Money;
 
-/// `₺1.250,00` (tr) / `₺1,250.00` (en); unknown currencies get the code as suffix.
+/// `1.250,00 ₺` (tr) / `₺1,250.00` (en), as on the pages; unknown currencies
+/// get the code as suffix.
 pub fn money(m: &Money, locale: Locale) -> String {
     hos_core::money::format_money(m, locale)
 }
@@ -28,7 +29,7 @@ mod tests {
     #[test]
     fn formats() {
         let m = Money::new(dec!(1250), Currency::TRY);
-        assert_eq!(money(&m, Locale::Tr), "₺1.250,00");
+        assert_eq!(money(&m, Locale::Tr), "1.250,00 ₺");
         assert_eq!(money(&m, Locale::En), "₺1,250.00");
         let big = Money::new(dec!(-1234567.891), Currency::USD);
         assert_eq!(money(&big, Locale::En), "-$1,234,567.89");

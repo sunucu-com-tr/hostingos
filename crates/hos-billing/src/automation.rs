@@ -311,6 +311,7 @@ impl Billing {
         conn: &mut PgConnection,
         tenant_id: TenantId,
         svc: &ServiceRow,
+        option_prices: &mut pricing::ServiceOptionPrices,
     ) -> BillingResult<Vec<RenewalLine>> {
         let Some(start) = svc.next_due_date else {
             return Ok(Vec::new());
@@ -330,6 +331,30 @@ impl Billing {
             None => product.name.clone(),
         };
         let locale = client_locale(conn, tenant_id, svc.client_id).await?;
+        let base_amount = hos_db::repo::fx::effective_base(
+            svc.base_recurring_amount,
+            svc.recurring_amount,
+            svc.currency,
+            base,
+        );
+        // In another currency the product and each of its options convert on
+        // their own, like the first charge (and the stored renewal price).
+        let parts = match base_amount {
+            Some(b) if svc.currency != base => hos_core::fx::option_parts(
+                b,
+                &option_prices
+                    .amounts(
+                        conn,
+                        tenant_id,
+                        svc.product_id,
+                        svc.billing_cycle,
+                        svc.quantity,
+                        &svc.config_selections,
+                    )
+                    .await?,
+            ),
+            _ => Vec::new(),
+        };
         let mut out = vec![RenewalLine {
             client_id: svc.client_id,
             currency: svc.currency,
@@ -338,12 +363,7 @@ impl Billing {
                 taxable: product.is_taxable,
                 ..NewInvoiceItem::service(svc.id, &label, svc.recurring_amount, start, end)
             }
-            .with_base(hos_db::repo::fx::effective_base(
-                svc.base_recurring_amount,
-                svc.recurring_amount,
-                svc.currency,
-                base,
-            )),
+            .with_base_parts(base_amount, parts),
             service_id: Some(svc.id),
         }];
         for addon in services::service_addons(&mut *conn, tenant_id, svc.id).await? {
@@ -405,6 +425,7 @@ impl Billing {
 
         // 1. renewal invoices --------------------------------------------------
         let base = hos_db::repo::fx::base_currency(&mut *conn, tenant_id).await?;
+        let mut option_prices = pricing::ServiceOptionPrices::load(&mut conn, tenant_id).await?;
         let mut lines = Vec::new();
         for svc in services::services_due_for_invoice(
             &mut *conn,
@@ -416,7 +437,7 @@ impl Billing {
         .await?
         {
             lines.extend(
-                self.service_renewal_lines(&mut conn, tenant_id, &svc)
+                self.service_renewal_lines(&mut conn, tenant_id, &svc, &mut option_prices)
                     .await?,
             );
         }

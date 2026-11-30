@@ -399,7 +399,13 @@ async fn update(
             Some(fx) if fx.is_identity() => (amount, s.base_recurring_amount.map(|_| amount)),
             Some(fx) if s.base_recurring_amount.is_some() => {
                 let base = fxrepo::round(amount, fx.base);
-                (fx.convert(base), Some(base))
+                // Converted like the renewal invoices: the product and each
+                // selected option on their own.
+                let converted = state
+                    .billing
+                    .convert_service_price(tenant.id, &s, base, &fx)
+                    .await?;
+                (converted, Some(base))
             }
             _ => (amount, None),
         };

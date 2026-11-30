@@ -8,7 +8,7 @@
 use crate::common::{Res, TestApp};
 use hos_billing::registry::SaveIntegration;
 use hos_core::domain::{IntegrationCategory, InvoiceStatus, ServiceStatus, UserKind};
-use hos_core::ids::UserId;
+use hos_core::ids::{InvoiceId, UserId};
 use hos_core::money::{BillingCycle, Currency};
 use hos_db::repo::clients::{self, ClientInput, ClientRow};
 use hos_db::repo::identity::{self, NewUser};
@@ -516,6 +516,126 @@ async fn manual_payment_marks_invoice_paid() {
     assert_eq!(inv.status, InvoiceStatus::Paid);
     let page = app.get(&path).await;
     assert!(page.body.contains("DEKONT-1"));
+    app.cleanup().await;
+}
+
+/// A published invoice of `client` for 100 (unpaid); its page path.
+async fn open_invoice(app: &mut TestApp, csrf: &str, client: &ClientRow) -> String {
+    let cid = client.id.to_string();
+    let r = post(
+        app,
+        "/admin/invoices",
+        csrf,
+        &[
+            ("client_id", &cid),
+            ("issue_date", "2026-11-01"),
+            ("due_date", "2026-11-08"),
+        ],
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.body);
+    let path = r.location().to_owned();
+    let r = post(
+        app,
+        &format!("{path}/items"),
+        csrf,
+        &[
+            ("description", "Danışmanlık"),
+            ("quantity", "1"),
+            ("unit_price", "100"),
+        ],
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER);
+    let r = post(app, &format!("{path}/publish"), csrf, &[]).await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER);
+    path
+}
+
+/// The reference of a recorded payment is never reused silently: the same
+/// entry again on its invoice says it is already recorded; on another
+/// invoice the payment is refused with the invoice that carries it, and
+/// nothing is recorded (the page used to say "Ödeme kaydedildi.").
+#[tokio::test]
+async fn manual_payment_with_a_used_reference_is_refused() {
+    let Some(mut app) = TestApp::new().await else {
+        return;
+    };
+    let csrf = staff(&mut app, "billing").await;
+    let c = client(&app, "Havale").await;
+    let first = open_invoice(&mut app, &csrf, &c).await;
+    let second = open_invoice(&mut app, &csrf, &c).await;
+    let invoice = |path: &str| -> InvoiceId {
+        let id: uuid::Uuid = path.rsplit('/').next().unwrap().parse().unwrap();
+        id.into()
+    };
+    let total = invoices::get_invoice(app.pool(), app.tenant_id, invoice(&first))
+        .await
+        .unwrap()
+        .unwrap()
+        .balance
+        .to_string();
+    let pay = [
+        ("amount", total.as_str()),
+        ("method", "bank_transfer"),
+        ("reference", "DEKONT-REUSED"),
+    ];
+    let r = post(&mut app, &format!("{first}/payment"), &csrf, &pay).await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER);
+    let page = app.get(r.location()).await;
+    assert!(page.body.contains("Ödeme kaydedildi."), "{}", page.body);
+    let a = invoices::get_invoice(app.pool(), app.tenant_id, invoice(&first))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(a.status, InvoiceStatus::Paid);
+
+    // Submitted again on the same invoice: already recorded, nothing new.
+    let r = post(&mut app, &format!("{first}/payment"), &csrf, &pay).await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER);
+    let page = app.get(r.location()).await;
+    assert!(
+        page.body.contains("bu faturaya zaten kaydedilmiş"),
+        "{}",
+        page.body
+    );
+    assert!(!page.body.contains("Ödeme kaydedildi."), "{}", page.body);
+
+    // The same reference on the second invoice: refused, naming the first.
+    let r = post(&mut app, &format!("{second}/payment"), &csrf, &pay).await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER);
+    assert_eq!(r.location(), second);
+    let page = app.get(r.location()).await;
+    let number = a.number.clone().expect("number");
+    assert!(
+        page.body.contains(&format!(
+            "“DEKONT-REUSED” referansı {number} numaralı faturanın ödemesinde zaten kullanılıyor"
+        )),
+        "{}",
+        page.body
+    );
+    assert!(!page.body.contains("Ödeme kaydedildi."), "{}", page.body);
+    let b = invoices::get_invoice(app.pool(), app.tenant_id, invoice(&second))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (b.status, b.amount_paid),
+        (InvoiceStatus::Unpaid, Decimal::ZERO)
+    );
+    let recorded = hos_db::repo::payments::invoice_transactions(app.pool(), app.tenant_id, b.id)
+        .await
+        .unwrap();
+    assert!(recorded.is_empty(), "{recorded:?}");
+    // Only the one real payment was audited.
+    let audited: i64 = sqlx::query_scalar(
+        "select count(*) from audit_log where tenant_id = $1 and action = 'invoice.payment'",
+    )
+    .bind(app.tenant_id)
+    .fetch_one(app.pool())
+    .await
+    .unwrap();
+    assert_eq!(audited, 1);
     app.cleanup().await;
 }
 

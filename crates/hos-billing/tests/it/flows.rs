@@ -6,7 +6,7 @@
 use crate::common::{Env, d, suffix, try_};
 use chrono::Days;
 use hos_billing::jobs::PollVmTaskPayload;
-use hos_billing::payments::EventOutcome;
+use hos_billing::payments::{EventOutcome, ManualPayment};
 use hos_billing::provisioning::{DomainOutcome, ManualProvisioning, ProvisionOutcome, RunContext};
 use hos_core::domain::{DomainStatus, InvoiceStatus, OrderStatus, ProductType, ServiceStatus};
 use hos_core::ids::{CouponId, ServiceId};
@@ -486,6 +486,135 @@ async fn webhook_replay_partial_payment_and_currency_mismatch() {
         .unwrap();
     assert_eq!(inv2.status, InvoiceStatus::Unpaid);
     env.cleanup().await;
+}
+
+/// A staff-entered payment's reference is its idempotency key (with the
+/// integration, or without one): entered again on the same invoice — before
+/// or after it paid it — it is recorded once; already on another invoice's
+/// payment it is refused, naming that invoice, and nothing is recorded (it
+/// used to be dropped silently while the page said "recorded"). Gateway
+/// replays stay idempotent (`webhook_replay_partial_payment_and_currency_mismatch`).
+#[tokio::test]
+async fn manual_payment_reference_is_never_swallowed() {
+    let Some(env) = Env::new().await else { return };
+    let t = env.tenant;
+    let gw = env.gateway().await;
+    let product = env
+        .product(
+            "Consulting",
+            ProductType::Other,
+            None,
+            json!({}),
+            "100",
+            "0",
+        )
+        .await;
+    let client = env.client("Havale").await;
+    for integration in [Some(gw), None] {
+        let mut open = Vec::new();
+        for _ in 0..2 {
+            let cart = env
+                .cart(
+                    client,
+                    &[NewCartItem::product(
+                        product,
+                        hos_core::money::BillingCycle::Monthly,
+                    )],
+                )
+                .await;
+            open.push(env.checkout(cart, client, Some(gw)).await.invoice_id);
+        }
+        let (a, b) = (open[0], open[1]);
+        let reference = format!("DEKONT-{}", suffix());
+        let entry = |invoice, amount: &str, reference: &str| ManualPayment {
+            invoice_id: invoice,
+            amount: d(amount),
+            integration_id: integration,
+            method: Some("bank_transfer".into()),
+            reference: Some(reference.to_owned()),
+            occurred_at: None,
+            note: None,
+            staff_user_id: None,
+        };
+        let first = env
+            .billing
+            .record_manual_payment(t, &entry(a, "50", &reference))
+            .await
+            .unwrap();
+        assert!(!first.duplicate && !first.invoice_paid);
+
+        // Double submit: recorded once.
+        let again = env
+            .billing
+            .record_manual_payment(t, &entry(a, "50", &reference))
+            .await
+            .unwrap();
+        assert!(again.duplicate);
+        assert_eq!(again.transaction.id, first.transaction.id);
+        assert_eq!(invoice_payments(&env, a).await, 1);
+        let inv_a = invoices::get_invoice(&env.pool, t, a)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(inv_a.amount_paid, d("50"));
+
+        // The same reference on another invoice: refused, naming invoice A.
+        let err = env
+            .billing
+            .record_manual_payment(t, &entry(b, "120", &reference))
+            .await
+            .expect_err("a reference of another invoice is refused");
+        let hos_core::CoreError::Conflict(msg) = &err else {
+            panic!("expected a conflict, got {err:?}");
+        };
+        let number = inv_a.number.clone().expect("invoice number");
+        assert!(msg.contains(&number) && msg.contains(&reference), "{msg}");
+        let inv_b = invoices::get_invoice(&env.pool, t, b)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            (inv_b.status, inv_b.amount_paid),
+            (InvoiceStatus::Unpaid, d("0"))
+        );
+        assert_eq!(invoice_payments(&env, b).await, 0, "nothing recorded on B");
+
+        // The rest of A, then the same entry again once A is paid: still a
+        // duplicate, never an error or a second payment.
+        let rest = format!("{reference}-2");
+        let paid = env
+            .billing
+            .record_manual_payment(t, &entry(a, "70", &rest))
+            .await
+            .unwrap();
+        assert!(paid.invoice_paid);
+        let replay = env
+            .billing
+            .record_manual_payment(t, &entry(a, "70", &rest))
+            .await
+            .unwrap();
+        assert!(replay.duplicate);
+        assert_eq!(invoice_payments(&env, a).await, 2);
+
+        // B is paid with its own reference.
+        let own = env
+            .billing
+            .record_manual_payment(t, &entry(b, "120", &format!("{reference}-B")))
+            .await
+            .unwrap();
+        assert!(own.invoice_paid && !own.duplicate);
+    }
+    env.cleanup().await;
+}
+
+/// Succeeded payments recorded on an invoice.
+async fn invoice_payments(env: &Env, invoice: hos_core::ids::InvoiceId) -> usize {
+    hos_db::repo::payments::invoice_transactions(&env.pool, env.tenant, invoice)
+        .await
+        .unwrap()
+        .iter()
+        .filter(|t| t.kind == hos_db::enums::TransactionKind::Payment)
+        .count()
 }
 
 /// Scenario 7: a coupon with `max_uses = 2` is redeemed exactly twice by
@@ -1015,5 +1144,325 @@ async fn upgrade_is_prorated_and_applied_after_payment() {
     assert_eq!(of(starter), d("100"), "{rows:?}");
     assert_eq!(of(bigger), q.proration.amount, "{rows:?}");
     assert!(rows.iter().all(|r| r.kind != "other"), "{rows:?}");
+    env.cleanup().await;
+}
+
+/// Two monthly plans (3000 and 5990 TRY) sharing an "IP bloğu" option group
+/// (/29 at 410 TRY), and a "Yedekleme" option (daily at 150 TRY) only the
+/// first plan offers; the first plan may change to the second.
+struct OptionPlans {
+    node1: hos_core::ids::ProductId,
+    node2: hos_core::ids::ProductId,
+    /// Both options selected (`config_selections`).
+    selections: serde_json::Value,
+    ip_option: String,
+}
+
+async fn option_plans(env: &Env) -> OptionPlans {
+    let t = env.tenant;
+    let monthly = hos_core::money::BillingCycle::Monthly;
+    let node1 = env
+        .product(
+            "Cloud Node 1",
+            ProductType::Other,
+            None,
+            json!({}),
+            "3000",
+            "0",
+        )
+        .await;
+    let node2 = env
+        .product(
+            "Cloud Node 2",
+            ProductType::Other,
+            None,
+            json!({}),
+            "5990",
+            "0",
+        )
+        .await;
+    let option = |group_name: String, name: &'static str, key: &'static str| {
+        let pool = env.pool.clone();
+        async move {
+            let group = catalog::create_config_option_group(&pool, t, &group_name, None)
+                .await
+                .unwrap();
+            let option = catalog::create_config_option(
+                &pool,
+                t,
+                group,
+                name,
+                hos_db::enums::ConfigOptionType::Dropdown,
+                Some(key),
+                &json!({}),
+                0,
+            )
+            .await
+            .unwrap();
+            (group, option)
+        }
+    };
+    let (shared, ip) = option(format!("IP {}", suffix()), "IP bloğu", "ip_block").await;
+    let (only_first, backup) = option(format!("Yedek {}", suffix()), "Yedekleme", "backup").await;
+    let ip29 = catalog::create_config_option_value(&env.pool, t, ip, "/29", "29", &json!({}), 0)
+        .await
+        .unwrap();
+    let daily =
+        catalog::create_config_option_value(&env.pool, t, backup, "Günlük", "daily", &json!({}), 0)
+            .await
+            .unwrap();
+    for (value, price) in [(ip29, "410"), (daily, "150")] {
+        catalog::set_config_option_price(
+            &env.pool,
+            t,
+            value,
+            Currency::TRY,
+            monthly,
+            d(price),
+            d("0"),
+        )
+        .await
+        .unwrap();
+    }
+    for (group, product) in [(shared, node1), (shared, node2), (only_first, node1)] {
+        catalog::attach_config_group(&env.pool, t, group, product)
+            .await
+            .unwrap();
+    }
+    sqlx::query(
+        "update products set upgrade_product_ids = array[$2] where tenant_id = $1 and id = $3",
+    )
+    .bind(t)
+    .bind(node2)
+    .bind(node1)
+    .execute(&env.pool)
+    .await
+    .unwrap();
+    OptionPlans {
+        node1,
+        node2,
+        selections: json!({
+            ip.to_string(): {"value_id": ip29.to_string()},
+            backup.to_string(): {"value_id": daily.to_string()},
+        }),
+        ip_option: ip.to_string(),
+    }
+}
+
+/// A client in USD (derived from TRY at `rate`, no margin) with a paid,
+/// active service of `plans.node1` with both options.
+async fn usd_service_with_options(
+    env: &Env,
+    plans: &OptionPlans,
+    gw: hos_core::ids::IntegrationId,
+    rate: &str,
+) -> (hos_billing::CheckoutOutcome, ServiceId) {
+    let t = env.tenant;
+    env.billing
+        .set_currency_rate(
+            t,
+            Currency::USD,
+            &hos_db::repo::fx::RateSettings {
+                source: hos_db::enums::RateSource::Manual,
+                margin_percent: d("0"),
+                manual_rate: Some(d(rate)),
+            },
+        )
+        .await
+        .unwrap();
+    let client = env.client("Dolar").await;
+    sqlx::query("update clients set currency = 'USD' where tenant_id = $1 and id = $2")
+        .bind(t)
+        .bind(client)
+        .execute(&env.pool)
+        .await
+        .unwrap();
+    let cart = carts::create_cart(&env.pool, t, Currency::USD, None, Some(client), None)
+        .await
+        .unwrap();
+    let mut item = NewCartItem::product(plans.node1, hos_core::money::BillingCycle::Monthly);
+    item.config_selections = plans.selections.clone();
+    carts::add_item(&env.pool, t, cart.id, &item).await.unwrap();
+    let out = env.checkout(cart.id, client, Some(gw)).await;
+    assert!(paid(&env.pay(out.invoice_id, gw).await));
+    let svc = out.services[0];
+    // Set up by hand (the product has no module): active, renewing.
+    sqlx::query("update services set status = 'active' where tenant_id = $1 and id = $2")
+        .bind(t)
+        .bind(svc)
+        .execute(&env.pool)
+        .await
+        .unwrap();
+    (out, svc)
+}
+
+/// In a derived currency a product with options is charged part by part
+/// (3000 + 410 + 150 TRY → 59.18 + 8.09 + 2.96 = 70.23 USD); its renewal
+/// price — shown at checkout, stored on the service, on the renewal invoice
+/// and after a rate change — converts the same parts, so at the same rate
+/// the renewal equals the first charge (it was 70.22: 3560 TRY at once).
+#[tokio::test]
+async fn first_charge_and_renewal_convert_options_alike() {
+    let Some(env) = Env::new().await else { return };
+    let t = env.tenant;
+    let gw = env.gateway().await;
+    let plans = option_plans(&env).await;
+    let (out, svc_id) = usd_service_with_options(&env, &plans, gw, "0.0197256167").await;
+    let fx = hos_db::repo::fx::rate(&env.pool, t, Currency::USD)
+        .await
+        .unwrap();
+    let by_parts = |fx: &hos_core::fx::FxRate| {
+        fx.convert(d("3000")) + fx.convert(d("410")) + fx.convert(d("150"))
+    };
+    let first = by_parts(&fx);
+    assert_eq!(first, d("70.23"));
+    assert_ne!(
+        first,
+        fx.convert(d("3560")),
+        "the test needs a rounding gap"
+    );
+
+    // Checkout: the line, its renewal and the renewal summary agree.
+    let line = &out.quote.lines[0];
+    assert_eq!(line.amount, first);
+    assert_eq!(line.recurring_amount, first);
+    assert_eq!(out.quote.recurring[0].amount, first);
+    let items = invoices::invoice_items(&env.pool, t, out.invoice_id)
+        .await
+        .unwrap();
+    assert_eq!(items[0].amount, first, "first charge");
+    let svc = service(&env, svc_id).await;
+    assert_eq!(svc.recurring_amount, first);
+    assert_eq!(svc.base_recurring_amount, Some(d("3560")));
+
+    // The renewal invoice converts the same parts.
+    env.clock
+        .set_date(svc.next_invoice_date.expect("next invoice date"));
+    env.billing.run_daily(t, None).await.unwrap();
+    let renewal = open_invoice_of(&env, svc_id).await;
+    let items = invoices::invoice_items(&env.pool, t, renewal.id)
+        .await
+        .unwrap();
+    assert_eq!(items[0].amount, first, "renewal == first charge");
+    let mut parts = items[0].base_unit_parts.clone().expect("parts");
+    parts.sort();
+    assert_eq!(parts, vec![d("150"), d("410"), d("3000")]);
+
+    // A new rate re-prices the service and the open renewal part by part.
+    env.billing
+        .set_currency_rate(
+            t,
+            Currency::USD,
+            &hos_db::repo::fx::RateSettings {
+                source: hos_db::enums::RateSource::Manual,
+                margin_percent: d("0"),
+                manual_rate: Some(d("0.0205")),
+            },
+        )
+        .await
+        .unwrap();
+    let fx2 = hos_db::repo::fx::rate(&env.pool, t, Currency::USD)
+        .await
+        .unwrap();
+    let second = by_parts(&fx2);
+    assert_ne!(
+        second,
+        fx2.convert(d("3560")),
+        "the test needs a rounding gap"
+    );
+    assert_eq!(service(&env, svc_id).await.recurring_amount, second);
+    let items = invoices::invoice_items(&env.pool, t, renewal.id)
+        .await
+        .unwrap();
+    assert_eq!(items[0].amount, second);
+    env.cleanup().await;
+}
+
+/// A plan change keeps the options the new plan offers (same option and
+/// value, at its option price) and drops the others, saying so: the preview,
+/// the upgrade invoice and the new renewal price include the kept option
+/// (5990 + 410 TRY, prorated against 3000 + 410 + 150), converted part by
+/// part in the client's currency. It used to quote the plan alone.
+#[tokio::test]
+async fn plan_change_keeps_offered_options_and_drops_the_rest() {
+    let Some(env) = Env::new().await else { return };
+    let t = env.tenant;
+    let gw = env.gateway().await;
+    let plans = option_plans(&env).await;
+    let (_, svc_id) = usd_service_with_options(&env, &plans, gw, "0.0197256167").await;
+    let fx = hos_db::repo::fx::rate(&env.pool, t, Currency::USD)
+        .await
+        .unwrap();
+    let svc = service(&env, svc_id).await;
+    assert_eq!(svc.module_data["options"]["backup"], json!("daily"));
+
+    let q = env
+        .billing
+        .quote_plan_change(t, svc_id, Some(svc.client_id), plans.node2)
+        .await
+        .unwrap();
+    let new_price = fx.convert(d("5990")) + fx.convert(d("410"));
+    assert_eq!(new_price, d("126.25"));
+    assert_eq!(q.base_new_recurring_amount, Some(d("6400")));
+    assert_eq!(
+        q.new_recurring_amount, new_price,
+        "per part, with the IP block"
+    );
+    assert_eq!(q.dropped_options, vec!["Yedekleme: Günlük".to_owned()]);
+    assert_eq!(
+        q.config_selections
+            .as_object()
+            .map(|m| m.keys().cloned().collect::<Vec<_>>()),
+        Some(vec![plans.ip_option.clone()])
+    );
+    let end = svc.next_due_date.expect("due date");
+    let start = end
+        .checked_sub_months(chrono::Months::new(1))
+        .expect("start");
+    let expected = hos_billing::pricing::prorate(
+        d("3560"),
+        d("6400"),
+        start,
+        end,
+        hos_billing::Clock::today(&*env.clock),
+        Currency::TRY,
+    )
+    .unwrap();
+    assert_eq!(q.base_amount, Some(expected.amount));
+    assert_eq!(q.proration.amount, fx.convert(expected.amount));
+
+    // Ordered: the upgrade invoice is the preview; paid, the change applies.
+    let order = env
+        .billing
+        .order_plan_change(t, svc_id, Some(svc.client_id), plans.node2)
+        .await
+        .unwrap();
+    let invoice = order.invoice_id.expect("upgrade invoice");
+    let inv = invoices::get_invoice(&env.pool, t, invoice)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(inv.total, q.total_due);
+    assert!(paid(&env.pay(invoice, gw).await));
+    env.billing
+        .apply_plan_change(t, order.upgrade_id, RunContext::default())
+        .await
+        .unwrap();
+    let svc = service(&env, svc_id).await;
+    assert_eq!(svc.product_id, plans.node2);
+    assert_eq!(svc.base_recurring_amount, Some(d("6400")));
+    assert_eq!(svc.recurring_amount, new_price);
+    assert_eq!(svc.config_selections, q.config_selections, "backup dropped");
+    assert_eq!(svc.module_data["options"], json!({"ip_block": "29"}));
+
+    // The next renewal bills the new plan with the kept option.
+    env.clock
+        .set_date(svc.next_invoice_date.expect("next invoice date"));
+    env.billing.run_daily(t, None).await.unwrap();
+    let renewal = open_invoice_of(&env, svc_id).await;
+    let items = invoices::invoice_items(&env.pool, t, renewal.id)
+        .await
+        .unwrap();
+    assert_eq!(items[0].amount, new_price);
     env.cleanup().await;
 }

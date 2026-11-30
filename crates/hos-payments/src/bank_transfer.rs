@@ -579,7 +579,8 @@ mod tests {
         };
         assert_eq!(reference, Some(gw.reference_code(req.invoice_id)));
         assert!(instructions.contains("Havale / EFT"));
-        assert!(instructions.contains("₺1.250,00"), "{instructions}");
+        assert!(instructions.contains("1.250,00 ₺"), "{instructions}");
+        assert!(!instructions.contains("₺1.250,00"), "{instructions}");
         assert!(!instructions.contains("1250.00"), "{instructions}");
         assert!(instructions.contains(TR_IBAN));
         assert!(!instructions.contains("GB82"));

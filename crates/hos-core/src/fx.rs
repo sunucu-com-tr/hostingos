@@ -109,6 +109,14 @@ impl FxRate {
         parts.iter().map(|p| self.convert(*p)).sum()
     }
 
+    /// `amount` (a base-currency price that includes configurable options
+    /// worth `options`) converted part by part ([`option_parts`]), exactly
+    /// as the first charge of the same product converted it: a renewal price
+    /// stays equal to the first charge at the same rate.
+    pub fn convert_with_options(&self, amount: Decimal, options: &[Decimal]) -> Decimal {
+        self.convert_parts(&option_parts(amount, options))
+    }
+
     /// [`convert`](Self::convert) of an optional amount.
     pub fn convert_opt(&self, amount: Option<Decimal>) -> Option<Decimal> {
         amount.map(|a| self.convert(a))
@@ -125,6 +133,26 @@ impl FxRate {
         }
         Money::new(amount / self.factor, self.base).round().amount
     }
+}
+
+/// The parts of `amount` — a base-currency price that includes configurable
+/// options worth `options` (each already × quantity) — that are converted one
+/// by one: the rest (the product's own price, less a recurring discount)
+/// first, then each option. `[amount]` (converted as one amount) when there
+/// are no options, or when they do not fit in `amount` (a lower price set by
+/// hand). The parts always add up to `amount`.
+pub fn option_parts(amount: Decimal, options: &[Decimal]) -> Vec<Decimal> {
+    if options.is_empty() || options.iter().any(|o| *o < Decimal::ZERO) {
+        return vec![amount];
+    }
+    let rest = amount - options.iter().sum::<Decimal>();
+    if rest < Decimal::ZERO {
+        return vec![amount];
+    }
+    let mut parts = Vec::with_capacity(options.len() + 1);
+    parts.push(rest);
+    parts.extend_from_slice(options);
+    parts
 }
 
 /// `rate × (1 + margin / 100)` rounded to [`FACTOR_SCALE`] decimals; the rate
@@ -259,6 +287,32 @@ mod tests {
         assert_eq!(fx.to_base(dec!(100)), dec!(2.50));
         assert_eq!(fx.to_base(dec!(1)), dec!(0.03)); // 0.025
         assert_eq!(fx.convert(fx.to_base(dec!(100))), dec!(100));
+    }
+
+    #[test]
+    fn prices_with_options_convert_part_by_part() {
+        // 59 + 8 + 40 USD at 50.6955: 2991.03 + 405.56 + 2027.82, never the
+        // 107 USD at once (5424.42).
+        let fx = FxRate::with_factor(Currency::USD, Currency::TRY, dec!(50.6955)).unwrap();
+        assert_eq!(
+            option_parts(dec!(107), &[dec!(8), dec!(40)]),
+            vec![dec!(59), dec!(8), dec!(40)]
+        );
+        assert_eq!(
+            fx.convert_with_options(dec!(107), &[dec!(8), dec!(40)]),
+            dec!(5424.41)
+        );
+        assert_eq!(fx.convert_with_options(dec!(107), &[]), dec!(5424.42));
+        // Options that do not fit (a lower price set by hand) or a negative
+        // one: one amount.
+        assert_eq!(option_parts(dec!(30), &[dec!(8), dec!(40)]), vec![dec!(30)]);
+        assert_eq!(option_parts(dec!(30), &[dec!(-8)]), vec![dec!(30)]);
+        // The identity conversion leaves the amount as it is.
+        let same = FxRate::identity(Currency::USD);
+        assert_eq!(
+            same.convert_with_options(dec!(107), &[dec!(8), dec!(40)]),
+            dec!(107)
+        );
     }
 
     #[test]

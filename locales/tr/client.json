@@ -669,6 +669,7 @@
     "confirm": "Paket değişikliğini onaylıyorum.",
     "credit_now": "Hesabınıza aktarılacak: {amount}",
     "due_now": "Şimdi ödenecek (vergi dahil): {amount}",
+    "dropped_options": "Bu pakette sunulmadığı için kaldırılacak seçenekler: {options}",
     "lead": "{name} paketinizi yükseltin ya da düşürün; fark kalan güne göre hesaplanır.",
     "none": "Bu paket için değişiklik seçeneği yok.",
     "order": "Bu pakete geç",

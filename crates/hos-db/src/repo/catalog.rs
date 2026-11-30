@@ -1194,6 +1194,28 @@ pub async fn product_config_options(
     Ok(options)
 }
 
+/// `(value id, option name, value label)` of selected values, hidden ones
+/// included: naming a selection that is no longer offered.
+pub async fn config_value_labels(
+    db: impl PgExecutor<'_>,
+    tenant_id: TenantId,
+    value_ids: &[ConfigOptionValueId],
+) -> DbResult<Vec<(ConfigOptionValueId, String, String)>> {
+    if value_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    Ok(sqlx::query_as(
+        "select v.id, o.name, v.label
+           from config_option_values v
+           join config_options o on o.tenant_id = v.tenant_id and o.id = v.option_id
+          where v.tenant_id = $1 and v.id = any($2)",
+    )
+    .bind(tenant_id)
+    .bind(value_ids)
+    .fetch_all(db)
+    .await?)
+}
+
 // ---------------------------------------------------------------------------
 // addons
 // ---------------------------------------------------------------------------

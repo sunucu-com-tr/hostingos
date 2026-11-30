@@ -244,6 +244,19 @@ impl NewInvoiceItem {
         self
     }
 
+    /// [`with_base`](Self::with_base), converted part by part
+    /// ([`InvoiceItemRow::base_unit_parts`]): a renewal of a product with
+    /// configurable options, like its first charge. Parts that are a single
+    /// amount or do not add up to `base` are ignored.
+    #[must_use]
+    pub fn with_base_parts(mut self, base: Option<Decimal>, parts: Vec<Decimal>) -> Self {
+        self.base_unit_price = base;
+        self.base_unit_parts = base
+            .filter(|b| parts.len() > 1 && parts.iter().sum::<Decimal>() == *b)
+            .map(|_| parts);
+        self
+    }
+
     /// A taxable service renewal line for `[period_start, period_end]`.
     pub fn service(
         service_id: ServiceId,

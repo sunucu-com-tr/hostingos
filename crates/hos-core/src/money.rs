@@ -469,7 +469,9 @@ fn group(int_part: &str, sep: char) -> String {
     out
 }
 
-/// `₺1.250,00` (tr) / `₺1,250.00` (en); unknown currencies get the code as suffix.
+/// `1.250,00 ₺` (tr) / `₺1,250.00` (en) — the format of the web pages
+/// (`hos-web` `i18n::format_money`) and PDFs; unknown currencies get the code
+/// as suffix (`1.250,00 CHF`).
 pub fn format_money(m: &Money, locale: crate::domain::Locale) -> String {
     let s = m.abs().to_decimal_string();
     let (int_part, frac) = match s.split_once('.') {
@@ -486,9 +488,10 @@ pub fn format_money(m: &Money, locale: crate::domain::Locale) -> String {
         number.push_str(&f);
     }
     let sign = if m.is_negative() { "-" } else { "" };
-    match symbol(m.currency) {
-        Some(sym) => format!("{sign}{sym}{number}"),
-        None => format!("{sign}{number} {}", m.currency),
+    match (symbol(m.currency), locale) {
+        (Some(sym), crate::domain::Locale::Tr) => format!("{sign}{number} {sym}"),
+        (Some(sym), crate::domain::Locale::En) => format!("{sign}{sym}{number}"),
+        (None, _) => format!("{sign}{number} {}", m.currency),
     }
 }
 
@@ -743,5 +746,21 @@ mod tests {
         assert_eq!(days_in_month(2025, 2), Some(28));
         assert_eq!(days_in_month(2026, 12), Some(31));
         assert_eq!(days_in_month(2026, 13), None);
+    }
+
+    #[test]
+    fn format_money_matches_the_pages() {
+        use crate::domain::Locale;
+        let m = Money::new(dec!(4075.91), Currency::TRY);
+        let neg = Money::new(dec!(-4075.91), Currency::TRY);
+        // Turkish: the symbol after the amount, as on every page.
+        assert_eq!(format_money(&m, Locale::Tr), "4.075,91 ₺");
+        assert_eq!(format_money(&neg, Locale::Tr), "-4.075,91 ₺");
+        // English: unchanged.
+        assert_eq!(format_money(&m, Locale::En), "₺4,075.91");
+        assert_eq!(format_money(&neg, Locale::En), "-₺4,075.91");
+        let chf = Money::new(dec!(1250), Currency::new("CHF").unwrap());
+        assert_eq!(format_money(&chf, Locale::Tr), "1.250,00 CHF");
+        assert_eq!(format_money(&chf, Locale::En), "1,250.00 CHF");
     }
 }

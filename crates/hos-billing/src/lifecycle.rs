@@ -76,6 +76,14 @@ pub struct PlanChangeQuote {
     /// What the upgrade invoice totals: `proration.amount + tax_amount`
     /// (zero for a downgrade).
     pub total_due: Decimal,
+    /// The service's configurable options on the new plan
+    /// (`config_selections`): the ones it offers (same option and value)
+    /// carry over and are priced at its option prices — included in
+    /// `new_recurring_amount` and the proration.
+    pub config_selections: Value,
+    /// Options the new plan does not offer ("Option: Value"): dropped by the
+    /// change.
+    pub dropped_options: Vec<String>,
 }
 
 /// Result of [`Billing::order_plan_change`].
@@ -799,13 +807,27 @@ impl Billing {
         let start = end
             .checked_sub_months(Months::new(months))
             .ok_or_else(|| CoreError::Internal("invalid billing period".into()))?;
+        // The options the service has keep their place on the new plan when
+        // it offers them (same option and value), at its option prices; the
+        // others are dropped.
+        let carried = pricing::carry_options(
+            &mut *conn,
+            tenant_id,
+            to_product_id,
+            cycle,
+            &svc.config_selections,
+        )
+        .await?;
         let quote = self
             .quote_on(
                 &mut *conn,
                 tenant_id,
                 &QuoteRequest {
                     currency: svc.currency,
-                    items: vec![QuoteItem::product(to_product_id, cycle)],
+                    items: vec![QuoteItem {
+                        config_selections: carried.selections.clone(),
+                        ..QuoteItem::product(to_product_id, cycle)
+                    }],
                     coupon_code: None,
                     client_id: Some(svc.client_id),
                     country_code: None,
@@ -903,6 +925,8 @@ impl Billing {
             base_amount,
             tax_amount,
             total_due,
+            config_selections: carried.selections,
+            dropped_options: carried.dropped,
         })
     }
 
@@ -1038,7 +1062,9 @@ impl Billing {
                 amount: q.proration.amount,
                 new_recurring_amount: q.new_recurring_amount,
                 base_new_recurring_amount: q.base_new_recurring_amount,
-                config_selections: svc.config_selections.clone(),
+                // What the service keeps on the new plan (dropped options
+                // left out).
+                config_selections: q.config_selections.clone(),
             },
         )
         .await?;
@@ -1047,7 +1073,8 @@ impl Billing {
             tenant_id,
             service_id,
             &NewServiceEvent {
-                data: json!({"upgrade_id": up.id, "amount": q.proration.amount}),
+                data: json!({"upgrade_id": up.id, "amount": q.proration.amount,
+                             "dropped_options": q.dropped_options}),
                 ..NewServiceEvent::info("plan_change_ordered", &format!("to {}", to_product.name))
             },
         )
@@ -1135,6 +1162,36 @@ impl Billing {
         let to_product = catalog::get_product(self.pool(), tenant_id, up.to_product_id)
             .await?
             .ok_or_else(|| CoreError::not_found("product", up.to_product_id))?;
+        // The options the new plan offers carry over; the others were
+        // dropped when the change was ordered (checked again: the catalog may
+        // have changed since). Provisioning values of dropped options no
+        // longer apply to the new plan.
+        let (carried, module_options) = {
+            let mut conn = self.pool().acquire().await?;
+            let carried = pricing::carry_options(
+                &mut conn,
+                tenant_id,
+                up.to_product_id,
+                up.to_cycle,
+                &up.config_selections,
+            )
+            .await?
+            .selections;
+            let charges = pricing::offered_charges(
+                &mut conn,
+                tenant_id,
+                up.to_product_id,
+                up.to_cycle,
+                &carried,
+            )
+            .await?;
+            (carried, crate::checkout::charges_module_options(&charges))
+        };
+        let mut svc = svc;
+        let replace_module_options = svc.module_data.get("options").is_some();
+        if replace_module_options && let Some(m) = svc.module_data.as_object_mut() {
+            m.insert("options".into(), module_options.clone());
+        }
         let mut manual = false;
         let call: BillingResult<()> = async {
             let settings = module_settings(&to_product, &svc);
@@ -1217,11 +1274,30 @@ impl Billing {
                 reason: "plan change is no longer pending".into(),
             });
         }
-        // The new price follows the current rate when known in the base currency.
+        // The new price follows the current rate when known in the base
+        // currency, converted part by part (the product and each carried
+        // option) like the preview and every renewal.
         let new_recurring = match up.base_new_recurring_amount {
-            Some(base) => hos_db::repo::fx::rate_opt(&mut *tx, tenant_id, svc.currency)
-                .await?
-                .map_or(up.new_recurring_amount, |fx| fx.convert(base)),
+            Some(base) => {
+                match hos_db::repo::fx::rate_opt(&mut *tx, tenant_id, svc.currency).await? {
+                    Some(fx) => {
+                        // One unit, as the plan change was quoted.
+                        let options = pricing::ServiceOptionPrices::load(&mut tx, tenant_id)
+                            .await?
+                            .amounts(
+                                &mut tx,
+                                tenant_id,
+                                up.to_product_id,
+                                up.to_cycle,
+                                1,
+                                &carried,
+                            )
+                            .await?;
+                        fx.convert_with_options(base, &options)
+                    }
+                    None => up.new_recurring_amount,
+                }
+            }
             None => up.new_recurring_amount,
         };
         billing_support::change_service_plan(
@@ -1232,9 +1308,21 @@ impl Billing {
             up.to_cycle,
             new_recurring,
             up.base_new_recurring_amount,
-            None,
+            Some(&carried),
         )
         .await?;
+        if replace_module_options {
+            services::update_provisioning(
+                &mut *tx,
+                tenant_id,
+                svc.id,
+                &services::ProvisioningUpdate {
+                    module_data: Some(json!({ "options": module_options })),
+                    ..Default::default()
+                },
+            )
+            .await?;
+        }
         if up.amount < Decimal::ZERO {
             payments::adjust_credit(
                 &mut tx,

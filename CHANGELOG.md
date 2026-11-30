@@ -153,6 +153,25 @@ following.
 
 ### Fixed
 
+- Recording a payment: a receipt reference already used by a payment of
+  another invoice is refused with that invoice's number and nothing is
+  recorded (the payment was dropped while the page said "Payment recorded");
+  the same entry submitted again on its own invoice says it is already
+  recorded (API: `"duplicate": true`; another invoice's reference: `409`).
+  Gateway transaction ids stay idempotent as before.
+- Plan changes keep the configurable options the new plan offers (same
+  option and value, at its option price) in the preview, the upgrade
+  invoice, the proration and the new renewal price; options it does not
+  offer are listed in the preview and removed with the change (with their
+  provisioning values). The new plan used to be priced without them.
+- Renewal prices in another currency convert the product and each
+  configurable option on their own, like the first charge (checkout
+  summary, the service's renewal price, renewal invoices, rate changes and
+  staff price edits): at the same rate the renewal equals the first charge
+  (it could be 0.01 off).
+- Turkish amounts in bank-transfer instructions, e-mails and staff
+  notifications are written like on the pages (`4.075,91 ₺`, not
+  `₺4.075,91`); English is unchanged.
 - Account currency: a signed-in client's cart, checkout and API orders are
   always in the account currency (the header switch no longer changes the
   cart; a cart or API order in another currency is refused). A guest's
