@@ -77,6 +77,7 @@
     "addons_lead": "Extras billed together with your plan.",
     "cycle": "Billing period",
     "cycle_lead": "Longer periods cost less per month.",
+    "cycle_lead_plain": "Choose how often you are billed.",
     "decrease": "Fewer: {name}",
     "domain": "Domain",
     "domain_existing": "Use a domain I already own",

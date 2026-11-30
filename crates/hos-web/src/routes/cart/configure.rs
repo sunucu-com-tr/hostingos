@@ -933,6 +933,11 @@ impl ConfigurePage {
     fn cycle_value(&self) -> &str {
         self.input.cycle.map_or("", |c| c.as_str())
     }
+
+    /// A longer period is cheaper per month: only then the step says so.
+    fn has_saving(&self) -> bool {
+        self.cycles.iter().any(|c| c.save.is_some())
+    }
 }
 
 #[derive(Template)]
@@ -1013,7 +1018,7 @@ fn plan_cards(ctx: &PageCtx, l: &Loaded, cycle: Option<BillingCycle>) -> Vec<Pla
     }
     let (locale, default) = (ctx.locale, ctx.default_locale);
     let query = cycle.map_or(String::new(), |c| format!("?cycle={}", c.as_str()));
-    products
+    let mut cards: Vec<PlanCard> = products
         .iter()
         .map(|p| {
             let card =
@@ -1058,7 +1063,42 @@ fn plan_cards(ctx: &PageCtx, l: &Loaded, cycle: Option<BillingCycle>) -> Vec<Pla
                 name: card.name,
             }
         })
-        .collect()
+        .collect();
+    let names: Vec<&str> = cards.iter().map(|c| c.name.as_str()).collect();
+    let skip = shared_name_prefix(&names);
+    if skip > 0 {
+        for card in &mut cards {
+            card.name = card
+                .name
+                .split_whitespace()
+                .skip(skip)
+                .collect::<Vec<_>>()
+                .join(" ");
+        }
+    }
+    cards
+}
+
+/// Number of leading words every plan name shares ("Object Storage 5 GB",
+/// "Object Storage 1 TB" → 2), dropped from the cards of the plan step so
+/// the part that differs is what is read. Zero unless at least two words
+/// remain in every name: "Cloud Node 1" stays whole.
+fn shared_name_prefix(names: &[&str]) -> usize {
+    let words: Vec<Vec<&str>> = names
+        .iter()
+        .map(|n| n.split_whitespace().collect())
+        .collect();
+    let Some(first) = words.first() else {
+        return 0;
+    };
+    let shared = (0..first.len())
+        .take_while(|i| words.iter().all(|w| w.get(*i) == first.get(*i)))
+        .count();
+    if shared > 0 && words.iter().all(|w| w.len() >= shared + 2) {
+        shared
+    } else {
+        0
+    }
 }
 
 /// "≈ ₺74,92 aylık" for a period longer than a month; empty otherwise.
@@ -1583,6 +1623,17 @@ mod tests {
             "rm -rf / AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9ok"
         ));
         assert!(!valid_ssh_key(&format!("{k}\nssh-rsa AAAA")));
+    }
+
+    #[test]
+    fn shared_prefix_of_plan_names() {
+        assert_eq!(
+            shared_name_prefix(&["Object Storage 5 GB", "Object Storage 1 TB"]),
+            2
+        );
+        assert_eq!(shared_name_prefix(&["Cloud Node 1", "Cloud Node 2"]), 0);
+        assert_eq!(shared_name_prefix(&["Alpha 5 GB", "Beta 5 GB"]), 0);
+        assert_eq!(shared_name_prefix(&[]), 0);
     }
 
     #[test]

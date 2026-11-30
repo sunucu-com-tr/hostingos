@@ -58,7 +58,7 @@
         <section class="card cfg-step" id="step-cycle" aria-labelledby="step-cycle-title">
           <header class="cfg-step__head">
             <span class="cfg-step__no" aria-hidden="true"></span>
-            <div><h2 id="step-cycle-title">{{ t("cart.configure.cycle") }}</h2><p>{{ t("cart.configure.cycle_lead") }}</p></div>
+            <div><h2 id="step-cycle-title">{{ t("cart.configure.cycle") }}</h2><p>{% if has_saving() %}{{ t("cart.configure.cycle_lead") }}{% else %}{{ t("cart.configure.cycle_lead_plain") }}{% endif %}</p></div>
           </header>
           <fieldset class="cyc-grid">
             <legend class="visually-hidden">{{ t("cart.configure.cycle") }}</legend>

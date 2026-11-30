@@ -77,6 +77,7 @@
     "addons_lead": "Paketinizle birlikte faturalandırılan ekler.",
     "cycle": "Ödeme dönemi",
     "cycle_lead": "Dönem uzadıkça aylık maliyet düşer.",
+    "cycle_lead_plain": "Faturanın hangi sıklıkla kesileceğini seçin.",
     "decrease": "Azalt: {name}",
     "domain": "Alan adı",
     "domain_existing": "Mevcut alan adımı kullanacağım",
