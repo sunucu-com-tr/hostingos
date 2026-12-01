@@ -326,6 +326,18 @@ pub fn country(code: &str, fallback: &str) -> String {
     }
 }
 
+/// WHMCS currency code → ISO 4217 code: upper-cased, and the Turkish lira
+/// under its everyday names ("TL", "YTL", "TRL") becomes `TRY`. Old Turkish
+/// installations carry "TL"; without this their amounts would land in the
+/// default currency.
+pub fn currency_code(raw: &str) -> String {
+    let code = raw.trim().to_ascii_uppercase();
+    match code.as_str() {
+        "TL" | "YTL" | "TRL" => "TRY".to_owned(),
+        _ => code,
+    }
+}
+
 /// WHMCS language (`turkish`, `english`, `tr`) → `tr` | `en`.
 pub fn locale(lang: &str, fallback: &str) -> String {
     match norm(lang).as_str() {
@@ -673,6 +685,13 @@ pub fn network_issue(
 mod tests {
     use super::*;
     use rust_decimal_macros::dec;
+
+    #[test]
+    fn lira_under_its_everyday_names() {
+        assert_eq!(currency_code("TL"), "TRY");
+        assert_eq!(currency_code(" ytl "), "TRY");
+        assert_eq!(currency_code("usd"), "USD");
+    }
 
     fn d(s: &str) -> NaiveDate {
         NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap()

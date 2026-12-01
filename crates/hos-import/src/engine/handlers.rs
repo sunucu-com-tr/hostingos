@@ -216,7 +216,7 @@ impl Engine<'_> {
         let s = sid(row);
         let Some(code) = row
             .str("code")
-            .map(|c| c.to_ascii_uppercase())
+            .map(|c| crate::map::currency_code(&c))
             .filter(|c| c.len() == 3 && c.bytes().all(|b| b.is_ascii_uppercase()))
         else {
             return Ok(self.skip(

@@ -471,7 +471,7 @@ impl<'a> Engine<'a> {
         loop {
             let b = source.fetch(Entity::Currencies, cursor, 200).await?;
             for r in &b.rows {
-                if let Some(code) = r.str("code").map(|c| c.to_ascii_uppercase()) {
+                if let Some(code) = r.str("code").map(|c| crate::map::currency_code(&c)) {
                     if r.flag("default") || self.refdata.default_currency.is_empty() {
                         self.refdata.default_currency.clone_from(&code);
                     }

@@ -24,7 +24,10 @@ pub fn decode_entities(s: &str) -> String {
     while let Some(pos) = rest.find('&') {
         out.push_str(&rest[..pos]);
         rest = &rest[pos..];
-        let Some(end) = rest[..rest.len().min(12)].find(';') else {
+        // Bytes, not a `str` slice: the twelfth byte may fall inside a
+        // multi-byte character ("&Yıldız…"); `;` is ASCII, so `end` is a
+        // character boundary.
+        let Some(end) = rest.bytes().take(12).position(|b| b == b';') else {
             out.push('&');
             rest = &rest[1..];
             continue;
@@ -406,6 +409,13 @@ pub fn slugify(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ampersand_before_multibyte_text() {
+        assert_eq!(decode_entities("A &Yıldızlı ışık"), "A &Yıldızlı ışık");
+        assert_eq!(decode_entities("&ığüşöçİĞÜ; x"), "&ığüşöçİĞÜ; x");
+        assert_eq!(decode_entities("a &amp; ı"), "a & ı");
+    }
 
     #[test]
     fn entities() {

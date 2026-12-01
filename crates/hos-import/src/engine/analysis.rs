@@ -179,7 +179,7 @@ impl Analysis {
         match entity {
             Entity::Currencies => {
                 if let Some(c) = row.str("code") {
-                    self.currencies.push(c.to_ascii_uppercase());
+                    self.currencies.push(crate::map::currency_code(&c));
                 }
             }
             Entity::Servers => {
