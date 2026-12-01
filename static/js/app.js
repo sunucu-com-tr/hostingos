@@ -287,8 +287,14 @@
   var siteNav = siteHeader ? siteHeader.querySelector(".site-nav") : null;
   function fitHeader() {
     siteHeader.removeAttribute("data-cramped");
+    siteHeader.removeAttribute("data-tight");
     if (window.getComputedStyle(siteNav).display === "none") return;
+    if (siteNav.scrollWidth <= siteNav.clientWidth + 1) return;
+    /* First drop the links the Products menu repeats (data-nav-optional);
+       only when that is not enough does the mobile menu take over. */
+    siteHeader.setAttribute("data-tight", "");
     if (siteNav.scrollWidth > siteNav.clientWidth + 1) {
+      siteHeader.removeAttribute("data-tight");
       siteHeader.setAttribute("data-cramped", "");
     }
   }

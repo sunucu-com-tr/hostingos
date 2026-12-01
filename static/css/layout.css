@@ -421,6 +421,9 @@
   }
   /* The inline menu still does not fit (long page list, narrow window):
      app.js marks the header and the mobile menu takes over. */
+  .site-header[data-tight] .site-nav [data-nav-optional] {
+    display: none;
+  }
   .site-header[data-cramped] .site-nav {
     display: none;
   }

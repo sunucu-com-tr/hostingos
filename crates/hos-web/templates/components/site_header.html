@@ -31,7 +31,7 @@
       </details>
       {%- endif %}
       {%- if sc.sells_domains %}
-      <a class="site-nav__link" href="{{ url("/domains") }}"{% if is_current("/domains") %} aria-current="page"{% endif %}>{{ t("storefront.nav.domains") }}</a>
+      <a class="site-nav__link" data-nav-optional href="{{ url("/domains") }}"{% if is_current("/domains") %} aria-current="page"{% endif %}>{{ t("storefront.nav.domains") }}</a>
       {%- endif %}
       <a class="site-nav__link" href="{{ url("/kb") }}"{% if is_current("/kb") %} aria-current="page"{% endif %}>{{ t("storefront.nav.kb") }}</a>
       {%- if sc.has_blog %}
