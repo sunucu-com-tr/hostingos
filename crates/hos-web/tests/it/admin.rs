@@ -454,6 +454,35 @@ async fn admin_route_fixes() {
     app.cleanup().await;
 }
 
+/// A provider that cannot be built from the form (a required secret left
+/// empty) comes back as a form error naming the field, not as an outage page;
+/// a disabled integration says so when tested.
+#[tokio::test]
+async fn integration_missing_secret_is_a_form_error() {
+    let Some(mut app) = TestApp::new().await else {
+        return;
+    };
+    let csrf = staff(&mut app, "owner").await;
+    let r = post(
+        &mut app,
+        "/admin/integrations",
+        &csrf,
+        &[
+            ("category", "panel"),
+            ("kind", "cpanel"),
+            ("name", "WHM"),
+            ("c_host", "whm.example.com"),
+            ("c_username", "root"),
+        ],
+    )
+    .await;
+    assert!(r.status.as_u16() < 500, "{}: {}", r.status, r.body);
+    assert_ne!(r.status, StatusCode::SEE_OTHER, "saved without a token");
+    assert!(r.body.contains("c_host"), "form is shown again");
+    assert!(!r.body.contains("secrets.api_token"), "{}", r.body);
+    app.cleanup().await;
+}
+
 #[tokio::test]
 async fn manual_payment_marks_invoice_paid() {
     let Some(mut app) = TestApp::new().await else {

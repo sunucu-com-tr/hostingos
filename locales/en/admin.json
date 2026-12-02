@@ -993,6 +993,8 @@
     "nodes": "Nodes",
     "none": "No integrations in this category.",
     "oauth_no_test": "OAuth apps have no connection test; try signing in.",
+    "required_field": "\"{field}\" is required.",
+    "test_disabled": "This integration is disabled. Tick \"Active\" and save to test it.",
     "offline": "Offline",
     "online": "Online",
     "open_service": "Open service",

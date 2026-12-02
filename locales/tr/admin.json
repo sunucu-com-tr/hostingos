@@ -993,6 +993,8 @@
     "nodes": "Düğümler",
     "none": "Bu kategoride entegrasyon yok.",
     "oauth_no_test": "OAuth uygulamaları bağlantı testi desteklemez; giriş sayfasından deneyin.",
+    "required_field": "\"{field}\" alanı zorunlu.",
+    "test_disabled": "Bu entegrasyon devre dışı. Test etmek için \"Etkin\" kutusunu işaretleyip kaydedin.",
     "offline": "Çevrim dışı",
     "online": "Çevrim içi",
     "open_service": "Hizmeti aç",

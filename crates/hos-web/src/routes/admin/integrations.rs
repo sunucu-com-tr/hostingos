@@ -601,9 +601,18 @@ async fn save(
                 "admin.common.saved",
             ))
         }
-        Err(e) if e.http_status() < 500 => {
-            let fields = rebuild(&config);
-            let err = ctx.tv("admin.common.failed", "reason", &e);
+        // A setting the provider cannot be built with is the form's problem,
+        // not an outage: it goes back to the form like any other bad value.
+        Err(e)
+            if e.http_status() < 500
+                || matches!(e, CoreError::Integration(IntegrationError::Config(_))) =>
+        {
+            let mut fields = rebuild(&config);
+            localize_fields(&ctx, d.kind, &mut fields);
+            let err = match missing_field(&e, &fields) {
+                Some(label) => ctx.tv("admin.integrations.required_field", "field", label),
+                None => ctx.tv("admin.common.failed", "reason", &e),
+            };
             form_page(
                 state, tenant, staff, ctx, d, row, fields, name, is_active, err,
             )
@@ -655,6 +664,28 @@ fn bank_transfer_problem(
     }
 }
 
+/// The label of the form field a "`config.x is required`" /
+/// "`secrets.x is required`" provider error is about.
+fn missing_field(err: &CoreError, fields: &[FormField]) -> Option<String> {
+    let CoreError::Integration(IntegrationError::Config(msg)) = err else {
+        return None;
+    };
+    let rest = msg.strip_suffix(" is required")?;
+    let (scope, key) = rest
+        .rsplit_once(' ')
+        .map_or(rest, |(_, r)| r)
+        .split_once('.')?;
+    let name = match scope {
+        "secrets" => format!("s_{key}"),
+        "config" => key.to_owned(),
+        _ => return None,
+    };
+    fields
+        .iter()
+        .find(|f| f.name == name || f.name == format!("c_{key}"))
+        .map(|f| f.label.clone())
+}
+
 fn classify_integration_error(err: &IntegrationError) -> String {
     err.summary()
 }
@@ -680,6 +711,8 @@ async fn test(
     let row = load(&state, &tenant, id).await?;
     let (ok, message) = if row.category == IntegrationCategory::Oauth {
         (false, ctx.t("admin.integrations.oauth_no_test"))
+    } else if !row.is_active {
+        (false, ctx.t("admin.integrations.test_disabled"))
     } else {
         match state
             .billing
