@@ -160,6 +160,38 @@ pub async fn set_tld_prices(
     Ok(res.rows_affected())
 }
 
+/// Removes the prices of `tld_id` in `currency` for the actions named in
+/// `keep` whose (action, years) pair is not in it; actions `keep` does not
+/// mention are left alone. The registrar sync calls this after writing its
+/// prices, so a leftover row (say an imported two-year transfer price below
+/// today's cost) can never be sold.
+pub async fn prune_tld_prices(
+    db: impl PgExecutor<'_>,
+    tenant_id: TenantId,
+    tld_id: TldId,
+    currency: Currency,
+    keep: &[TldPriceInput],
+) -> DbResult<u64> {
+    let actions: Vec<TldAction> = keep.iter().map(|p| p.action).collect();
+    let years: Vec<i16> = keep.iter().map(|p| p.years).collect();
+    let res = sqlx::query(
+        "delete from tld_pricing p
+         where p.tenant_id = $1 and p.tld_id = $2 and p.currency = $3
+           and p.action = any($4::text[])
+           and not exists (
+               select 1 from unnest($4::text[], $5::int2[]) as k(action, years)
+               where k.action = p.action and k.years = p.years)",
+    )
+    .bind(tenant_id)
+    .bind(tld_id)
+    .bind(currency)
+    .bind(&actions)
+    .bind(&years)
+    .execute(db)
+    .await?;
+    Ok(res.rows_affected())
+}
+
 /// TLDs of a tenant in display order.
 pub async fn list_tlds(
     db: impl PgExecutor<'_>,

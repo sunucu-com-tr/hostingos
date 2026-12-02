@@ -814,6 +814,39 @@ async fn services_domains_and_billing_runs() {
         1
     );
     assert_eq!(domains::list_tlds(&pool, tid, true).await.unwrap().len(), 1);
+    // Pruning drops the year counts a fresh price set no longer carries,
+    // only for the actions that set names.
+    let stale = |action, years| domains::TldPriceInput {
+        currency: Currency::TRY,
+        action,
+        years,
+        price: d("1"),
+    };
+    domains::set_tld_prices(
+        &pool,
+        tid,
+        tld.id,
+        &[stale(TldAction::Register, 2), stale(TldAction::Transfer, 2)],
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        domains::prune_tld_prices(&pool, tid, tld.id, Currency::TRY, &prices)
+            .await
+            .unwrap(),
+        1
+    );
+    let left: Vec<(String, i16)> = sqlx::query_as(
+        "select action, years from tld_pricing where tld_id = $1 order by action, years",
+    )
+    .bind(tld.id)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        left,
+        vec![("register".to_string(), 1), ("transfer".to_string(), 2)]
+    );
 
     drop(conn);
     t.cleanup().await;

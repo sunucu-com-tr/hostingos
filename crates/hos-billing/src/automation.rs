@@ -1050,6 +1050,9 @@ impl Billing {
                 }
                 if !prices.is_empty() {
                     domains::set_tld_prices(self.pool(), tenant_id, tld.id, &prices).await?;
+                    // Year counts the sync no longer writes are stale leftovers.
+                    domains::prune_tld_prices(self.pool(), tenant_id, tld.id, base, &prices)
+                        .await?;
                     report.updated += 1;
                 }
             }
