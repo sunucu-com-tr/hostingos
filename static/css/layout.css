@@ -323,8 +323,15 @@
     display: none;
   }
   .nav-mobile__panel {
+    /* Top + height, not `inset`: a header with a backdrop filter is the
+       containing block of this fixed panel, and `bottom: 0` would then be
+       the header's own bottom edge (a panel of zero height). */
     position: fixed;
-    inset: var(--header-h) 0 0 0;
+    top: var(--header-h);
+    left: 0;
+    right: 0;
+    height: calc(100vh - var(--header-h));
+    height: calc(100dvh - var(--header-h));
     z-index: 39;
     background: var(--bg);
     border-top: 1px solid var(--line);
@@ -418,6 +425,23 @@
     .site-header__actions > .lang-switch .icon {
       display: none;
     }
+  }
+  /* The same compact header on any width where the menu does not fit as it
+     is (app.js sets data-compact): the page container stops growing on wide
+     screens, so a long menu needs the room there as well. */
+  .site-header[data-compact] .site-header__bar {
+    gap: var(--space-4);
+  }
+  .site-header[data-compact] .site-header__actions {
+    gap: var(--space-1);
+  }
+  .site-header[data-compact] .site-nav__link,
+  .site-header[data-compact] .site-nav summary {
+    padding-inline: var(--space-2);
+  }
+  .site-header[data-compact] .site-header__cart > span:not(.badge),
+  .site-header[data-compact] .site-header__actions > .lang-switch .icon {
+    display: none;
   }
   /* The inline menu still does not fit (long page list, narrow window):
      app.js marks the header and the mobile menu takes over. */

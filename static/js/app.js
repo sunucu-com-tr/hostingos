@@ -286,17 +286,29 @@
   var siteHeader = doc.querySelector(".site-header");
   var siteNav = siteHeader ? siteHeader.querySelector(".site-nav") : null;
   function fitHeader() {
+    var fits = function () {
+      return siteNav.scrollWidth <= siteNav.clientWidth + 1;
+    };
     siteHeader.removeAttribute("data-cramped");
     siteHeader.removeAttribute("data-tight");
+    siteHeader.removeAttribute("data-compact");
+    siteHeader.removeAttribute("data-snug");
     if (window.getComputedStyle(siteNav).display === "none") return;
-    if (siteNav.scrollWidth <= siteNav.clientWidth + 1) return;
-    /* First drop the links the Products menu repeats (data-nav-optional);
-       only when that is not enough does the mobile menu take over. */
+    if (fits()) return;
+    /* Step by step: the compact header (icon-only cart, tighter gaps), then
+       without the links the Products menu repeats (data-nav-optional), then
+       without the language switch and theme toggle; only when none of that
+       is enough does the mobile menu take over. */
+    siteHeader.setAttribute("data-compact", "");
+    if (fits()) return;
     siteHeader.setAttribute("data-tight", "");
-    if (siteNav.scrollWidth > siteNav.clientWidth + 1) {
-      siteHeader.removeAttribute("data-tight");
-      siteHeader.setAttribute("data-cramped", "");
-    }
+    if (fits()) return;
+    siteHeader.setAttribute("data-snug", "");
+    if (fits()) return;
+    siteHeader.removeAttribute("data-snug");
+    siteHeader.removeAttribute("data-tight");
+    siteHeader.removeAttribute("data-compact");
+    siteHeader.setAttribute("data-cramped", "");
   }
   if (siteNav) {
     fitHeader();

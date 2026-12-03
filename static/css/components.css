@@ -2135,6 +2135,14 @@
       display: none;
     }
   }
+  /* Last step before the mobile menu takes over (app.js sets data-snug):
+     the language switch (also in the footer) and the theme toggle give
+     their place to the menu. Here, not in layout.css: `.btn` sets display
+     in this layer. */
+  .site-header[data-snug] .site-header__actions > .lang-switch,
+  .site-header[data-snug] .site-header__actions > .theme-toggle {
+    display: none;
+  }
   .nav-mobile__panel a[aria-current="true"] {
     box-shadow: inset 2px 0 0 var(--brand);
     padding-left: var(--space-3);
