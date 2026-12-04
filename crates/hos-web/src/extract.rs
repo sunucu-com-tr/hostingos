@@ -93,6 +93,11 @@ impl ClientIp {
         }
     }
 
+    /// The unmasked address (never stored or shown; only hashed).
+    pub fn real(&self) -> IpAddr {
+        self.1
+    }
+
     /// Rate-limit key for `action` (the unmasked address).
     pub fn key(&self, action: &str) -> String {
         hos_auth::ratelimit::rate_key(self.1, action)

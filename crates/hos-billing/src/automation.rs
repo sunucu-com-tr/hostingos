@@ -1145,7 +1145,18 @@ impl Billing {
         let marks =
             billing_support::purge_automation_marks(self.pool(), Duration::from_secs(400 * 86_400))
                 .await?;
-        Ok(json!({"carts": carts, "sessions": sessions, "jobs": jobs, "automation_marks": marks}))
+        // Visitor traffic: raw page views for 26 months, like Search Console
+        // itself keeps 16; both only feed reports.
+        let traffic = hos_db::repo::traffic::purge_events(self.pool(), 800).await?;
+        let queries = hos_db::repo::traffic::purge_query_stats(self.pool(), 800).await?;
+        Ok(json!({
+            "carts": carts,
+            "sessions": sessions,
+            "jobs": jobs,
+            "automation_marks": marks,
+            "traffic_events": traffic,
+            "search_queries": queries,
+        }))
     }
 }
 

@@ -1,0 +1,10 @@
+{#- Headline numbers (`kpis: Vec<Kpi>`). -#}
+<section class="report-stats mt-4" aria-label="{{ t("traffic.summary") }}">
+  {%- for k in kpis %}
+  <div class="card"><div class="card__body">
+    <p class="muted small">{{ k.label }}</p>
+    <p class="stat__value">{{ k.value }}</p>
+    <p class="small stat__hint{% if !k.tone.is_empty() %} stat__hint--{{ k.tone }}{% endif %}">{% if k.change.is_empty() %}&nbsp;{% else %}{{ k.change }} <span class="muted">{{ t("traffic.vs_previous") }}</span>{% endif %}</p>
+  </div></div>
+  {%- endfor %}
+</section>

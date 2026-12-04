@@ -38,6 +38,7 @@ pub mod markdown;
 pub mod meta;
 pub mod og;
 pub mod robots;
+pub mod search_console;
 pub mod sitemap;
 
 mod page;

@@ -109,6 +109,13 @@ pub const TENANT_TASKS: &[DefaultTask] = &[
         kind: JobKind::ExchangeRates,
         cron: "0 5 9,16 * * *",
     },
+    // Search Console publishes a day two to three days late; one import a
+    // day is enough. A company without a connection is skipped.
+    DefaultTask {
+        name: "sync_search_console",
+        kind: JobKind::SyncSearchConsole,
+        cron: "0 40 5 * * *",
+    },
 ];
 
 /// Platform-wide tasks (UTC).

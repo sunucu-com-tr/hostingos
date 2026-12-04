@@ -148,6 +148,9 @@ pub struct PageCtx {
     /// preview of unsaved values. Template helpers: `tpl()`,
     /// `theme_css_url()`, `font_preloads()`, `color_mode()` ….
     pub theme: Arc<crate::theme::Theme>,
+    /// Measurement switch, Google tag and search-engine verification codes
+    /// (`crate::traffic`).
+    pub tags: Arc<crate::traffic::SiteTags>,
 }
 
 impl FromRequestParts<AppState> for PageCtx {
@@ -320,6 +323,9 @@ impl PageCtx {
         );
         ctx.cart_token_hash = cart_token_hash;
         ctx.theme = crate::theme::for_request(parts, &state.assets, ctx.session.as_deref());
+        if let Some(tags) = parts.extensions.get::<Arc<crate::traffic::SiteTags>>() {
+            ctx.tags = tags.clone();
+        }
         ctx
     }
 
@@ -377,6 +383,7 @@ impl PageCtx {
             cart_token_hash: None,
             cart_count: 0,
             theme: crate::theme::default_theme(&state.assets),
+            tags: Arc::default(),
         }
     }
 
@@ -696,6 +703,45 @@ impl PageCtx {
             .await?;
         }
         Ok(())
+    }
+
+    /// This page is a storefront page (not `/admin`, `/client`, `/auth` …).
+    fn on_storefront(&self) -> bool {
+        self.tenant.is_some() && !locale::is_app_path(&self.path)
+    }
+
+    /// The page reports its view to `POST /hit` (`crate::traffic`): a
+    /// storefront page of a company that measures, not opened by staff.
+    pub fn measure_page(&self) -> bool {
+        self.tags.measure && self.on_storefront() && !self.is_staff()
+    }
+
+    /// Google Tag Manager / GA4 ID to load on this page. Staff are left out
+    /// so their visits do not reach Google Analytics either.
+    pub fn google_tag(&self) -> Option<&str> {
+        (!self.tags.google_tag.is_empty() && self.on_storefront() && !self.is_staff())
+            .then_some(self.tags.google_tag.as_str())
+    }
+
+    /// Search-engine ownership meta tags (home page only: that is where the
+    /// engines look).
+    pub fn verification_metas(&self) -> Safe<String> {
+        let mut out = String::new();
+        if self.tenant.is_some() && self.path == "/" {
+            for (name, code) in [
+                ("google-site-verification", &self.tags.verify_google),
+                ("msvalidate.01", &self.tags.verify_bing),
+                ("yandex-verification", &self.tags.verify_yandex),
+            ] {
+                if !code.is_empty() {
+                    out.push_str(&format!(
+                        "\n<meta name=\"{name}\" content=\"{}\">",
+                        escape_html(code)
+                    ));
+                }
+            }
+        }
+        Safe(out)
     }
 
     /// The storefront chrome (empty default when not loaded).

@@ -316,7 +316,11 @@
     "webhook_resend": "Resent webhook delivery",
     "webhook_secret_rotate": "Rotated webhook secret",
     "webhook_test": "Tested webhook",
-    "webhook_update": "Updated webhook"
+    "webhook_update": "Updated webhook",
+    "traffic_delete": "Deleted the visit data",
+    "traffic_search_console_connect": "Connected Search Console",
+    "traffic_search_console_disconnect": "Disconnected Search Console",
+    "traffic_settings": "Updated the traffic settings"
   },
   "billing": {
     "attempt_awaiting_transfer": "Awaiting transfer",

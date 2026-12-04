@@ -1,0 +1,81 @@
+{% extends "admin/layout.html" %}
+{% import "components/ui.html" as ui %}
+{% import "admin/reports/_macros.html" as rp %}
+{% block admin_head %}<link rel="stylesheet" href="{{ asset("css/admin_settings.css") }}">{% endblock %}
+{% block content %}
+{% include "admin/traffic/_head.html" %}
+{%- if !measuring %}
+{% call ui::alert("warning", t("traffic.off")) %}{% endcall %}
+{%- endif %}
+{% include "admin/traffic/_kpis.html" %}
+<p class="report-note small">{{ icon("info") }}{{ t("traffic.definitions") }}</p>
+
+<section class="card report-card mt-4">
+  {% call rp::head(t("traffic.sections.days"), t("traffic.sections.days_lead"), url(s.export("days"))) %}{% endcall %}
+  <div class="card__body">
+    {%- if empty %}
+    <p class="muted">{{ t("traffic.empty") }}</p>
+    {%- else %}
+    {{ chart_svg|safe }}
+    <details class="chart-table mt-2">
+      <summary>{{ t("traffic.show_table") }}</summary>
+      <div class="table-wrap"><table class="table table--dense table--stack">
+        <thead><tr>
+          <th scope="col">{{ t("admin.common.date") }}</th>
+          <th scope="col" class="num">{{ t("traffic.visitors") }}</th>
+          <th scope="col" class="num">{{ t("traffic.visits") }}</th>
+          <th scope="col" class="num">{{ t("traffic.views") }}</th>
+        </tr></thead>
+        <tbody>
+        {%- for d in days %}
+        <tr>
+          <th scope="row" data-label="{{ t("admin.common.date") }}">{{ day(d.day) }}</th>
+          <td class="num" data-label="{{ t("traffic.visitors") }}">{{ num(d.visitors) }}</td>
+          <td class="num" data-label="{{ t("traffic.visits") }}">{{ num(d.visits) }}</td>
+          <td class="num" data-label="{{ t("traffic.views") }}">{{ num(d.views) }}</td>
+        </tr>
+        {%- endfor %}
+        </tbody>
+      </table></div>
+    </details>
+    {%- endif %}
+  </div>
+</section>
+
+{%- if !empty %}
+<div class="report-grid mt-4">
+  <section class="card report-card">
+  {% call rp::head(t("traffic.sections.channels"), t("traffic.sections.channels_lead"), url(s.export("channels"))) %}{% endcall %}
+  <div class="card__body">{{ channels_svg|safe }}</div>
+</section>
+  {%- for sec in sections %}
+  <section class="card report-card" id="t-{{ sec.id }}">
+    {% call rp::head(sec.title, sec.lead, url(s.export(sec.id))) %}{% endcall %}
+    <div class="card__body">
+      <div class="table-wrap"><table class="table table--dense traffic-table">
+        <thead><tr>
+          <th scope="col">{{ sec.head }}</th>
+          {%- if !sec.extra_head.is_empty() %}<th scope="col">{{ sec.extra_head }}</th>{% endif %}
+          <th scope="col" class="num">{{ t("traffic.visitors") }}</th>
+          <th scope="col" class="num">{{ t("traffic.views_short") }}</th>
+        </tr></thead>
+        <tbody>
+        {%- for r in sec.rows %}
+        <tr>
+          <th scope="row" class="traffic-table__key">
+            {%- if r.href.is_empty() %}<span>{{ r.label }}</span>{% else %}<a href="{{ r.href }}" target="_blank" rel="noopener">{{ r.label }}</a>{% endif %}
+            <progress class="traffic-bar" max="100" value="{{ r.share }}" aria-hidden="true"></progress>
+          </th>
+          {%- if !sec.extra_head.is_empty() %}<td class="muted small">{{ r.extra }}</td>{% endif %}
+          <td class="num">{{ num(r.visitors) }}</td>
+          <td class="num">{{ num(r.views) }}</td>
+        </tr>
+        {%- endfor %}
+        </tbody>
+      </table></div>
+    </div>
+  </section>
+  {%- endfor %}
+</div>
+{%- endif %}
+{% endblock %}

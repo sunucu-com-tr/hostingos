@@ -316,7 +316,11 @@
     "webhook_resend": "Webhook teslimatını yeniden gönderdi",
     "webhook_secret_rotate": "Webhook imza anahtarını yeniledi",
     "webhook_test": "Webhook'u test etti",
-    "webhook_update": "Webhook'u güncelledi"
+    "webhook_update": "Webhook'u güncelledi",
+    "traffic_delete": "Ziyaret verisini sildi",
+    "traffic_search_console_connect": "Search Console'u bağladı",
+    "traffic_search_console_disconnect": "Search Console bağlantısını kaldırdı",
+    "traffic_settings": "Trafik ayarlarını güncelledi"
   },
   "billing": {
     "attempt_awaiting_transfer": "Havale bekleniyor",

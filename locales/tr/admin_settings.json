@@ -235,6 +235,7 @@
       "sync_usage": "Kullanım eşitleme",
       "einvoice_sweep": "e-Fatura taraması",
       "exchange_rates": "Döviz kurları",
+      "sync_search_console": "Search Console içe aktarma",
       "cleanup": "Temizlik"
     },
     "help": {
@@ -244,6 +245,7 @@
       "sync_usage": "Sunuculardan disk ve trafik kullanımını toplar.",
       "einvoice_sweep": "Bekleyen e-Fatura / e-Arşiv belgelerini düzenler, durumlarını sorgular ve iadeleri işler.",
       "exchange_rates": "Otomatik kurlu para birimlerinin TCMB döviz satış kurunu kontrol eder ve bu para birimlerindeki ödenmemiş faturaların tutarlarını günceller.",
+      "sync_search_console": "Bağlıysa Google Search Console'dan son günlerin arama sorgularını, tıklamalarını ve sıralamalarını alır.",
       "cleanup": "Süresi dolan oturumları ve eski iş kayıtlarını siler."
     }
   },

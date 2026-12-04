@@ -2035,11 +2035,13 @@ name = "hos-seo"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "base64 0.23.1",
  "chrono",
  "hos-core",
  "quick-xml",
  "regex",
  "reqwest",
+ "ring",
  "rust_decimal",
  "rust_decimal_macros",
  "scraper",

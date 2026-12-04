@@ -202,6 +202,7 @@ pub async fn seed_demo_tenant(
     catalog::seed_catalog(conn, tenant_id, &mut report).await?;
     catalog::seed_tlds(conn, tenant_id, &mut report).await?;
     content::seed_content(conn, tenant_id, &mut report).await?;
+    seed_demo_traffic(conn, tenant_id, &mut report).await?;
     report.tenant_id = Some(tenant_id);
     Ok(report)
 }
@@ -740,6 +741,97 @@ async fn seed_demo_settings(
         ),
     ];
     insert_settings(conn, tenant_id, &settings, report).await
+}
+
+/// Sixty days of made-up page views so the Traffic pages of the demo show
+/// something: a few dozen visitors a day with a mild upward trend, spread
+/// over channels, pages and devices by hashing (the same data on every
+/// seed). Skipped when the company already has page views.
+async fn seed_demo_traffic(
+    conn: &mut PgConnection,
+    tenant_id: TenantId,
+    report: &mut SeedReport,
+) -> DbResult<()> {
+    let exists: bool =
+        sqlx::query_scalar("select exists(select 1 from traffic_events where tenant_id = $1)")
+            .bind(tenant_id)
+            .fetch_one(&mut *conn)
+            .await?;
+    if exists {
+        return Ok(());
+    }
+    let done = sqlx::query(
+        "with pick as (
+             select d::date as day, v, p,
+                    abs(hashtext(d::date::text || ':' || v)) as h,
+                    abs(hashtext(d::date::text || ':' || v || ':' || p)) as hp
+             from generate_series(current_date - 59, current_date, interval '1 day') d
+             cross join lateral generate_series(
+                 1,
+                 14 + (extract(isodow from d)::int * 5) % 9 + (60 - (current_date - d::date)) / 3
+             ) v
+             cross join lateral generate_series(
+                 1, 1 + abs(hashtext(d::date::text || ':' || v)) % 4
+             ) p
+         ),
+         shaped as (
+             select day, v, p, h, hp,
+                    (array['organic','organic','organic','organic','direct','direct','ai',
+                           'social','referral','paid','email','organic'])[1 + h % 12] as channel,
+                    (array['desktop','desktop','desktop','mobile','mobile','mobile','mobile',
+                           'tablet'])[1 + (h / 7) % 8] as device
+             from pick
+         )
+         insert into traffic_events
+             (tenant_id, occurred_at, day, visitor, entry, path, locale, channel, source, medium,
+              campaign, device, browser, os, country)
+         select $1,
+                day + time '09:00' + make_interval(mins => (h % 600) + p * 2),
+                day,
+                'demo' || lpad(to_hex(h), 12, '0'),
+                p = 1,
+                case when p = 1
+                     then (array['/','/','/web-hosting','/vps','/vps','/domains','/dedicated',
+                                 '/blog/vps-mi-paylasimli-hosting-mi',
+                                 '/blog/wordpress-sitenizi-hizlandirmanin-7-yolu','/kb',
+                                 '/cloud-platform','/whois'])[1 + (h / 3) % 12]
+                     else (array['/','/web-hosting','/web-hosting/hosting-pro','/vps','/vps/vps-m',
+                                 '/domains','/dedicated','/cart','/contact','/hakkimizda','/kb',
+                                 '/cloud-platform/managed-postgresql'])[1 + hp % 12]
+                end,
+                'tr',
+                channel,
+                case channel
+                     when 'organic' then (array['Google','Google','Google','Bing','Yandex',
+                                                'DuckDuckGo'])[1 + (h / 11) % 6]
+                     when 'ai' then (array['ChatGPT','Perplexity','Gemini','Claude'])[1 + (h / 11) % 4]
+                     when 'social' then (array['LinkedIn','X','YouTube','Instagram'])[1 + (h / 11) % 4]
+                     when 'referral' then (array['webmaster-forum.example','teknoloji-blogu.example',
+                                                 'karsilastirma.example'])[1 + (h / 11) % 3]
+                     when 'paid' then 'Google'
+                     when 'email' then 'bulten'
+                     else ''
+                end,
+                case channel when 'paid' then 'cpc' when 'email' then 'email' else '' end,
+                case channel when 'paid' then 'vps-kampanyasi' when 'email' then 'aylik-bulten'
+                     else '' end,
+                device,
+                case when device = 'desktop'
+                     then (array['Chrome','Chrome','Chrome','Edge','Firefox','Safari'])[1 + (h / 13) % 6]
+                     else (array['Chrome','Safari','Safari','Samsung Internet'])[1 + (h / 13) % 4]
+                end,
+                case when device = 'desktop'
+                     then (array['Windows','Windows','Windows','macOS','Linux'])[1 + (h / 17) % 5]
+                     else (array['Android','iOS','iOS'])[1 + (h / 17) % 3]
+                end,
+                (array['TR','TR','TR','TR','TR','TR','DE','NL','GB','US','AZ','TR'])[1 + (h / 19) % 12]
+         from shaped",
+    )
+    .bind(tenant_id)
+    .execute(&mut *conn)
+    .await?;
+    report.add("traffic_events", done.rows_affected());
+    Ok(())
 }
 
 #[cfg(test)]

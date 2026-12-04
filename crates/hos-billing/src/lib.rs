@@ -46,6 +46,7 @@ pub mod provisioning;
 pub mod quotes;
 pub mod registry;
 pub mod reports;
+pub mod search_console;
 pub mod secrets;
 pub mod settings;
 pub mod vm_ops;

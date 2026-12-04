@@ -235,6 +235,7 @@
       "sync_usage": "Usage sync",
       "einvoice_sweep": "e-Invoice sweep",
       "exchange_rates": "Exchange rates",
+      "sync_search_console": "Search Console import",
       "cleanup": "Clean-up"
     },
     "help": {
@@ -244,6 +245,7 @@
       "sync_usage": "Collects disk and bandwidth usage from the servers.",
       "einvoice_sweep": "Issues pending e-Fatura / e-Arşiv documents, polls their status and handles refunds.",
       "exchange_rates": "Checks the Central Bank of Türkiye selling rates (döviz satış) of the automatic currencies and updates the amounts of unpaid invoices in those currencies.",
+      "sync_search_console": "Reads the recent search queries, clicks and positions from Google Search Console, when it is connected.",
       "cleanup": "Removes expired sessions and old job records."
     }
   },

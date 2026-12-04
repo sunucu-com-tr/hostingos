@@ -235,6 +235,12 @@ pub const MENU: &[MenuSectionDef] = &[
                 Some(Permission::CONTENT_MANAGE),
             ),
             item(
+                "traffic.menu",
+                "/admin/traffic",
+                "trending-up",
+                Some(Permission::REPORTS_VIEW),
+            ),
+            item(
                 "admin.menu.seo",
                 "/admin/seo",
                 "search",

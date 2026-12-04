@@ -473,11 +473,11 @@ async fn scheduler_enqueues_each_fire_time_once() {
     };
     let a = Scheduler::new(env.pool.clone(), scoped());
     let b = Scheduler::new(env.pool.clone(), scoped());
-    assert_eq!(a.ensure_tenant_tasks(t).await.unwrap(), 6);
+    assert_eq!(a.ensure_tenant_tasks(t).await.unwrap(), 7);
     let tasks = jobs_repo::list_scheduled_tasks(&env.pool, Some(t))
         .await
         .unwrap();
-    assert_eq!(tasks.len(), 6);
+    assert_eq!(tasks.len(), 7);
     let now = chrono::Utc::now();
     assert!(tasks.iter().all(|x| x.next_run_at.is_some_and(|n| n > now)));
     // ensuring again keeps the schedule

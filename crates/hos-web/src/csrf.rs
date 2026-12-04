@@ -73,6 +73,10 @@ fn has_bearer_key(headers: &HeaderMap) -> bool {
 
 fn is_exempt(path: &str, headers: &HeaderMap) -> bool {
     path.starts_with("/webhooks/")
+        // The page-view beacon (`crate::traffic`): `sendBeacon` cannot set a
+        // header; the handler accepts same-origin requests only and changes
+        // nothing a visitor could be tricked into.
+        || path == crate::traffic::HIT_PATH
         || (path.starts_with("/api/") && has_bearer_key(headers))
         || path == "/healthz"
         || path == "/readyz"

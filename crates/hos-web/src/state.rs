@@ -91,6 +91,8 @@ pub struct Limits {
     pub vm_console: RateLimiter,
     /// Generated share images (`/og/{key}.png`, per IP).
     pub og: RateLimiter,
+    /// Page-view beacons (`POST /hit`, per IP).
+    pub hit: RateLimiter,
 }
 
 impl Default for Limits {
@@ -119,6 +121,7 @@ impl Default for Limits {
             vm_password: RateLimiter::new(RateLimit::new(3, Duration::from_secs(3600))),
             vm_console: RateLimiter::new(RateLimit::new(12, Duration::from_secs(300))),
             og: RateLimiter::new(RateLimit::new(60, Duration::from_secs(60))),
+            hit: RateLimiter::new(RateLimit::new(120, Duration::from_secs(600))),
         }
     }
 }

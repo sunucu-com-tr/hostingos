@@ -1403,3 +1403,215 @@ async fn audit_entries_of_deleted_records_do_not_link() {
     assert_eq!(missing.status, StatusCode::NOT_FOUND);
     app.cleanup().await;
 }
+
+/// Sends one page-view beacon the way `navigator.sendBeacon` does.
+async fn beacon(app: &TestApp, ua: &str, fetch_site: &str, body: &str) -> StatusCode {
+    use tower::ServiceExt as _;
+    let req = http::Request::builder()
+        .method(http::Method::POST)
+        .uri("/hit")
+        .header("host", &app.host)
+        .header("user-agent", ua)
+        .header("sec-fetch-site", fetch_site)
+        .header("content-type", "text/plain;charset=UTF-8")
+        .body(axum::body::Body::from(body.to_owned()))
+        .unwrap();
+    app.router.clone().oneshot(req).await.unwrap().status()
+}
+
+/// The storefront beacon stores page views (not bots, not other sites, not
+/// the application areas); the admin shows them, exports them and loads the
+/// Google tag only when one is configured.
+#[tokio::test]
+async fn traffic_is_measured_and_reported() {
+    use hos_db::repo::traffic;
+    let Some(mut app) = TestApp::new().await else {
+        return;
+    };
+    const CHROME: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 \
+                          (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
+    let landing = r#"{"p":"/","r":"https://www.google.com/","q":"","n":1}"#;
+    let second = r#"{"p":"/hosting?x=1","r":"https://www.google.com/","q":"","n":0}"#;
+    for (ua, site, body) in [
+        (CHROME, "same-origin", landing),
+        (CHROME, "same-origin", second),
+        // Not counted: a crawler, another site, an application page, junk.
+        (
+            "Mozilla/5.0 (compatible; Googlebot/2.1)",
+            "same-origin",
+            landing,
+        ),
+        (CHROME, "cross-site", landing),
+        (CHROME, "same-origin", r#"{"p":"/admin/clients","n":1}"#),
+        (CHROME, "same-origin", "not json"),
+    ] {
+        assert_eq!(beacon(&app, ua, site, body).await, StatusCode::NO_CONTENT);
+    }
+    let today = chrono::Utc::now().date_naive();
+    let span = (
+        today - chrono::Duration::days(2),
+        today + chrono::Duration::days(2),
+    );
+    let totals = traffic::totals(app.pool(), app.tenant_id, span.0, span.1)
+        .await
+        .unwrap();
+    assert_eq!((totals.views, totals.visits, totals.visitors), (2, 1, 1));
+    let sources = traffic::breakdown(
+        app.pool(),
+        app.tenant_id,
+        span.0,
+        span.1,
+        traffic::Dimension::Source,
+        10,
+    )
+    .await
+    .unwrap();
+    assert_eq!(sources.len(), 1);
+    assert_eq!(
+        (sources[0].key.as_str(), sources[0].extra.as_str()),
+        ("Google", "organic")
+    );
+
+    // The home page announces the beacon; no Google script without an ID.
+    let home = app.get("/").await;
+    assert!(home.body.contains("name=\"hos-hit\""), "beacon meta");
+    assert!(!home.body.contains("js/gtm.js"));
+    let csp = |r: &Res| {
+        r.headers
+            .get("content-security-policy")
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or_default()
+            .to_owned()
+    };
+    assert!(!csp(&home).contains("googletagmanager"));
+
+    let csrf = staff(&mut app, "owner").await;
+    let page = app.get("/admin/traffic").await;
+    assert_eq!(page.status, StatusCode::OK, "{}", page.body);
+    assert!(page.body.contains("Google") && page.body.contains("/hosting"));
+    let csv = app.get("/admin/traffic?format=csv&table=pages").await;
+    assert!(
+        csv.content_type().starts_with("text/csv"),
+        "{}",
+        csv.content_type()
+    );
+    assert!(csv.body.contains("/hosting"));
+    let search = app.get("/admin/traffic/search").await;
+    assert_eq!(search.status, StatusCode::OK, "{}", search.body);
+    assert!(search.body.contains("/admin/traffic/settings"));
+    let settings = app.get("/admin/traffic/settings").await;
+    assert_eq!(settings.status, StatusCode::OK, "{}", settings.body);
+
+    // Imported Search Console rows show up once a property is connected,
+    // with the change against the previous period and a drill-down.
+    app.setting("traffic.gsc_site", json!("sc-domain:example.com"))
+        .await;
+    app.setting(
+        "traffic.gsc_account",
+        json!("reader@example.iam.gserviceaccount.com"),
+    )
+    .await;
+    let stat = |query: &str, clicks: i32| traffic::QueryStat {
+        query: query.into(),
+        page: "https://example.com/vps".into(),
+        clicks,
+        impressions: 100,
+        position_sum: 640.0,
+    };
+    let day = today - chrono::Duration::days(3);
+    traffic::replace_query_stats(app.pool(), app.tenant_id, day, &[stat("vps kiralama", 12)])
+        .await
+        .unwrap();
+    // Replacing a day does not add to it.
+    traffic::replace_query_stats(
+        app.pool(),
+        app.tenant_id,
+        day,
+        &[stat("vps kiralama", 9), stat("ucuz vps", 2)],
+    )
+    .await
+    .unwrap();
+    traffic::replace_query_stats(
+        app.pool(),
+        app.tenant_id,
+        day - chrono::Duration::days(28),
+        &[stat("vps kiralama", 4)],
+    )
+    .await
+    .unwrap();
+    let search = app.get("/admin/traffic/search").await;
+    assert_eq!(search.status, StatusCode::OK, "{}", search.body);
+    assert!(search.body.contains("vps kiralama") && search.body.contains("ucuz vps"));
+    assert!(
+        search.body.contains("+5"),
+        "change against the previous 28 days"
+    );
+    assert!(search.body.contains("6,4"), "average position");
+    let drill = app
+        .get("/admin/traffic/search?q=ucuz+vps&format=csv&table=pages")
+        .await;
+    assert!(
+        drill.body.contains("https://example.com/vps,2,100"),
+        "{}",
+        drill.body
+    );
+
+    // A malformed ID is refused; a valid one is stored.
+    let bad = post(
+        &mut app,
+        "/admin/traffic/settings",
+        &csrf,
+        &[("measure", "1"), ("google_tag", "GTM-\"><script>")],
+    )
+    .await;
+    assert_eq!(bad.status, StatusCode::UNPROCESSABLE_ENTITY);
+    let ok = post(
+        &mut app,
+        "/admin/traffic/settings",
+        &csrf,
+        &[
+            ("measure", "1"),
+            ("google_tag", "gtm-test1234"),
+            (
+                "verify_google",
+                r#"<meta name="google-site-verification" content="abcDEF_123-xyz" />"#,
+            ),
+        ],
+    )
+    .await;
+    assert_eq!(ok.status, StatusCode::SEE_OTHER, "{}", ok.body);
+    // Staff never load the tag (their visits are not measured either) …
+    let as_staff = app.get("/").await;
+    assert!(!as_staff.body.contains("js/gtm.js"));
+    assert!(!as_staff.body.contains("name=\"hos-hit\""));
+    // … a visitor does, with a policy that names Google's hosts.
+    app.cookies.clear();
+    let visitor = app.get("/").await;
+    assert!(
+        visitor.body.contains("data-id=\"GTM-TEST1234\""),
+        "tag on the storefront"
+    );
+    assert!(
+        visitor
+            .body
+            .contains("<meta name=\"google-site-verification\" content=\"abcDEF_123-xyz\">")
+    );
+    assert!(csp(&visitor).contains("https://*.googletagmanager.com"));
+    assert!(!csp(&visitor).contains("unsafe-inline"));
+    let login = app.get("/auth/login").await;
+    assert!(
+        !login.body.contains("js/gtm.js"),
+        "no tag in the application areas"
+    );
+    assert!(!csp(&login).contains("googletagmanager"));
+
+    // Measurement off: beacons are dropped.
+    app.setting("traffic.enabled", json!(false)).await;
+    hos_web::traffic::invalidate(app.tenant_id);
+    beacon(&app, CHROME, "same-origin", landing).await;
+    let after = traffic::totals(app.pool(), app.tenant_id, span.0, span.1)
+        .await
+        .unwrap();
+    assert_eq!(after.views, 2);
+    app.cleanup().await;
+}

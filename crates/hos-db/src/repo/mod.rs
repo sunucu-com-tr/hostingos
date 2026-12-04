@@ -37,6 +37,7 @@
 //! | [`status`] | status_components, status_incidents, status_incident_components, status_incident_updates |
 //! | [`tasks`] | staff_tasks |
 //! | [`fraud`] | fraud_bans (+ order velocity signals) |
+//! | [`traffic`] | traffic_events, search_query_stats (visitor traffic, Search Console) |
 //! | [`vm_ops`] | vm_console_sessions, vm_operations, client_ssh_keys, vm_iso_images (+ IP PTR updates) |
 //! | [`mass_pay`] | mass_payments, mass_payment_items (one invoice paying several) |
 //! | [`downloads`] | download_categories, downloads, download_files, download_products |
@@ -85,6 +86,7 @@ pub mod stats;
 pub mod status;
 pub mod support;
 pub mod tasks;
+pub mod traffic;
 pub mod updates;
 pub mod vm_ops;
 pub mod webhooks;

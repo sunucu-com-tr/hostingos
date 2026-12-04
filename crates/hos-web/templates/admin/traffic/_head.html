@@ -1,0 +1,18 @@
+{#- Traffic page head, tab bar and range picker (needs `s: Shell`). -#}
+<div class="page-head"><div><h1>{{ t("traffic.title") }}</h1><p>{{ t("traffic.lead") }}</p></div></div>
+{% call ui::tabs(s.tabs.as_slice(), s.active) %}{% endcall %}
+<div class="traffic-range">
+  <nav class="traffic-range__presets" aria-label="{{ t("traffic.range.label") }}">
+    {%- for p in s.presets %}
+    <a class="btn btn--sm {% if p.active %}btn--soft{% else %}btn--ghost{% endif %}" href="{{ p.href }}"{% if p.active %} aria-current="true"{% endif %}>{{ p.label }}</a>
+    {%- endfor %}
+  </nav>
+  <form class="filters traffic-range__custom" method="get" action="{{ url(s.path) }}">
+    {%- for (k, v) in s.keep %}
+    <input type="hidden" name="{{ k }}" value="{{ v }}">
+    {%- endfor %}
+    <div class="field"><label class="field__label" for="f-from">{{ t("admin.common.from") }}</label><input class="input" id="f-from" type="date" name="from" value="{{ s.range.from }}" required></div>
+    <div class="field"><label class="field__label" for="f-to">{{ t("admin.common.to") }}</label><input class="input" id="f-to" type="date" name="to" value="{{ s.range.to }}" required></div>
+    <div class="filters__actions"><button class="btn btn--primary" type="submit">{{ icon("filter") }}{{ t("admin.common.filter") }}</button></div>
+  </form>
+</div>

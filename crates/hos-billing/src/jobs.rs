@@ -88,6 +88,9 @@ hos_core::string_enum! {
         /// Check the automatic exchange rates (TCMB) and re-price what
         /// follows them ([`TenantPayload`]).
         ExchangeRates => "exchange_rates",
+        /// Import the recent days from Google Search Console
+        /// ([`TenantPayload`]; skipped without a connection).
+        SyncSearchConsole => "sync_search_console",
     }
 }
 
@@ -113,7 +116,9 @@ impl JobKind {
             | Self::Cleanup => queues::MAINTENANCE,
             Self::SeoIndexnowPing | Self::AiGeneration => queues::DEFAULT,
             Self::EinvoiceProcess => queues::NOTIFICATIONS,
-            Self::EinvoiceSweep | Self::ExchangeRates => queues::MAINTENANCE,
+            Self::EinvoiceSweep | Self::ExchangeRates | Self::SyncSearchConsole => {
+                queues::MAINTENANCE
+            }
         }
     }
 
@@ -135,7 +140,7 @@ impl JobKind {
         match self {
             Self::ProvisionService | Self::UnsuspendService | Self::ChargeInvoice => 10,
             Self::SendEmail | Self::PollVmTask => 5,
-            Self::Cleanup | Self::SyncUsage | Self::SyncTldPricing => -5,
+            Self::Cleanup | Self::SyncUsage | Self::SyncTldPricing | Self::SyncSearchConsole => -5,
             _ => 0,
         }
     }

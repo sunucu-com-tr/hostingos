@@ -358,8 +358,15 @@ pub async fn resolve_tenant(
         Ok(Some(ctx)) if ctx.is_operational() => {
             // Theme (cached per tenant) + staff preview bookkeeping.
             let preview = crate::theme::attach(&state, &ctx, &mut req).await;
+            // Measurement switch + third-party tags (cached per tenant).
+            let tags = crate::traffic::tags(&state, &ctx).await;
+            let path = req.uri().path();
+            let bare = crate::locale::split_locale_prefix(path).map_or(path, |(_, rest)| rest);
+            let storefront = !crate::locale::is_app_path(bare);
+            req.extensions_mut().insert(tags.clone());
             req.extensions_mut().insert(Tenant(ctx));
             let res = next.run(req).await;
+            let res = crate::traffic::finish(&state, &tags, storefront, res);
             crate::theme::finish(&state, preview, res)
         }
         Ok(Some(ctx)) => suspended_page(&state, &ctx),

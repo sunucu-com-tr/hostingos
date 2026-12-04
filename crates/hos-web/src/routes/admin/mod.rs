@@ -47,6 +47,7 @@ mod styleguide;
 pub mod support;
 pub mod system;
 pub mod tasks;
+mod traffic;
 pub mod vm_manage;
 
 use axum::Router;
@@ -93,6 +94,7 @@ pub fn router(_state: &AppState) -> Router<AppState> {
         .merge(content::routes())
         .merge(ai_studio::routes())
         .merge(seo::routes())
+        .merge(traffic::routes())
         .route("/admin/preview/markdown", post(common::markdown_preview));
     if cfg!(debug_assertions) {
         r = r.route("/admin/_styleguide", get(styleguide::show));

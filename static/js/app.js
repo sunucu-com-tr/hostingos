@@ -335,4 +335,27 @@
   doc.body.addEventListener("htmx:sendError", function () {
     toast("error", doc.documentElement.getAttribute("data-offline-text") || "Network error");
   });
+
+  /* ------------------------------------------------------------ page view
+     Cookieless visitor statistics (crate::traffic). One beacon per page
+     view; the visit's referrer and landing query are kept for the tab
+     session so every view carries the source of the visit. */
+  (function () {
+    var meta = doc.querySelector('meta[name="hos-hit"]');
+    if (!meta || !navigator.sendBeacon || navigator.webdriver) return;
+    var visit = null;
+    try { visit = JSON.parse(window.sessionStorage.getItem("hos_visit")); } catch (e) { visit = null; }
+    var first = !visit || typeof visit !== "object";
+    if (first) {
+      visit = { r: (doc.referrer || "").slice(0, 300), q: (location.search || "").slice(0, 500) };
+      try { window.sessionStorage.setItem("hos_visit", JSON.stringify(visit)); } catch (e) { /* private mode */ }
+    }
+    var send = function () {
+      navigator.sendBeacon(meta.getAttribute("content"), JSON.stringify({
+        p: location.pathname, r: visit.r || "", q: visit.q || "", n: first ? 1 : 0
+      }));
+    };
+    if (doc.visibilityState === "prerender") doc.addEventListener("visibilitychange", send, { once: true });
+    else send();
+  })();
 })();

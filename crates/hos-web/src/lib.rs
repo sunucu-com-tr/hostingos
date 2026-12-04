@@ -57,6 +57,7 @@ pub mod session;
 pub mod state;
 pub mod tenant;
 pub mod theme;
+pub mod traffic;
 pub mod view;
 pub mod vm_charts;
 pub mod worker;

@@ -119,6 +119,9 @@ pub fn columns(points: &[Point], title: &str, tr: bool) -> String {
     let band = plot_w / n;
     let bw = (band * 0.62).clamp(4.0, 40.0);
     let base = y(0.0);
+    // Room for about a dozen x labels: with more columns every n-th is
+    // labelled (each column still has its tooltip).
+    let every = points.len().div_ceil(12).max(1);
     for (i, p) in points.iter().enumerate() {
         let v = p.value.to_f64().unwrap_or(0.0).max(0.0);
         let cx = left + band * (i as f64) + band / 2.0;
@@ -131,11 +134,13 @@ pub fn columns(points: &[Point], title: &str, tr: bool) -> String {
             band,
             bar_path(x, y(v), bw, base)
         ));
-        svg.push_str(&format!(
-            r#"<text class="chart__axis" x="{cx:.1}" y="{}" text-anchor="middle">{}</text>"#,
-            h - 8.0,
-            escape_html(&p.label)
-        ));
+        if i % every == 0 {
+            svg.push_str(&format!(
+                r#"<text class="chart__axis" x="{cx:.1}" y="{}" text-anchor="middle">{}</text>"#,
+                h - 8.0,
+                escape_html(&p.label)
+            ));
+        }
     }
     svg.push_str(&format!(
         r#"<line class="chart__baseline" x1="{left}" x2="{}" y1="{base:.1}" y2="{base:.1}"/></svg>"#,

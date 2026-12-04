@@ -1,0 +1,91 @@
+{% extends "admin/layout.html" %}
+{% import "components/ui.html" as ui %}
+{% import "admin/reports/_macros.html" as rp %}
+{% block admin_head %}<link rel="stylesheet" href="{{ asset("css/admin_settings.css") }}">{% endblock %}
+{% block content %}
+{% include "admin/traffic/_head.html" %}
+{%- if !conn.connected() %}
+{% call ui::empty("search", t("traffic.search.not_connected"), t("traffic.search.not_connected_text")) %}
+{%- if can_manage %}<a class="btn btn--primary" href="{{ url("/admin/traffic/settings") }}#search-console">{{ t("traffic.search.connect") }}</a>{% endif %}
+{% endcall %}
+{%- else %}
+{%- if let Some(st) = conn.state %}{% if !st.ok %}
+{% call ui::alert("warning", tv("traffic.search.sync_failed", "reason", st.message)) %}{% endcall %}
+{%- endif %}{% endif %}
+{% include "admin/traffic/_kpis.html" %}
+<p class="report-note small">{{ icon("info") }}{% if newest.is_empty() %}{{ t("traffic.search.waiting") }}{% else %}{{ tv("traffic.search.lag", "date", newest) }}{% endif %}</p>
+
+{%- if !only_page.is_empty() || !only_query.is_empty() %}
+<p class="traffic-drill">
+  {{ icon("filter") }}
+  {%- if !only_page.is_empty() %}<span>{{ t("traffic.search.only_page") }} <strong class="mono">{{ only_page }}</strong></span>{% endif %}
+  {%- if !only_query.is_empty() %}<span>{{ t("traffic.search.only_query") }} <strong>{{ only_query }}</strong></span>{% endif %}
+  <a class="btn btn--ghost btn--sm" href="{{ clear_href }}">{{ icon("x") }}{{ t("traffic.search.clear") }}</a>
+</p>
+{%- endif %}
+
+<section class="card report-card mt-4">
+  <header class="card__head"><div><h2>{{ t("traffic.search.clicks_per_day") }}</h2></div></header>
+  <div class="card__body">
+    {%- if empty %}<p class="muted">{{ t("traffic.search.empty") }}</p>{% else %}{{ chart_svg|safe }}{% endif %}
+  </div>
+</section>
+
+<div class="report-grid mt-4">
+  <section class="card report-card">
+    {% call rp::head(t("traffic.search.queries"), t("traffic.search.queries_lead"), url(s.export("queries"))) %}{% endcall %}
+    <div class="card__body">
+      {%- if queries.is_empty() %}<p class="muted">{{ t("traffic.search.empty") }}</p>{% else %}
+      <div class="table-wrap"><table class="table table--dense traffic-table">
+        <thead><tr>
+          <th scope="col">{{ t("traffic.search.query") }}</th>
+          <th scope="col" class="num">{{ t("traffic.search.clicks") }}</th>
+          <th scope="col" class="num">{{ t("traffic.search.impressions") }}</th>
+          <th scope="col" class="num">{{ t("traffic.search.ctr") }}</th>
+          <th scope="col" class="num">{{ t("traffic.search.position") }}</th>
+        </tr></thead>
+        <tbody>
+        {%- for r in queries %}
+        <tr>
+          <th scope="row" class="traffic-table__key"><a href="{{ r.href }}">{{ r.key }}</a></th>
+          <td class="num">{{ num(r.clicks) }}{% if !r.change.is_empty() %} <span class="small stat__hint--{{ r.tone }}">{{ r.change }}</span>{% endif %}</td>
+          <td class="num">{{ num(r.impressions) }}</td>
+          <td class="num">{{ r.ctr }}</td>
+          <td class="num">{{ r.position }}</td>
+        </tr>
+        {%- endfor %}
+        </tbody>
+      </table></div>
+      {%- endif %}
+    </div>
+  </section>
+  <section class="card report-card">
+    {% call rp::head(t("traffic.search.pages"), t("traffic.search.pages_lead"), url(s.export("pages"))) %}{% endcall %}
+    <div class="card__body">
+      {%- if pages.is_empty() %}<p class="muted">{{ t("traffic.search.empty") }}</p>{% else %}
+      <div class="table-wrap"><table class="table table--dense traffic-table">
+        <thead><tr>
+          <th scope="col">{{ t("traffic.search.page") }}</th>
+          <th scope="col" class="num">{{ t("traffic.search.clicks") }}</th>
+          <th scope="col" class="num">{{ t("traffic.search.impressions") }}</th>
+          <th scope="col" class="num">{{ t("traffic.search.ctr") }}</th>
+          <th scope="col" class="num">{{ t("traffic.search.position") }}</th>
+        </tr></thead>
+        <tbody>
+        {%- for r in pages %}
+        <tr>
+          <th scope="row" class="traffic-table__key"><a class="mono small" href="{{ r.href }}">{{ r.key }}</a></th>
+          <td class="num">{{ num(r.clicks) }}{% if !r.change.is_empty() %} <span class="small stat__hint--{{ r.tone }}">{{ r.change }}</span>{% endif %}</td>
+          <td class="num">{{ num(r.impressions) }}</td>
+          <td class="num">{{ r.ctr }}</td>
+          <td class="num">{{ r.position }}</td>
+        </tr>
+        {%- endfor %}
+        </tbody>
+      </table></div>
+      {%- endif %}
+    </div>
+  </section>
+</div>
+{%- endif %}
+{% endblock %}

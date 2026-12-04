@@ -11,7 +11,11 @@
 {%- else %}
 {{ seo_head|safe }}
 {%- endif %}
+{{- verification_metas() }}
 <meta name="csrf-token" content="{{ csrf }}">
+{%- if measure_page() %}
+<meta name="hos-hit" content="/hit">
+{%- endif %}
 <meta name="hos-icons" content="{{ icons_url() }}">
 <meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"allowScriptTags":false,"historyCacheSize":0,"selfRequestsOnly":true}'>
 <meta name="color-scheme" content="light dark">
@@ -35,6 +39,10 @@
 {%- endif %}
 <script src="{{ asset("vendor/htmx.min.js") }}" defer></script>
 <script src="{{ asset("js/app.js") }}" defer></script>
+{%- if let Some(id) = google_tag() %}
+{#- Google Tag Manager / GA4 (crate::traffic): external loader, no inline script. -#}
+<script src="{{ asset("js/gtm.js") }}" data-id="{{ id }}" defer></script>
+{%- endif %}
 {%- block head %}{% endblock %}
 </head>
 <body class="{{ body_class }}">

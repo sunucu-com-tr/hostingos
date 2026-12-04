@@ -12,9 +12,11 @@ workspace = true
 [dependencies]
 hos-core = { workspace = true, features = ["net"] }
 async-trait = { workspace = true }
+base64 = { workspace = true }
 chrono = { workspace = true }
 regex = { workspace = true }
 reqwest = { workspace = true }
+ring = { workspace = true }
 rust_decimal = { workspace = true }
 scraper = { workspace = true }
 serde = { workspace = true }

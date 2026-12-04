@@ -1,0 +1,78 @@
+{% extends "admin/layout.html" %}
+{% import "components/ui.html" as ui %}
+{% block admin_head %}<link rel="stylesheet" href="{{ asset("css/admin_settings.css") }}">{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>{{ t("traffic.title") }}</h1><p>{{ t("traffic.lead") }}</p></div></div>
+{% call ui::tabs(tabs.as_slice(), active) %}{% endcall %}
+<div class="admin-grid admin-grid--side mt-4">
+  <div class="stack">
+    {% call ui::card(t("traffic.settings.measure_title"), t("traffic.settings.measure_lead")) %}
+    <form class="stack" method="post" action="{{ url("/admin/traffic/settings") }}">
+      {% call ui::csrf() %}{% endcall %}
+      {% call ui::checkbox("measure", t("traffic.settings.measure"), form.measure) %}{% endcall %}
+      <p class="field__hint">{{ t("traffic.settings.measure_hint") }}</p>
+      <h3 class="h4 mt-4">{{ t("traffic.settings.google_title") }}</h3>
+      {% call ui::field("google_tag", t("traffic.settings.google_tag"), form.google_tag, error=errors.get("google_tag"), hint=t("traffic.settings.google_tag_hint"), placeholder="GTM-XXXXXXX") %}{% endcall %}
+      <h3 class="h4 mt-4">{{ t("traffic.settings.verify_title") }}</h3>
+      <p class="field__hint">{{ t("traffic.settings.verify_lead") }}</p>
+      {% call ui::field("verify_google", t("traffic.settings.verify_google"), form.verify_google, error=errors.get("verify_google")) %}{% endcall %}
+      {% call ui::field("verify_bing", t("traffic.settings.verify_bing"), form.verify_bing, error=errors.get("verify_bing")) %}{% endcall %}
+      {% call ui::field("verify_yandex", t("traffic.settings.verify_yandex"), form.verify_yandex, error=errors.get("verify_yandex")) %}{% endcall %}
+      <div class="form-actions"><button class="btn btn--primary" type="submit">{{ t("common.actions.save") }}</button></div>
+    </form>
+    {% endcall %}
+
+    <div id="search-console">
+    {% call ui::card(t("traffic.console.title"), t("traffic.console.lead")) %}
+    {%- if conn.connected() %}
+    <dl class="kv">
+      <dt>{{ t("traffic.console.site") }}</dt><dd class="mono">{{ conn.site }}</dd>
+      <dt>{{ t("traffic.console.account") }}</dt><dd class="mono">{{ conn.account }}</dd>
+      <dt>{{ t("traffic.console.last_sync") }}</dt>
+      <dd>{% if last_sync.is_empty() %}{{ t("traffic.console.never") }}{% else %}{{ last_sync }} · {% if state().ok %}{{ tv2("traffic.console.sync_ok", "days", state().days, "rows", num(state().rows)) }}{% else %}{{ badge(t("traffic.console.sync_error"), "danger") }} <span class="small">{{ state().message }}</span>{% endif %}{% endif %}</dd>
+    </dl>
+    <div class="form-actions">
+      <form method="post" action="{{ url("/admin/traffic/search-console/sync") }}">
+        {% call ui::csrf() %}{% endcall %}
+        <button class="btn btn--soft btn--sm" type="submit">{{ icon("refresh") }}{{ t("traffic.console.sync_now") }}</button>
+      </form>
+      <form method="post" action="{{ url("/admin/traffic/search-console/disconnect") }}" data-confirm="{{ t("traffic.console.disconnect_confirm") }}">
+        {% call ui::csrf() %}{% endcall %}
+        <button class="btn btn--ghost btn--sm" type="submit">{{ icon("trash") }}{{ t("traffic.console.disconnect") }}</button>
+      </form>
+    </div>
+    <h3 class="h4 mt-4">{{ t("traffic.console.change") }}</h3>
+    {%- else %}
+    <ol class="traffic-steps">
+      <li>{{ t("traffic.console.step1") }}</li>
+      <li>{{ t("traffic.console.step2") }}</li>
+      <li>{{ t("traffic.console.step3") }}</li>
+      <li>{{ t("traffic.console.step4") }}</li>
+    </ol>
+    {%- endif %}
+    <form class="stack" method="post" action="{{ url("/admin/traffic/search-console") }}" autocomplete="off">
+      {% call ui::csrf() %}{% endcall %}
+      {% call ui::field("site", t("traffic.console.site"), site, error=errors.get("site"), hint=tv("traffic.console.site_hint", "example", site_hint), placeholder=site_hint, required=true) %}{% endcall %}
+      {% call ui::textarea("key", t("traffic.console.key"), "", error=errors.get("key"), hint=t("traffic.console.key_hint"), rows=6) %}{% endcall %}
+      <div class="form-actions"><button class="btn btn--primary" type="submit">{{ icon("plug") }}{% if conn.connected() %}{{ t("traffic.console.update") }}{% else %}{{ t("traffic.console.connect") }}{% endif %}</button></div>
+    </form>
+    {% endcall %}
+    </div>
+  </div>
+  <aside class="stack">
+    {% call ui::card(t("traffic.settings.privacy_title")) %}
+    <p class="small">{{ t("traffic.settings.privacy_1") }}</p>
+    <p class="small">{{ t("traffic.settings.privacy_2") }}</p>
+    <p class="small muted">{{ t("traffic.settings.privacy_3") }}</p>
+    {% endcall %}
+    {% call ui::card(t("traffic.settings.data_title")) %}
+    <p class="small">{{ tv("traffic.settings.data_count", "count", num(stored_views)) }}</p>
+    <p class="field__hint">{{ t("traffic.settings.data_hint") }}</p>
+    <form method="post" action="{{ url("/admin/traffic/settings/delete") }}" data-confirm="{{ t("traffic.settings.delete_confirm") }}">
+      {% call ui::csrf() %}{% endcall %}
+      <button class="btn btn--ghost btn--sm" type="submit">{{ icon("trash") }}{{ t("traffic.settings.delete") }}</button>
+    </form>
+    {% endcall %}
+  </aside>
+</div>
+{% endblock %}

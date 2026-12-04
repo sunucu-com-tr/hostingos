@@ -58,6 +58,7 @@ pub fn routes(state: &AppState) -> Router<AppState> {
         .merge(api::router(state))
         .merge(webhooks::router(state))
         .merge(crate::demo::router())
+        .merge(crate::traffic::routes())
         .fallback(middleware::not_found)
 }
 

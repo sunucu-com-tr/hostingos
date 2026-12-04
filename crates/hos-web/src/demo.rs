@@ -433,6 +433,10 @@ const WRITE_BLOCKED: &[&str] = &[
     "/admin/support/tickets/*/ai-draft",
     "/admin/ai/**",
     "/admin/seo/indexnow/**",
+    // Third-party scripts on the shared demo, the Search Console key, and
+    // the visit data every visitor looks at.
+    "/admin/traffic/settings/**",
+    "/admin/traffic/search-console/**",
 ];
 
 /// Segment pattern match: `*` is one segment, a trailing `**` the rest
@@ -486,6 +490,7 @@ pub fn is_heavy(path: &str) -> bool {
         || path.ends_with("report.json")
         || path.starts_with("/og/")
         || path.starts_with("/admin/reports")
+        || path.starts_with("/admin/traffic")
         || path.starts_with("/admin/search")
         || path.starts_with("/admin/dashboard/kpis")
         || path.starts_with("/kb/search")

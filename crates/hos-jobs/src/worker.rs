@@ -497,7 +497,11 @@ pub fn suggested_timeout(kind: &str) -> Duration {
         "send_email" | "deliver_webhook" | "poll_vm_task" | "seo_indexnow_ping" => {
             Duration::from_secs(60)
         }
-        "daily_automation" | "sync_domain_status" | "sync_tld_pricing" | "sync_usage"
+        "daily_automation"
+        | "sync_domain_status"
+        | "sync_tld_pricing"
+        | "sync_usage"
+        | "sync_search_console"
         | "cleanup" => Duration::from_secs(1800),
         _ => Duration::from_secs(300),
     }

@@ -263,4 +263,74 @@
   .report-stats .card__body p {
     margin: 0;
   }
+
+  /* ------------------------------------------------------------ traffic */
+  .traffic-range {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: var(--space-3) var(--space-6);
+    margin-top: var(--space-4);
+  }
+  .traffic-range__presets {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1);
+  }
+  .traffic-range__custom {
+    margin: 0;
+  }
+  .traffic-table {
+    table-layout: fixed;
+    width: 100%;
+  }
+  .traffic-table th:first-child {
+    width: 52%;
+  }
+  .traffic-table__key {
+    font-weight: 500;
+    overflow-wrap: anywhere;
+  }
+  .traffic-table__key > a,
+  .traffic-table__key > span {
+    display: block;
+  }
+  .traffic-bar {
+    display: block;
+    width: 100%;
+    height: 0.25rem;
+    margin-top: var(--space-1);
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    appearance: none;
+    color: var(--brand);
+  }
+  .traffic-bar::-webkit-progress-bar {
+    background: transparent;
+  }
+  .traffic-bar::-webkit-progress-value {
+    background: var(--brand);
+    border-radius: 999px;
+    opacity: 0.55;
+  }
+  .traffic-bar::-moz-progress-bar {
+    background: var(--brand);
+    border-radius: 999px;
+    opacity: 0.55;
+  }
+  .traffic-drill {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2) var(--space-3);
+    margin: var(--space-3) 0 0;
+  }
+  .traffic-steps {
+    margin: 0 0 var(--space-4);
+    padding-inline-start: 1.25rem;
+    display: grid;
+    gap: var(--space-2);
+  }
 }

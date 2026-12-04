@@ -220,6 +220,7 @@ pub async fn dispatch(ctx: &HandlerContext, job: &JobRow) -> Result<Outcome, Han
         }
         JobKind::EinvoiceSweep => done(b.einvoice_sweep(tenant(job)?).await?),
         JobKind::ExchangeRates => done(b.refresh_rates(tenant(job)?).await?),
+        JobKind::SyncSearchConsole => done(b.sync_search_console(tenant(job)?).await?),
     }
 }
 
