@@ -49,6 +49,9 @@ password reset, single sign-on). Virtual servers on Proxmox VE, VMware,
 Virtualizor and Hetzner Cloud: power actions, reinstall, snapshots,
 backups, browser console, rescue mode, ISO, firewall, reverse DNS, graphs,
 SSH keys and IP pools, as far as the platform supports each action.
+S3-compatible object storage on a Ceph Object Gateway: one account per
+service with its own access keys and quota, suspension, termination, key
+renewal and usage tracking.
 
 **Domains.** Registration, transfer, renewal, name servers, lock, privacy,
 EPP code, contacts and DNS through ResellerClub, Namecheap or OpenProvider;
@@ -100,6 +103,7 @@ connections the server makes to integration endpoints
 | Payment gateways | Stripe, iyzico, PayTR, PayPal, NestPay (Payten), Papara, Paynet, bank transfer |
 | Hosting panels | cPanel/WHM, Plesk, DirectAdmin, CyberPanel |
 | Virtualisation | Proxmox VE, VMware vSphere (through vCenter), Virtualizor, Hetzner Cloud |
+| Object storage | Ceph Object Gateway (S3) |
 | Domain registrars | ResellerClub, Namecheap, OpenProvider; RDAP lookups |
 | E-mail | SMTP, Resend, Postmark, Mailgun |
 | E-invoice (Turkey) | Nilvera, Paraşüt |

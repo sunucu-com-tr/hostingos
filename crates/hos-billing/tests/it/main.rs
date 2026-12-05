@@ -15,4 +15,5 @@ mod invoice_cancel;
 mod kpi;
 mod mass_pay;
 mod security;
+mod storage;
 mod vm;

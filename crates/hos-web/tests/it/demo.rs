@@ -79,7 +79,7 @@ async fn demo_reset_restores_the_seed_and_keeps_logins_working() {
     .await
     .unwrap();
     assert!(mocks.iter().all(|k| k == "mock"), "{mocks:?}");
-    assert_eq!(mocks.len(), 4);
+    assert_eq!(mocks.len(), 5);
     assert_eq!(
         platform::get_setting(app.pool(), tenant, "auth.allow_registration")
             .await

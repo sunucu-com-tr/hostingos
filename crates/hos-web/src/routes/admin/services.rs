@@ -41,6 +41,7 @@ pub(super) fn routes() -> Router<AppState> {
         .route("/admin/services/{id}", get(show).post(update))
         .route("/admin/services/{id}/command", post(command))
         .route("/admin/services/{id}/password", post(change_password))
+        .route("/admin/services/{id}/storage-keys", post(storage_keys))
         .route("/admin/services/{id}/upgrade", post(upgrade))
         .route("/admin/services/{id}/vm", get(vm_panel))
         .route("/admin/services/{id}/vm/power", post(vm_power))
@@ -139,10 +140,10 @@ async fn list(
     let mut servers =
         integrations::list_integrations(&state.pool, tenant.id, Some(IntegrationCategory::Panel))
             .await?;
-    servers.extend(
-        integrations::list_integrations(&state.pool, tenant.id, Some(IntegrationCategory::Virt))
-            .await?,
-    );
+    for category in [IntegrationCategory::Virt, IntegrationCategory::Storage] {
+        servers
+            .extend(integrations::list_integrations(&state.pool, tenant.id, Some(category)).await?);
+    }
     let title = ctx.t("admin.services.title");
     common::page(&mut ctx, &staff, &title, &[]);
     let (qv, sv, pv, srv) = (
@@ -240,6 +241,7 @@ struct ShowPage {
     has_vm: bool,
     password: String,
     is_panel: bool,
+    is_storage: bool,
     is_virt: bool,
     upgrade_targets: Vec<(ProductId, String)>,
     config_json: String,
@@ -301,6 +303,10 @@ async fn show(
     let is_panel = integration
         .as_ref()
         .is_some_and(|i| i.category == IntegrationCategory::Panel);
+    let is_storage = integration
+        .as_ref()
+        .is_some_and(|i| i.category == IntegrationCategory::Storage)
+        && s.external_id.is_some();
     let is_virt = integration
         .as_ref()
         .is_some_and(|i| i.category == IntegrationCategory::Virt);
@@ -363,6 +369,7 @@ async fn show(
         has_vm,
         password,
         is_panel,
+        is_storage,
         is_virt,
         upgrade_targets,
         ctx,
@@ -544,6 +551,33 @@ async fn change_password(
         .await?;
     }
     common::outcome(&ctx, &back, result, "admin.services.password_changed")
+}
+
+/// Replaces the S3 keys of an object-storage service.
+async fn storage_keys(
+    State(state): State<AppState>,
+    tenant: Tenant,
+    RequirePermission { staff, .. }: RequirePermission<perm::ServicesManage>,
+    au: Audit,
+    Path(id): Path<Uuid>,
+    ctx: PageCtx,
+) -> AppResult<Response> {
+    let s = load(&state, &tenant, id).await?;
+    let back = format!("/admin/services/{}", s.id);
+    let result = state
+        .billing
+        .rotate_storage_keys(tenant.id, s.id, None, Some(staff.user_id))
+        .await;
+    if result.is_ok() {
+        au.log(
+            &state,
+            "service.storage_keys",
+            Some(("service", s.id.into())),
+            json!({}),
+        )
+        .await?;
+    }
+    common::outcome(&ctx, &back, result, "admin.services.storage_keys_renewed")
 }
 
 async fn upgrade(

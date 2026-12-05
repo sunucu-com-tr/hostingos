@@ -28,6 +28,7 @@ hos-seo = { workspace = true }
 hos-domains = { workspace = true }
 hos-virt = { workspace = true }
 hos-panels = { workspace = true }
+hos-storage = { workspace = true }
 hos-payments = { workspace = true }
 hos-billing = { workspace = true }
 hos-jobs = { workspace = true }

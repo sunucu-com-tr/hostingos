@@ -49,6 +49,7 @@ pub mod gateway;
 pub mod mailer;
 pub mod panel;
 pub mod registrar;
+pub mod storage;
 pub mod virt;
 
 pub use ai::AiProvider;
@@ -58,6 +59,7 @@ pub use http::HeaderMap;
 pub use mailer::Mailer;
 pub use panel::HostingPanel;
 pub use registrar::DomainRegistrar;
+pub use storage::ObjectStorage;
 pub use virt::VirtProvider;
 
 /// Canonical `integrations.kind` strings. Use these instead of literals.
@@ -78,6 +80,8 @@ pub mod kinds {
     pub const DIRECTADMIN: &str = "directadmin";
     /// CyberPanel (`panel`).
     pub const CYBERPANEL: &str = "cyberpanel";
+    /// Ceph Object Gateway (`storage`).
+    pub const CEPH_RGW: &str = "ceph_rgw";
     /// ResellerClub (`registrar`).
     pub const RESELLERCLUB: &str = "resellerclub";
     /// Namecheap (`registrar`).
@@ -659,6 +663,8 @@ pub enum AnyIntegration {
     Ai(Arc<dyn AiProvider>),
     /// e-invoice provider (e-Fatura / e-Arşiv).
     Einvoice(Arc<dyn EInvoiceProvider>),
+    /// Object storage.
+    Storage(Arc<dyn ObjectStorage>),
 }
 
 impl AnyIntegration {
@@ -672,6 +678,7 @@ impl AnyIntegration {
             Self::Mail(_) => IntegrationCategory::Mail,
             Self::Ai(_) => IntegrationCategory::Ai,
             Self::Einvoice(_) => IntegrationCategory::Einvoice,
+            Self::Storage(_) => IntegrationCategory::Storage,
         }
     }
 
@@ -685,6 +692,7 @@ impl AnyIntegration {
             Self::Mail(i) => i.kind(),
             Self::Ai(i) => i.kind(),
             Self::Einvoice(i) => i.kind(),
+            Self::Storage(i) => i.kind(),
         }
     }
 
@@ -698,6 +706,7 @@ impl AnyIntegration {
             Self::Mail(i) => i.test_connection().await,
             Self::Ai(i) => i.test_connection().await,
             Self::Einvoice(i) => i.test_connection().await,
+            Self::Storage(i) => i.test_connection().await,
         }
     }
 }

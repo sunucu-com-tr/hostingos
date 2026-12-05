@@ -40,6 +40,7 @@ crates/
   hos-auth/                 # parola (argon2id), oturum, OAuth (Google, GitHub), TOTP 2FA, RBAC
   hos-virt/                 # VirtProvider impl: proxmox, vmware (vSphere/ESXi), virtualizor, hetzner cloud
   hos-panels/               # HostingPanel impl: cpanel/WHM, plesk, directadmin, cyberpanel
+  hos-storage/              # ObjectStorage impl: ceph object gateway (S3, Admin Ops API)
   hos-domains/              # DomainRegistrar impl: resellerclub, namecheap, openprovider + RDAP/WHOIS
   hos-payments/             # PaymentGateway impl: stripe, iyzico, paytr, paypal, banka havalesi
   hos-einvoice/             # EInvoiceProvider impl: paraşüt, nilvera (+ UBL-TR 2.1, VKN/TCKN) — docs/EINVOICE.md

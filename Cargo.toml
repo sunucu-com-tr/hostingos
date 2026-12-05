@@ -6,6 +6,7 @@ members = [
     "crates/hos-auth",
     "crates/hos-virt",
     "crates/hos-panels",
+    "crates/hos-storage",
     "crates/hos-domains",
     "crates/hos-payments",
     "crates/hos-billing",
@@ -53,6 +54,7 @@ hos-db = { path = "crates/hos-db" }
 hos-auth = { path = "crates/hos-auth" }
 hos-virt = { path = "crates/hos-virt" }
 hos-panels = { path = "crates/hos-panels" }
+hos-storage = { path = "crates/hos-storage" }
 hos-domains = { path = "crates/hos-domains" }
 hos-payments = { path = "crates/hos-payments" }
 hos-billing = { path = "crates/hos-billing" }

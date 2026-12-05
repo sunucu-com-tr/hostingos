@@ -69,6 +69,7 @@ pub fn is_mock_kind(category: IntegrationCategory, kind: &str) -> bool {
         IntegrationCategory::Panel => hos_panels::MOCK,
         IntegrationCategory::Registrar => hos_domains::mock::KIND,
         IntegrationCategory::Einvoice => hos_einvoice::mock::KIND,
+        IntegrationCategory::Storage => hos_storage::MOCK,
         _ => return false,
     };
     kind.trim().eq_ignore_ascii_case(mock)
@@ -420,6 +421,18 @@ impl IntegrationRegistry {
         }
     }
 
+    /// Object store (`storage` category).
+    pub async fn storage(
+        &self,
+        tenant_id: TenantId,
+        id: IntegrationId,
+    ) -> BillingResult<Arc<dyn hos_core::integrations::ObjectStorage>> {
+        match self.get(tenant_id, id).await?.integration {
+            AnyIntegration::Storage(s) => Ok(s),
+            _ => Err(wrong_category(id, IntegrationCategory::Storage)),
+        }
+    }
+
     /// The tenant's default (else first active) integration of a category.
     pub async fn default_id(
         &self,
@@ -516,6 +529,7 @@ impl IntegrationRegistry {
         all.extend(hos_mail::descriptors());
         all.extend(hos_seo::descriptors());
         all.extend(hos_einvoice::descriptors());
+        all.extend(hos_storage::descriptors());
         all.extend(oauth_descriptors());
         all
     }
@@ -553,6 +567,9 @@ impl IntegrationRegistry {
             IntegrationCategory::Ai => AnyIntegration::Ai(hos_seo::build(kind, config, secrets)?),
             IntegrationCategory::Einvoice => {
                 AnyIntegration::Einvoice(hos_einvoice::build(kind, config, secrets)?)
+            }
+            IntegrationCategory::Storage => {
+                AnyIntegration::Storage(hos_storage::build(kind, config, secrets)?)
             }
             IntegrationCategory::Oauth => {
                 return Err(IntegrationError::Config(

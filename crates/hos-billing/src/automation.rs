@@ -1108,6 +1108,13 @@ impl Billing {
                         services::set_vm_status(self.pool(), tenant_id, vm.id, m.status).await?;
                         Some(serde_json::to_value(m).unwrap_or_default())
                     }
+                    IntegrationCategory::Storage => {
+                        let Some(uid) = svc.external_id.as_deref() else {
+                            return Ok(None);
+                        };
+                        let store = self.registry().storage(tenant_id, integration_id).await?;
+                        Some(serde_json::to_value(store.usage(uid).await?).unwrap_or_default())
+                    }
                     _ => None,
                 })
             }

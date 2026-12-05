@@ -1784,6 +1784,7 @@ dependencies = [
  "hos-payments",
  "hos-pdf",
  "hos-seo",
+ "hos-storage",
  "hos-virt",
  "http",
  "ipnet",
@@ -2056,6 +2057,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "hos-storage"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "chrono",
+ "hex",
+ "hos-core",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "url",
+ "wiremock",
+]
+
+[[package]]
 name = "hos-update"
 version = "0.1.0"
 dependencies = [
@@ -2134,6 +2152,7 @@ dependencies = [
  "hos-panels",
  "hos-payments",
  "hos-seo",
+ "hos-storage",
  "hos-update",
  "hos-virt",
  "http",

@@ -50,9 +50,10 @@ pub(super) fn routes() -> Router<AppState> {
         .route("/admin/ip-pools/{id}/addresses/{aid}", post(address_status))
 }
 
-const CATEGORIES: [IntegrationCategory; 8] = [
+const CATEGORIES: [IntegrationCategory; 9] = [
     IntegrationCategory::Panel,
     IntegrationCategory::Virt,
+    IntegrationCategory::Storage,
     IntegrationCategory::Registrar,
     IntegrationCategory::Gateway,
     IntegrationCategory::Einvoice,

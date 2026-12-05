@@ -81,6 +81,7 @@ pub(super) fn module_category(t: ProductType) -> Option<IntegrationCategory> {
             Some(IntegrationCategory::Virt)
         }
         ProductType::Domain => Some(IntegrationCategory::Registrar),
+        ProductType::ObjectStorage => Some(IntegrationCategory::Storage),
         _ => None,
     }
 }
@@ -653,6 +654,9 @@ fn module_keys(cat: Option<IntegrationCategory>) -> &'static [(&'static str, boo
     // (key, numeric, remote)
     match cat {
         Some(IntegrationCategory::Panel) => &[("package", false, true)],
+        Some(IntegrationCategory::Storage) => {
+            &[("quota_gb", true, false), ("max_buckets", true, false)]
+        }
         Some(IntegrationCategory::Virt) => &[
             ("template", false, true),
             ("node", false, true),

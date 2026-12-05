@@ -49,6 +49,7 @@ pub mod reports;
 pub mod search_console;
 pub mod secrets;
 pub mod settings;
+pub mod storage;
 pub mod vm_ops;
 
 pub use checkout::{CheckoutOutcome, CheckoutRequest};

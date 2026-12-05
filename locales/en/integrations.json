@@ -459,6 +459,40 @@
     "bank_transfer": {
       "name": "Bank transfer / EFT",
       "description": "Offline payment: the customer sees your IBANs and a per-invoice reference code; staff record received transfers manually. No webhook, no API refunds. Currencies: those of the configured accounts (accounts without a currency are shown for every currency)."
+    },
+    "ceph_rgw": {
+      "name": "Ceph Object Gateway (S3)",
+      "description": "Opens one S3 account per service on a Ceph Object Gateway through its Admin Ops API. The access key must belong to a gateway user with the capabilities users=* and buckets=read."
+    }
+  },
+  "ceph_rgw": {
+    "endpoint": {
+      "label": "Gateway URL",
+      "help": "Address HostingOS reaches the Ceph Object Gateway at"
+    },
+    "public_endpoint": {
+      "label": "S3 address shown to clients",
+      "help": "Leave empty when it is the gateway URL"
+    },
+    "region": {
+      "label": "Region",
+      "help": "Region name clients configure their S3 tools with"
+    },
+    "admin_path": {
+      "label": "Admin API path",
+      "help": "The gateway's rgw_admin_entry setting"
+    },
+    "access_key": {
+      "label": "Admin access key"
+    },
+    "skip_tls_verify": {
+      "label": "Do not verify the TLS certificate"
+    },
+    "timeout_secs": {
+      "label": "Request timeout (seconds)"
+    },
+    "secret_key": {
+      "label": "Admin secret key"
     }
   }
 }

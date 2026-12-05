@@ -697,6 +697,92 @@ async fn credit_payment_vps_power_and_tickets() {
     app.cleanup().await;
 }
 
+/// Object storage: the paid order opens an S3 account; the service page
+/// shows the endpoint and the keys, and the client can renew the keys.
+#[tokio::test]
+async fn object_storage_service_shows_s3_details_and_renews_keys() {
+    let Some(mut app) = TestApp::new().await else {
+        return;
+    };
+    let fx = setup(&app).await;
+    let store = integration(
+        &app,
+        IntegrationCategory::Storage,
+        hos_storage::MOCK,
+        json!({"namespace": format!("web-{}", app.tenant_id)}),
+    )
+    .await;
+    product(
+        &app,
+        "s3-test",
+        ProductType::ObjectStorage,
+        store,
+        json!({"quota_gb": 250, "max_buckets": 20}),
+        fx.currency,
+        200,
+    )
+    .await;
+    register(&mut app, "s3@example.test").await;
+    let client = client_of(&app, "s3@example.test").await;
+    let mut conn = app.pool().acquire().await.unwrap();
+    payments::adjust_credit(
+        &mut conn,
+        app.tenant_id,
+        client,
+        Decimal::from(5000),
+        fx.currency,
+        CreditKind::Manual,
+        "test",
+        None,
+    )
+    .await
+    .unwrap();
+    drop(conn);
+
+    let res = add(&mut app, &[("product", "s3-test"), ("cycle", "monthly")]).await;
+    assert_eq!(res.status, StatusCode::SEE_OTHER, "{}", res.body);
+    billing_details(&mut app).await;
+    let (res, _) = place(&mut app, "credit").await;
+    assert_eq!(res.status, StatusCode::SEE_OTHER, "{}", res.body);
+    run_worker(&app).await;
+
+    let svc = services::client_services(app.pool(), app.tenant_id, client)
+        .await
+        .unwrap()
+        .remove(0)
+        .service;
+    assert_eq!(svc.status, ServiceStatus::Active);
+    let key = svc.username.clone().expect("access key");
+    let path = format!("/client/services/{}", svc.id);
+    let page = app.get(&path).await;
+    assert_eq!(page.status, StatusCode::OK, "{}", page.body);
+    assert!(page.body.contains("https://s3.mock.invalid"), "endpoint");
+    assert!(page.body.contains(&key), "access key");
+    assert!(page.body.contains("/storage-keys"), "renew form");
+    let secret = app.get(&format!("{path}/password")).await;
+    assert_eq!(secret.status, StatusCode::OK);
+    assert!(
+        secret.body.contains("svc-pw-value"),
+        "secret key is revealed"
+    );
+
+    let renewed = app
+        .post(
+            &format!("{path}/storage-keys"),
+            &[("csrf_token", &page.csrf())],
+        )
+        .await;
+    assert_eq!(renewed.status, StatusCode::SEE_OTHER, "{}", renewed.body);
+    let after = services::get_service(app.pool(), app.tenant_id, svc.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_ne!(after.username.as_deref(), Some(key.as_str()));
+    let page = app.get(&path).await;
+    assert!(page.body.contains(after.username.as_deref().unwrap()));
+    app.cleanup().await;
+}
+
 #[tokio::test]
 async fn other_clients_objects_are_404_and_csrf_is_enforced() {
     let Some(mut app) = TestApp::new().await else {

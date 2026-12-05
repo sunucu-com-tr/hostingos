@@ -139,12 +139,8 @@ impl ProductType {
             Self::Vps | Self::Dedicated | Self::Cloud => Some(IntegrationCategory::Virt),
             Self::Domain => Some(IntegrationCategory::Registrar),
             Self::AiService => Some(IntegrationCategory::Ai),
-            Self::Ssl
-            | Self::License
-            | Self::ManagedDb
-            | Self::ObjectStorage
-            | Self::ContainerApp
-            | Self::Other => None,
+            Self::ObjectStorage => Some(IntegrationCategory::Storage),
+            Self::Ssl | Self::License | Self::ManagedDb | Self::ContainerApp | Self::Other => None,
         }
     }
 }
@@ -172,6 +168,9 @@ crate::string_enum! {
         /// Turkish e-invoicing (e-Fatura / e-Arşiv,
         /// [`EInvoiceProvider`](crate::integrations::einvoice::EInvoiceProvider)).
         Einvoice => "einvoice",
+        /// S3-compatible object storage
+        /// ([`ObjectStorage`](crate::integrations::storage::ObjectStorage)).
+        Storage => "storage",
     }
 }
 

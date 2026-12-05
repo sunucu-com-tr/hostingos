@@ -397,7 +397,9 @@
       "package": "Package",
       "plan": "Plan",
       "storage": "Storage",
-      "template": "OS template"
+      "template": "OS template",
+      "quota_gb": "Storage quota (GB, empty = unlimited)",
+      "max_buckets": "Maximum number of buckets"
     },
     "module_label": "Provisioning",
     "module_lead": "Where and with which settings the service is provisioned.",
@@ -964,7 +966,8 @@
       "oauth": "Social sign-in (OAuth)",
       "panel": "Hosting panels",
       "registrar": "Domain registrars",
-      "virt": "Virtualization"
+      "virt": "Virtualization",
+      "storage": "Object storage (S3)"
     },
     "default": "Default",
     "default_set": "Default integration updated.",
@@ -978,7 +981,8 @@
       "oauth": "Google / GitHub sign-in for clients.",
       "panel": "cPanel/WHM, Plesk, DirectAdmin… provision hosting accounts.",
       "registrar": "Domain registration, transfer, renewal and price sync.",
-      "virt": "Proxmox and others: VPS provisioning, power, console, snapshots."
+      "virt": "Proxmox and others: VPS provisioning, power, console, snapshots.",
+      "storage": "Ceph Object Gateway: opens an S3 account per service, applies the quota, suspends and deletes it."
     },
     "in_use": "An integration in use cannot be deleted; deactivate it.",
     "inactive": "Inactive",
@@ -1343,7 +1347,12 @@
     "unsuspend": "Unsuspend",
     "upgrade_invoiced": "Package change invoice created.",
     "upgrade_queued": "Package change queued.",
-    "username": "Username"
+    "username": "Username",
+    "access_key": "Access key",
+    "secret_key": "Secret key",
+    "storage_keys_renew": "Renew S3 keys",
+    "storage_keys_confirm": "A new key pair will be created; the client's old keys stop working at once. Continue?",
+    "storage_keys_renewed": "New S3 keys were created."
   },
   "shell": {
     "account_menu": "Account menu",

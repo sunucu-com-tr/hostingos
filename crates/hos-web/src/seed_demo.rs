@@ -230,6 +230,13 @@ async fn seed_integrations(
             secrets: json!({}),
         },
         MockSpec {
+            category: IntegrationCategory::Storage,
+            kind: hos_storage::MOCK,
+            name: "Mock nesne depolama",
+            config: json!({}),
+            secrets: json!({}),
+        },
+        MockSpec {
             category: IntegrationCategory::Registrar,
             kind: hos_domains::mock::KIND,
             name: "Mock kayıt firması",
@@ -307,7 +314,10 @@ async fn seed_integrations(
     // Link products without a module to the matching mock.
     let products = catalog::catalog(pool, tenant_id, Currency::TRY, true).await?;
     for p in products.iter().flat_map(|g| g.products.iter()) {
-        if p.product.integration_id.is_some() {
+        // Older demo databases linked object storage to the mock hypervisor.
+        let relink = p.product.product_type == ProductType::ObjectStorage
+            && p.product.integration_id == id_of(IntegrationCategory::Virt);
+        if p.product.integration_id.is_some() && !relink {
             continue;
         }
         let target = match p.product.product_type {
@@ -318,8 +328,8 @@ async fn seed_integrations(
             | ProductType::Dedicated
             | ProductType::Cloud
             | ProductType::ManagedDb
-            | ProductType::ObjectStorage
             | ProductType::ContainerApp => id_of(IntegrationCategory::Virt),
+            ProductType::ObjectStorage => id_of(IntegrationCategory::Storage),
             _ => None,
         };
         if let Some(integration) = target {

@@ -986,6 +986,13 @@ async fn create_mock_integrations(
             json!({}),
         ),
         (
+            IntegrationCategory::Storage,
+            hos_storage::MOCK,
+            "Mock nesne depolama",
+            json!({}),
+            json!({}),
+        ),
+        (
             IntegrationCategory::Registrar,
             hos_domains::mock::KIND,
             "Mock kayıt firması",
@@ -1036,8 +1043,8 @@ async fn create_mock_integrations(
             | ProductType::Dedicated
             | ProductType::Cloud
             | ProductType::ManagedDb
-            | ProductType::ObjectStorage
             | ProductType::ContainerApp => id_of(IntegrationCategory::Virt),
+            ProductType::ObjectStorage => id_of(IntegrationCategory::Storage),
             _ => None,
         };
         if let Some(integration) = target {

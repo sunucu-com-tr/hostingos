@@ -439,6 +439,10 @@ impl Billing {
                     self.provision_vm(tenant_id, &svc, &product, l.id, ctx)
                         .await
                 }
+                IntegrationCategory::Storage => {
+                    self.provision_storage(tenant_id, &svc, &product, l.id, ctx)
+                        .await
+                }
                 other => {
                     self.queue_manual(
                         tenant_id,
@@ -774,7 +778,7 @@ impl Billing {
 
     /// Activates a provisioning service with provider results, unless a
     /// concurrent run did it already.
-    async fn finish_activation(
+    pub(crate) async fn finish_activation(
         &self,
         tenant_id: TenantId,
         service_id: ServiceId,
@@ -806,7 +810,7 @@ impl Billing {
 
     /// Locks the service, moves it to `provisioning` and runs `prepare` on it.
     /// Returns `None` when it is no longer provisionable.
-    async fn begin_provisioning(
+    pub(crate) async fn begin_provisioning(
         &self,
         tenant_id: TenantId,
         service_id: ServiceId,

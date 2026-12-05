@@ -44,16 +44,26 @@
       <dl class="dl">
         {%- match s.server_hostname %}{% when Some(h) %}<div><dt>{{ t("client.services.server") }}</dt><dd class="mono">{{ h }}</dd></div>{% when None %}{% endmatch %}
         {%- if !ips.is_empty() %}<div><dt>{{ t("client.services.ips") }}</dt><dd class="mono">{% for ip in ips %}{{ ip }}{% if !loop.last %}, {% endif %}{% endfor %}</dd></div>{% endif %}
+        {%- if let Some(st) = storage %}
+        <div><dt>{{ t("client.services.storage.endpoint") }}</dt><dd><code class="mono" id="svc-s3-endpoint">{{ st.endpoint }}</code> <button type="button" class="btn btn--link btn--sm" data-copy="#svc-s3-endpoint" data-copied="{{ t("common.actions.copied") }}">{{ icon("copy") }}{{ t("common.actions.copy") }}</button></dd></div>
+        <div><dt>{{ t("client.services.storage.region") }}</dt><dd class="mono">{{ st.region }}</dd></div>
+        {%- endif %}
         {%- match s.username %}{% when Some(u) %}
-        <div><dt>{{ t("client.services.username") }}</dt><dd class="mono">{{ u }}</dd></div>
-        <div><dt>{{ t("client.services.password") }}</dt><dd>
+        <div><dt>{% if storage.is_some() %}{{ t("client.services.storage.access_key") }}{% else %}{{ t("client.services.username") }}{% endif %}</dt><dd>{% if storage.is_some() %}<code class="mono" id="svc-s3-key">{{ u }}</code> <button type="button" class="btn btn--link btn--sm" data-copy="#svc-s3-key" data-copied="{{ t("common.actions.copied") }}">{{ icon("copy") }}{{ t("common.actions.copy") }}</button>{% else %}<span class="mono">{{ u }}</span>{% endif %}</dd></div>
+        <div><dt>{% if storage.is_some() %}{{ t("client.services.storage.secret_key") }}{% else %}{{ t("client.services.password") }}{% endif %}</dt><dd>
           <span id="svc-password"><span class="mono" aria-hidden="true">••••••••</span>
           <button type="button" class="btn btn--link btn--sm" hx-get="{{ url("/client/services/") }}{{ s.id }}/password" hx-target="#svc-password" hx-swap="outerHTML">{{ icon("eye") }}{{ t("client.services.show") }}</button></span>
         </dd></div>
         {%- when None %}{% endmatch %}
       </dl>
       {%- if s.username.is_none() && ips.is_empty() && s.server_hostname.is_none() %}<p class="muted">{{ t("client.services.no_access") }}</p>{% endif %}
+      {%- if storage.is_some() %}<p class="muted small mt-4">{{ t("client.services.storage.help") }}</p>{% endif %}
     </div>
+    {%- if storage.is_some() && active() %}
+    <div class="card__foot btn-row">
+      <form method="post" action="{{ url("/client/services/") }}{{ s.id }}/storage-keys" data-confirm="{{ t("client.services.storage.renew_confirm") }}">{% call ui::csrf() %}{% endcall %}<button type="submit" class="btn btn--soft btn--sm">{{ icon("refresh") }}{{ t("client.services.storage.renew_keys") }}</button></form>
+    </div>
+    {%- endif %}
   </section>
 </div>
 {%- if !usage.is_empty() %}

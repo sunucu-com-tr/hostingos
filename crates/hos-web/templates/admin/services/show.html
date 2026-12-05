@@ -61,8 +61,8 @@
     {% call ui::card(t("admin.services.module")) %}
     <dl class="kv">
       <dt>{{ t("admin.catalog.integration") }}</dt><dd>{% match integration %}{% when Some(i) %}{{ i.name }} <span class="muted">({{ i.kind }})</span>{% when None %}{{ t("admin.catalog.manual_provisioning") }}{% endmatch %}</dd>
-      <dt>{{ t("admin.services.username") }}</dt><dd class="mono">{{ o(s.username) }}</dd>
-      {%- if !password.is_empty() %}<dt>{{ t("admin.services.password") }}</dt><dd><details><summary>{{ t("admin.services.show_password") }}</summary><code class="mono">{{ password }}</code></details></dd>{% endif %}
+      <dt>{% if is_storage %}{{ t("admin.services.access_key") }}{% else %}{{ t("admin.services.username") }}{% endif %}</dt><dd class="mono">{{ o(s.username) }}</dd>
+      {%- if !password.is_empty() %}<dt>{% if is_storage %}{{ t("admin.services.secret_key") }}{% else %}{{ t("admin.services.password") }}{% endif %}</dt><dd><details><summary>{{ t("admin.services.show_password") }}</summary><code class="mono">{{ password }}</code></details></dd>{% endif %}
       <dt>{{ t("admin.services.external_id") }}</dt><dd class="mono">{{ o(s.external_id) }}</dd>
       <dt>{{ t("admin.services.registered") }}</dt><dd>{{ d(s.registration_date) }}</dd>
     </dl>
@@ -71,6 +71,12 @@
       {% call ui::csrf() %}{% endcall %}
       {% call ui::field("password", t("admin.services.new_password"), "", kind="password", autocomplete="new-password", hint=t("admin.services.password_hint")) %}{% endcall %}
       <button class="btn btn--soft btn--sm" type="submit">{{ t("admin.services.change_password") }}</button>
+    </form>
+    {%- endif %}
+    {%- if can("services.manage") && is_storage && s.status.as_str() == "active" %}
+    <form class="mt-4" method="post" action="{{ url("/admin/services/" ~ s.id ~ "/storage-keys") }}" data-confirm="{{ t("admin.services.storage_keys_confirm") }}">
+      {% call ui::csrf() %}{% endcall %}
+      <button class="btn btn--soft btn--sm" type="submit">{{ t("admin.services.storage_keys_renew") }}</button>
     </form>
     {%- endif %}
     {% endcall %}

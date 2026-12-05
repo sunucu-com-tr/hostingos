@@ -14,6 +14,7 @@ hos-core = { workspace = true, features = ["sqlx", "net"] }
 hos-db = { workspace = true }
 hos-virt = { workspace = true }
 hos-panels = { workspace = true }
+hos-storage = { workspace = true }
 hos-domains = { workspace = true }
 hos-payments = { workspace = true }
 hos-mail = { workspace = true }

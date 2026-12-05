@@ -397,7 +397,9 @@
       "package": "Paket",
       "plan": "Plan",
       "storage": "Depolama",
-      "template": "İşletim sistemi şablonu"
+      "template": "İşletim sistemi şablonu",
+      "quota_gb": "Depolama kotası (GB, boş = sınırsız)",
+      "max_buckets": "En çok bucket sayısı"
     },
     "module_label": "Kurulum",
     "module_lead": "Hizmetin hangi sunucuda ve hangi ayarlarla kurulacağı.",
@@ -964,7 +966,8 @@
       "oauth": "Sosyal giriş (OAuth)",
       "panel": "Hosting panelleri",
       "registrar": "Alan adı kayıt firmaları",
-      "virt": "Sanallaştırma"
+      "virt": "Sanallaştırma",
+      "storage": "Nesne depolama (S3)"
     },
     "default": "Varsayılan",
     "default_set": "Varsayılan entegrasyon güncellendi.",
@@ -978,7 +981,8 @@
       "oauth": "Müşteriler için Google / GitHub ile giriş.",
       "panel": "cPanel/WHM, Plesk, DirectAdmin… hosting hesaplarını kurar.",
       "registrar": "Alan adı kaydı, transfer, yenileme ve fiyat eşitleme.",
-      "virt": "Proxmox ve diğerleri: VPS kurulum, güç, konsol, anlık görüntü."
+      "virt": "Proxmox ve diğerleri: VPS kurulum, güç, konsol, anlık görüntü.",
+      "storage": "Ceph Object Gateway: her hizmet için S3 hesabı açar, kota uygular, askıya alır ve siler."
     },
     "in_use": "Kullanımdaki entegrasyon silinemez; devre dışı bırakın.",
     "inactive": "Devre dışı",
@@ -1343,7 +1347,12 @@
     "unsuspend": "Askıyı kaldır",
     "upgrade_invoiced": "Paket değişikliği faturası oluşturuldu.",
     "upgrade_queued": "Paket değişikliği kuyruğa alındı.",
-    "username": "Kullanıcı adı"
+    "username": "Kullanıcı adı",
+    "access_key": "Erişim anahtarı",
+    "secret_key": "Gizli anahtar",
+    "storage_keys_renew": "S3 anahtarlarını yenile",
+    "storage_keys_confirm": "Yeni bir anahtar çifti üretilecek; müşterinin eski anahtarları hemen geçersiz olacak. Devam edilsin mi?",
+    "storage_keys_renewed": "Yeni S3 anahtarları üretildi."
   },
   "shell": {
     "account_menu": "Hesap menüsü",

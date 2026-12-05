@@ -9,9 +9,11 @@ use axum::extract::{Form, Path, Query, State};
 use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
 use chrono::NaiveDate;
+use hos_billing::storage::StorageDetails;
 use hos_core::domain::{IntegrationCategory, ProductType, ServiceStatus};
 use hos_core::ids::{ProductAddonId, ProductId, ServiceId};
 use hos_core::integrations::panel::{AccountUsage, SsoService, SsoTarget};
+use hos_core::integrations::storage::StorageUsage;
 use hos_core::money::BillingCycle;
 use hos_db::enums::{CancellationType, PayType};
 use hos_db::repo::catalog::{self, ProductRow};
@@ -37,6 +39,7 @@ pub(super) fn routes() -> Router<AppState> {
         .route("/client/services/{id}", get(show))
         .route("/client/services/{id}/password", get(password))
         .route("/client/services/{id}/sso", post(sso))
+        .route("/client/services/{id}/storage-keys", post(storage_keys))
         .route(
             "/client/services/{id}/upgrade",
             get(upgrade_form).post(upgrade),
@@ -198,6 +201,8 @@ struct DetailPage {
     product: ProductRow,
     server: bool,
     has_panel: bool,
+    /// Endpoint and limits of an object-storage service.
+    storage: Option<StorageDetails>,
     can_upgrade: bool,
     usage: Vec<Gauge>,
     usage_at: String,
@@ -249,7 +254,69 @@ fn mb(ctx: &PageCtx, v: u64) -> String {
     }
 }
 
+/// A byte count in the largest binary unit that keeps it readable.
+fn bytes(ctx: &PageCtx, v: u64) -> String {
+    const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
+    let mut unit = 0;
+    let mut scaled = v;
+    while scaled >= 1024 * 1024 && unit < UNITS.len() - 2 {
+        scaled /= 1024;
+        unit += 1;
+    }
+    if scaled < 1024 {
+        return format!("{scaled} {}", UNITS[unit]);
+    }
+    let tenths = Decimal::from(scaled * 10 / 1024) / Decimal::from(10);
+    format!(
+        "{} {}",
+        crate::i18n::format_decimal(tenths, 1, ctx.locale),
+        UNITS[unit + 1]
+    )
+}
+
+/// Usage of an object-storage service.
+fn storage_gauges(ctx: &PageCtx, u: &StorageUsage) -> (Vec<Gauge>, String) {
+    let mut list = vec![
+        Gauge {
+            label: ctx.t("client.services.storage.used"),
+            text: match u.limits.quota_bytes {
+                Some(q) => format!("{} / {}", bytes(ctx, u.bytes_used), bytes(ctx, q)),
+                None => bytes(ctx, u.bytes_used),
+            },
+            percent: u
+                .limits
+                .quota_bytes
+                .filter(|q| *q > 0)
+                .map(|q| (u.bytes_used.saturating_mul(100) / q).min(100) as u8),
+        },
+        Gauge {
+            label: ctx.t("client.services.storage.objects"),
+            text: u.objects.to_string(),
+            percent: None,
+        },
+    ];
+    if let Some(n) = u.buckets {
+        let limit = u.limits.max_buckets.map(u64::from).filter(|l| *l > 0);
+        list.push(Gauge {
+            label: ctx.t("client.services.storage.buckets"),
+            text: match limit {
+                Some(l) => format!("{n} / {l}"),
+                None => n.to_string(),
+            },
+            percent: limit.map(|l| (n.saturating_mul(100) / l).min(100) as u8),
+        });
+    }
+    (list, ctx.datetime(&u.collected_at))
+}
+
 fn gauges(ctx: &PageCtx, s: &ServiceRow) -> (Vec<Gauge>, String) {
+    if let Some(u) = s
+        .module_data
+        .get("usage")
+        .and_then(|v| serde_json::from_value::<StorageUsage>(v.clone()).ok())
+    {
+        return storage_gauges(ctx, &u);
+    }
     let Some(u) = s
         .module_data
         .get("usage")
@@ -327,6 +394,9 @@ async fn show(
             .await?
             .is_some();
     let panel = category == Some(IntegrationCategory::Panel) && s.external_id.is_some();
+    let storage = (category == Some(IntegrationCategory::Storage) && s.external_id.is_some())
+        .then(|| StorageDetails::of(&s))
+        .flatten();
     let mut addons = Vec::new();
     let current = service_repo::service_addons(&state.pool, tenant.id, s.id).await?;
     let offers = if s.status == ServiceStatus::Active && access.allows("orders") {
@@ -376,6 +446,7 @@ async fn show(
         product,
         server,
         has_panel: panel,
+        storage,
         usage,
         usage_at,
         addons,
@@ -646,6 +717,52 @@ async fn sso(
                 return Err(AppError::internal("panel returned an invalid SSO URL"));
             }
             Ok(no_store(Redirect::to(&url).into_response()))
+        }
+        Err(e) => match friendly_error(&ctx, &e) {
+            Some(m) => Ok(flash::redirect(&back, SetFlash::error(m))),
+            None => Err(e.into()),
+        },
+    }
+}
+
+/// `POST /client/services/{id}/storage-keys`: replaces the S3 keys of an
+/// object-storage service.
+async fn storage_keys(
+    State(state): State<AppState>,
+    tenant: Tenant,
+    client: CurrentClient,
+    ip: ClientIp,
+    ua: UserAgent,
+    Path(id): Path<String>,
+    ctx: PageCtx,
+) -> AppResult<Response> {
+    let s = own_service(&state, &tenant, &client, &id).await?;
+    let back = ctx.url(format!("/client/services/{}", s.id));
+    match state
+        .billing
+        .rotate_storage_keys(
+            tenant.id,
+            s.id,
+            Some(client.client_id),
+            Some(client.user_id),
+        )
+        .await
+    {
+        Ok(()) => {
+            audit_client(
+                &state,
+                &tenant,
+                &client,
+                ip,
+                &ua,
+                "client.service.storage_keys_renewed",
+                Some(("service", s.id.into_uuid())),
+            )
+            .await;
+            Ok(flash::redirect(
+                &back,
+                SetFlash::success(ctx.t("client.services.storage.keys_renewed")),
+            ))
         }
         Err(e) => match friendly_error(&ctx, &e) {
             Some(m) => Ok(flash::redirect(&back, SetFlash::error(m))),

@@ -546,7 +546,8 @@
       "vm_action": "Sunucu işlemi",
       "vm_created": "Sunucu oluşturuldu",
       "vm_creating": "Sunucu oluşturuluyor",
-      "vm_password_reset": "Sunucu parolası sıfırlandı"
+      "vm_password_reset": "Sunucu parolası sıfırlandı",
+      "keys_rotated": "Erişim anahtarları yenilendi"
     },
     "first_payment": "İlk ödeme",
     "get_help": "Destek al",
@@ -576,7 +577,20 @@
     "title": "Hizmetler",
     "usage": "Kaynak kullanımı",
     "usage_at": "Son güncelleme: {date}",
-    "username": "Kullanıcı adı"
+    "username": "Kullanıcı adı",
+    "storage": {
+      "endpoint": "S3 adresi (endpoint)",
+      "region": "Bölge (region)",
+      "access_key": "Erişim anahtarı (access key)",
+      "secret_key": "Gizli anahtar (secret key)",
+      "help": "Bu bilgileri S3 uyumlu herhangi bir araçta (AWS CLI, rclone, s3cmd, Cyberduck, yedekleme yazılımları) kullanabilirsiniz. Adresleme biçimi olarak \"path-style\" seçin.",
+      "renew_keys": "Anahtarları yenile",
+      "renew_confirm": "Yeni bir anahtar çifti üretilecek ve eski anahtarlar hemen geçersiz olacak. Eski anahtarları kullanan uygulamalarınızı güncellemeniz gerekir. Devam edilsin mi?",
+      "keys_renewed": "Yeni anahtarlar üretildi. Eski anahtarlar artık çalışmıyor.",
+      "used": "Kullanılan alan",
+      "objects": "Nesne sayısı",
+      "buckets": "Bucket sayısı"
+    }
   },
   "ssh_keys": {
     "add": "Anahtar ekle",

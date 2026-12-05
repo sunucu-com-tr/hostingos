@@ -546,7 +546,8 @@
       "vm_action": "Server action",
       "vm_created": "Server created",
       "vm_creating": "Server being created",
-      "vm_password_reset": "Server password reset"
+      "vm_password_reset": "Server password reset",
+      "keys_rotated": "Access keys renewed"
     },
     "first_payment": "First payment",
     "get_help": "Get help",
@@ -576,7 +577,20 @@
     "title": "Services",
     "usage": "Resource usage",
     "usage_at": "Updated {date}",
-    "username": "Username"
+    "username": "Username",
+    "storage": {
+      "endpoint": "S3 endpoint",
+      "region": "Region",
+      "access_key": "Access key",
+      "secret_key": "Secret key",
+      "help": "Use these details in any S3-compatible tool (AWS CLI, rclone, s3cmd, Cyberduck, backup software). Choose path-style addressing.",
+      "renew_keys": "Renew keys",
+      "renew_confirm": "A new key pair will be created and the old keys stop working at once. Applications that use the old keys must be updated. Continue?",
+      "keys_renewed": "New keys were created. The old keys no longer work.",
+      "used": "Space used",
+      "objects": "Objects",
+      "buckets": "Buckets"
+    }
   },
   "ssh_keys": {
     "add": "Add key",

@@ -368,6 +368,15 @@ impl Billing {
                             .await?;
                     }
                 }
+                Some((id, IntegrationCategory::Storage)) => {
+                    if let Some(uid) = svc.external_id.as_deref() {
+                        self.registry()
+                            .storage(tenant_id, id)
+                            .await?
+                            .suspend(uid)
+                            .await?;
+                    }
+                }
                 _ => {}
             }
             Ok(())
@@ -483,6 +492,15 @@ impl Billing {
                             .await?;
                     }
                 }
+                Some((id, IntegrationCategory::Storage)) => {
+                    if let Some(uid) = svc.external_id.as_deref() {
+                        self.registry()
+                            .storage(tenant_id, id)
+                            .await?
+                            .unsuspend(uid)
+                            .await?;
+                    }
+                }
                 _ => {}
             }
             Ok(())
@@ -574,6 +592,12 @@ impl Billing {
                         let virt = self.registry().virt(tenant_id, id).await?;
                         gone(virt.delete_vm(&vm_ref(&vm)).await.map(|_| ()))?;
                         deleted_vm = Some(vm.id);
+                    }
+                }
+                Some((id, IntegrationCategory::Storage)) => {
+                    if let Some(uid) = svc.external_id.as_deref() {
+                        let store = self.registry().storage(tenant_id, id).await?;
+                        gone(store.terminate(uid).await)?;
                     }
                 }
                 _ => {}
@@ -1211,6 +1235,10 @@ impl Billing {
                             .change_package(&acc, package)
                             .await?;
                     }
+                }
+                Some((id, IntegrationCategory::Storage)) => {
+                    self.apply_storage_limits(tenant_id, &svc, id, &settings)
+                        .await?;
                 }
                 Some((id, IntegrationCategory::Virt)) => {
                     if let Some(vm) =

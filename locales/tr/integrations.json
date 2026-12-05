@@ -459,6 +459,40 @@
     "bank_transfer": {
       "name": "Havale / EFT",
       "description": "Çevrim dışı ödeme: müşteri IBAN'larınızı ve faturaya özel bir açıklama kodunu görür; gelen havaleyi personel elle kaydeder. Webhook ve API ile iade yoktur. Para birimleri: tanımlı hesaplarınkiler (para birimi yazılmayan hesap her para biriminde gösterilir)."
+    },
+    "ceph_rgw": {
+      "name": "Ceph Object Gateway (S3)",
+      "description": "Her hizmet için Ceph Object Gateway üzerinde, Admin Ops API aracılığıyla bir S3 hesabı açar. Erişim anahtarı, users=* ve buckets=read yetkilerine sahip bir geçit kullanıcısına ait olmalıdır."
+    }
+  },
+  "ceph_rgw": {
+    "endpoint": {
+      "label": "Geçit adresi",
+      "help": "HostingOS'un Ceph Object Gateway'e ulaştığı adres"
+    },
+    "public_endpoint": {
+      "label": "Müşterilere gösterilen S3 adresi",
+      "help": "Geçit adresiyle aynıysa boş bırakın"
+    },
+    "region": {
+      "label": "Bölge (region)",
+      "help": "Müşterilerin S3 araçlarına yazacağı bölge adı"
+    },
+    "admin_path": {
+      "label": "Yönetim API yolu",
+      "help": "Geçidin rgw_admin_entry ayarı"
+    },
+    "access_key": {
+      "label": "Yönetici erişim anahtarı"
+    },
+    "skip_tls_verify": {
+      "label": "TLS sertifikasını doğrulama"
+    },
+    "timeout_secs": {
+      "label": "İstek zaman aşımı (saniye)"
+    },
+    "secret_key": {
+      "label": "Yönetici gizli anahtarı"
     }
   }
 }

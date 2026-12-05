@@ -52,7 +52,9 @@ değiştirme, parola sıfırlama, tek tıkla panele giriş). Proxmox VE, VMware,
 Virtualizor ve Hetzner Cloud üzerinde sanal sunucular: açma/kapama,
 yeniden kurulum, snapshot, yedek, tarayıcıdan konsol, kurtarma modu, ISO,
 güvenlik duvarı, ters DNS, grafikler, SSH anahtarları ve IP havuzları;
-her işlem, platformun desteklediği ölçüde.
+her işlem, platformun desteklediği ölçüde. Ceph Object Gateway üzerinde
+S3 uyumlu nesne depolama: her hizmete kendi erişim anahtarları ve kotasıyla
+bir hesap, askıya alma, silme, anahtar yenileme ve kullanım takibi.
 
 **Alan adları.** ResellerClub, Namecheap ya da OpenProvider üzerinden
 kayıt, transfer, yenileme, name server, kilit, gizlilik, EPP kodu, kişi
@@ -109,6 +111,7 @@ entegrasyonlara açtığı bağlantılar için koruma
 | Ödeme altyapıları | Stripe, iyzico, PayTR, PayPal, Nestpay (Payten), Papara, Paynet, havale/EFT |
 | Hosting panelleri | cPanel/WHM, Plesk, DirectAdmin, CyberPanel |
 | Sanallaştırma | Proxmox VE, VMware vSphere (vCenter üzerinden), Virtualizor, Hetzner Cloud |
+| Nesne depolama | Ceph Object Gateway (S3) |
 | Alan adı registrar'ları | ResellerClub, Namecheap, OpenProvider; RDAP sorgusu |
 | E-posta | SMTP, Resend, Postmark, Mailgun |
 | e-Fatura / e-Arşiv | Nilvera, Paraşüt |
