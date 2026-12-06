@@ -247,7 +247,13 @@
       "exchange_rates": "Checks the Central Bank of Türkiye selling rates (döviz satış) of the automatic currencies and updates the amounts of unpaid invoices in those currencies.",
       "sync_search_console": "Reads the recent search queries, clicks and positions from Google Search Console, when it is connected.",
       "cleanup": "Removes expired sessions and old job records."
-    }
+    },
+    "scope_title": "Scope of the daily automation",
+    "scope_lead": "Which product groups do invoicing, reminders, late fees, suspension and termination apply to?",
+    "scope_hint": "With none selected the automation applies to every service, domain and invoice. With groups selected only the services of products in those groups and the invoices of those services are processed; other services and domains are not invoiced, reminded, suspended or terminated.",
+    "scope_all": "All services",
+    "scope_limited": "Limited to the selected groups",
+    "scope_hidden": "hidden"
   },
   "email": {
     "sender": "Sender",

@@ -423,6 +423,34 @@ impl Billing {
             ..DailyReport::default()
         };
 
+        // Limited to product groups (`billing.automation_groups`): only their
+        // services and the invoices of those services are touched; domains
+        // and everything else are left alone.
+        let scope = if settings.automation_groups.is_empty() {
+            None
+        } else {
+            Some(
+                billing_support::automation_scope(
+                    &mut conn,
+                    tenant_id,
+                    &settings.automation_groups,
+                )
+                .await?,
+            )
+        };
+        let service_in_scope = |id: ServiceId| {
+            scope
+                .as_ref()
+                .is_none_or(|s| s.services.contains(id.as_uuid()))
+        };
+        let invoice_in_scope = |id: hos_core::ids::InvoiceId| {
+            scope
+                .as_ref()
+                .is_none_or(|s| s.invoices.contains(id.as_uuid()))
+        };
+        // Out-of-scope rows must not crowd the batch.
+        let batch = if scope.is_some() { BATCH * 40 } else { BATCH };
+
         // 1. renewal invoices --------------------------------------------------
         let base = hos_db::repo::fx::base_currency(&mut *conn, tenant_id).await?;
         let mut option_prices = pricing::ServiceOptionPrices::load(&mut conn, tenant_id).await?;
@@ -432,24 +460,31 @@ impl Billing {
             tenant_id,
             today,
             settings.invoice_days_before_due,
-            BATCH,
+            batch,
         )
         .await?
         {
+            if !service_in_scope(svc.id) {
+                continue;
+            }
             lines.extend(
                 self.service_renewal_lines(&mut conn, tenant_id, &svc, &mut option_prices)
                     .await?,
             );
         }
-        for d in domains::domains_due_for_invoice(
-            &mut *conn,
-            tenant_id,
-            today,
-            settings.invoice_days_before_due.max(14),
-            BATCH,
-        )
-        .await?
-        {
+        let due_domains = if scope.is_some() {
+            Vec::new()
+        } else {
+            domains::domains_due_for_invoice(
+                &mut *conn,
+                tenant_id,
+                today,
+                settings.invoice_days_before_due.max(14),
+                BATCH,
+            )
+            .await?
+        };
+        for d in due_domains {
             let Some(start) = d.next_due_date else {
                 continue;
             };
@@ -513,7 +548,15 @@ impl Billing {
             today + Days::new(u64::try_from(horizon).unwrap_or(0)),
         )
         .await?;
-        let overdue = invoices::overdue_invoices(&mut *conn, tenant_id, today, BATCH).await?;
+        let upcoming: Vec<_> = upcoming
+            .into_iter()
+            .filter(|i| invoice_in_scope(i.id))
+            .collect();
+        let overdue: Vec<_> = invoices::overdue_invoices(&mut *conn, tenant_id, today, batch)
+            .await?
+            .into_iter()
+            .filter(|i| invoice_in_scope(i.id))
+            .collect();
         for inv in upcoming.iter().chain(overdue.iter()) {
             let Some(kind) = reminder_for(inv.due_date, today, &settings) else {
                 continue;
@@ -615,10 +658,13 @@ impl Billing {
             tenant_id,
             today,
             settings.suspend_after_days,
-            BATCH,
+            batch,
         )
         .await?
         {
+            if !service_in_scope(o.service.id) {
+                continue;
+            }
             let res = jobs::enqueue_service_job(
                 &mut conn,
                 tenant_id,
@@ -645,9 +691,12 @@ impl Billing {
             settings.terminate_after_days
         };
         for o in
-            services::services_to_terminate(&mut *conn, tenant_id, today, terminate_days, BATCH)
+            services::services_to_terminate(&mut *conn, tenant_id, today, terminate_days, batch)
                 .await?
         {
+            if !service_in_scope(o.service.id) {
+                continue;
+            }
             let res = jobs::enqueue_service_job(
                 &mut conn,
                 tenant_id,
@@ -680,7 +729,12 @@ impl Billing {
             .unwrap_or(now);
         let to = from + chrono::Duration::days(i64::from(max_notice) + 1);
         let url = self.tenant_url(tenant_id).await?;
-        for d in billing_support::domains_expiring_between(&mut *conn, tenant_id, from, to).await? {
+        let expiring = if scope.is_some() {
+            Vec::new()
+        } else {
+            billing_support::domains_expiring_between(&mut *conn, tenant_id, from, to).await?
+        };
+        for d in expiring {
             let Some(exp) = d.expires_at else { continue };
             let Some(left) =
                 expiry_notice(exp.date_naive(), today, &settings.domain_expiry_notice_days)
@@ -715,9 +769,12 @@ impl Billing {
 
         // 6. stored-method charges of due invoices -------------------------------
         if settings.auto_charge_stored {
-            for inv in billing_support::invoices_for_autocharge(&mut *conn, tenant_id, today, BATCH)
+            for inv in billing_support::invoices_for_autocharge(&mut *conn, tenant_id, today, batch)
                 .await?
             {
+                if !invoice_in_scope(inv.id) {
+                    continue;
+                }
                 let res = jobs::enqueue(
                     &mut conn,
                     JobRequest::new(

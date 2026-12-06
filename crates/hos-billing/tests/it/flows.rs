@@ -801,6 +801,79 @@ async fn open_invoice_of(env: &Env, svc: ServiceId) -> invoices::InvoiceRow {
         .expect("open invoice")
 }
 
+/// `billing.automation_groups`: the daily run only touches the services of
+/// the selected product groups (invoices, reminders, suspension); lifting
+/// the limit lets it catch up with the rest.
+#[tokio::test]
+async fn automation_limited_to_product_groups() {
+    let Some(env) = Env::new().await else { return };
+    let t = env.tenant;
+    let (_, _, inside) = active_hosting(&env).await;
+    let (_, _, outside) = active_hosting(&env).await;
+    let group: uuid::Uuid = sqlx::query_scalar(
+        "insert into product_groups (tenant_id, slug, name) values ($1, $2, 'Scoped') returning id",
+    )
+    .bind(t)
+    .bind(format!("g-{}", suffix()))
+    .fetch_one(&env.pool)
+    .await
+    .unwrap();
+    sqlx::query("update products set group_id = $1 where id = $2")
+        .bind(group)
+        .bind(service(&env, inside).await.product_id)
+        .execute(&env.pool)
+        .await
+        .unwrap();
+    let scope = json!([group.to_string()]);
+    env.setting("billing.automation_groups", scope.clone())
+        .await;
+    let due = service(&env, inside).await.next_due_date.expect("due date");
+    let open = |svc| {
+        let pool = env.pool.clone();
+        async move {
+            hos_db::repo::billing_support::open_invoices_for_service(&pool, t, svc)
+                .await
+                .unwrap()
+                .len()
+        }
+    };
+
+    env.clock.set_date(due - Days::new(7));
+    let r = env.billing.run_daily(t, None).await.unwrap();
+    assert_eq!(r.invoices_created, 1, "only the service in the group");
+    assert_eq!(open(inside).await, 1);
+    assert_eq!(open(outside).await, 0);
+
+    // The other service is invoiced as soon as the limit is lifted, and
+    // reminded and suspended only when it is in scope.
+    env.setting("billing.automation_groups", json!([])).await;
+    let r = env.billing.run_daily(t, None).await.unwrap();
+    assert_eq!(r.invoices_created, 1);
+    assert_eq!(open(outside).await, 1);
+
+    env.setting("billing.automation_groups", scope).await;
+    env.clock.set_date(due - Days::new(3));
+    let r = env.billing.run_daily(t, None).await.unwrap();
+    assert_eq!(
+        r.reminders_sent, 1,
+        "one reminder, for the invoice in scope"
+    );
+    env.clock.set_date(due + Days::new(6));
+    let r = env.billing.run_daily(t, None).await.unwrap();
+    assert_eq!(r.suspensions_queued, 1);
+    let jobs = env.pending_payloads("suspend_service").await;
+    assert_eq!(jobs.len(), 1);
+    assert_eq!(jobs[0]["service_id"], json!(inside));
+
+    env.setting("billing.automation_groups", json!([])).await;
+    let r = env.billing.run_daily(t, None).await.unwrap();
+    assert_eq!(
+        r.suspensions_queued, 1,
+        "the service outside the group follows"
+    );
+    env.cleanup().await;
+}
+
 /// Scenario 4: renewal invoice → reminders → late fee → suspension →
 /// termination, with the clock moved day by day.
 #[tokio::test]

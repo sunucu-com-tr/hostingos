@@ -414,6 +414,48 @@ pub async fn invoices_for_autocharge(
     .await?)
 }
 
+/// What the daily automation is limited to when it is scoped to product
+/// groups ([`automation_scope`]).
+#[derive(Debug, Clone, Default)]
+pub struct AutomationScope {
+    /// Live services whose product is in one of the groups.
+    pub services: std::collections::HashSet<Uuid>,
+    /// Open invoices with a line of such a service.
+    pub invoices: std::collections::HashSet<Uuid>,
+}
+
+/// Services and open invoices of the products in `groups`.
+pub async fn automation_scope(
+    conn: &mut PgConnection,
+    tenant_id: TenantId,
+    groups: &[Uuid],
+) -> DbResult<AutomationScope> {
+    let services: Vec<Uuid> = sqlx::query_scalar(
+        "select s.id from services s
+         join products p on p.tenant_id = s.tenant_id and p.id = s.product_id
+         where s.tenant_id = $1 and p.group_id = any($2)
+           and s.status in ('pending', 'provisioning', 'active', 'suspended')",
+    )
+    .bind(tenant_id)
+    .bind(groups)
+    .fetch_all(&mut *conn)
+    .await?;
+    let invoices: Vec<Uuid> = sqlx::query_scalar(
+        "select distinct i.id from invoices i
+         join invoice_items ii on ii.tenant_id = i.tenant_id and ii.invoice_id = i.id
+         where i.tenant_id = $1 and i.status in ('unpaid', 'payment_pending', 'collections')
+           and ii.service_id = any($2)",
+    )
+    .bind(tenant_id)
+    .bind(&services)
+    .fetch_all(&mut *conn)
+    .await?;
+    Ok(AutomationScope {
+        services: services.into_iter().collect(),
+        invoices: invoices.into_iter().collect(),
+    })
+}
+
 // ---------------------------------------------------------------------------
 // plan changes / promotions
 // ---------------------------------------------------------------------------

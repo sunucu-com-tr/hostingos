@@ -247,7 +247,13 @@
       "exchange_rates": "Otomatik kurlu para birimlerinin TCMB döviz satış kurunu kontrol eder ve bu para birimlerindeki ödenmemiş faturaların tutarlarını günceller.",
       "sync_search_console": "Bağlıysa Google Search Console'dan son günlerin arama sorgularını, tıklamalarını ve sıralamalarını alır.",
       "cleanup": "Süresi dolan oturumları ve eski iş kayıtlarını siler."
-    }
+    },
+    "scope_title": "Günlük otomasyonun kapsamı",
+    "scope_lead": "Fatura kesme, hatırlatma, gecikme bedeli, askıya alma ve sonlandırma hangi ürün gruplarına uygulansın?",
+    "scope_hint": "Hiçbiri seçili değilse otomasyon bütün hizmetlere, alan adlarına ve faturalara uygulanır. Grup seçildiğinde yalnız o gruplardaki ürünlerin hizmetleri ve bu hizmetlerin faturaları işlenir; diğer hizmetlere ve alan adlarına fatura kesilmez, hatırlatma gönderilmez, askı ve sonlandırma uygulanmaz.",
+    "scope_all": "Bütün hizmetler",
+    "scope_limited": "Seçili gruplarla sınırlı",
+    "scope_hidden": "gizli"
   },
   "email": {
     "sender": "Gönderen",

@@ -1,7 +1,9 @@
 //! Scheduled tasks of the tenant (`/admin/settings/automation`): the cron
 //! jobs of `hos_jobs::scheduler::TENANT_TASKS` (daily billing automation,
 //! domain / TLD / usage syncs) with schedule, on/off, last and next run, last
-//! result and "run now" (enqueues the job immediately).
+//! result and "run now" (enqueues the job immediately), and the product
+//! groups the daily billing automation is limited to
+//! (`billing.automation_groups`).
 
 use askama::Template;
 use axum::Router;
@@ -10,9 +12,11 @@ use axum::response::Response;
 use axum::routing::{get, post};
 use chrono::Utc;
 use hos_billing::jobs::{self as bjobs, JobKind, JobRequest};
+use hos_billing::settings::AUTOMATION_GROUPS_KEY;
 use hos_db::ids::ScheduledTaskId;
 use hos_db::repo::admin_settings as srepo;
 use hos_db::repo::jobs::{self as jobrepo, ScheduledTaskRow};
+use hos_db::repo::{catalog, platform};
 use hos_jobs::scheduler::{Scheduler, SchedulerConfig, next_fire};
 use serde_json::json;
 
@@ -29,6 +33,7 @@ const BACK: &str = "/admin/settings/automation";
 pub(super) fn routes() -> Router<AppState> {
     Router::new()
         .route("/admin/settings/automation", get(list))
+        .route("/admin/settings/automation/scope", post(save_scope))
         .route("/admin/settings/automation/{id}", post(update))
         .route("/admin/settings/automation/{id}/run", post(run_now))
 }
@@ -40,6 +45,10 @@ struct AutomationPage {
     tabs: Vec<NavItem>,
     active: String,
     rows: Vec<ScheduledTaskRow>,
+    /// Product groups: `(id, name, hidden, selected)`.
+    groups: Vec<(String, String, bool, bool)>,
+    /// The automation is limited to the selected groups.
+    scoped: bool,
 }
 crate::page!(AutomationPage);
 
@@ -72,13 +81,77 @@ async fn list(
             .await?;
         rows = jobrepo::list_scheduled_tasks(&state.pool, Some(tenant.id)).await?;
     }
+    let selected = scope_of(&state, &tenant).await?;
+    let groups: Vec<_> = catalog::list_product_groups(&state.pool, tenant.id, true)
+        .await?
+        .into_iter()
+        .map(|g| {
+            let id = g.id.to_string();
+            let on = selected.contains(&id);
+            (id, g.name, g.is_hidden, on)
+        })
+        .collect();
     page_chrome(&mut ctx, &staff, "admin_settings.tabs.automation");
     render(&AutomationPage {
         tabs: tabs(&ctx),
         active: ctx.url(BACK),
         rows,
+        scoped: groups.iter().any(|g| g.3),
+        groups,
         ctx,
     })
+}
+
+/// Ids in `billing.automation_groups`.
+async fn scope_of(state: &AppState, tenant: &Tenant) -> AppResult<Vec<String>> {
+    Ok(
+        platform::get_setting(&state.pool, tenant.id, AUTOMATION_GROUPS_KEY)
+            .await?
+            .and_then(|v| serde_json::from_value(v).ok())
+            .unwrap_or_default(),
+    )
+}
+
+/// Saves the product groups the daily automation is limited to; none
+/// selected lifts the limit.
+async fn save_scope(
+    State(state): State<AppState>,
+    tenant: Tenant,
+    RequirePermission { .. }: RequirePermission<perm::SettingsManage>,
+    au: Audit,
+    ctx: PageCtx,
+    f: FormData,
+) -> AppResult<Response> {
+    let known: Vec<String> = catalog::list_product_groups(&state.pool, tenant.id, true)
+        .await?
+        .into_iter()
+        .map(|g| g.id.to_string())
+        .collect();
+    let chosen: Vec<String> = f
+        .all("group")
+        .into_iter()
+        .filter(|id| known.contains(id))
+        .collect();
+    let before = scope_of(&state, &tenant).await?;
+    if chosen.is_empty() {
+        platform::delete_setting(&state.pool, tenant.id, AUTOMATION_GROUPS_KEY).await?;
+    } else {
+        platform::set_setting(
+            &state.pool,
+            tenant.id,
+            AUTOMATION_GROUPS_KEY,
+            &json!(chosen),
+        )
+        .await?;
+    }
+    au.log(
+        &state,
+        "settings.automation_scope",
+        None,
+        json!({"groups": {"from": before, "to": chosen}}),
+    )
+    .await?;
+    Ok(done(&ctx, BACK, "admin.common.saved"))
 }
 
 async fn load(state: &AppState, tenant: &Tenant, id: &str) -> AppResult<ScheduledTaskRow> {

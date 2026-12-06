@@ -46,4 +46,21 @@
   </tbody>
 </table></div>
 <p class="field__hint mt-4">{{ t("admin_settings.automation.cron_hint") }}</p>
+<section class="card mt-8" aria-labelledby="automation-scope">
+  <header class="card__head"><div><h2 id="automation-scope">{{ t("admin_settings.automation.scope_title") }}</h2><p class="muted small">{{ t("admin_settings.automation.scope_lead") }}</p></div>
+    {%- if scoped %}{{ badge(t("admin_settings.automation.scope_limited"), "warning") }}{% else %}{{ badge(t("admin_settings.automation.scope_all"), "success") }}{% endif %}</header>
+  <form method="post" action="{{ url("/admin/settings/automation/scope") }}">
+    {% call ui::csrf() %}{% endcall %}
+    <div class="card__body">
+      <fieldset class="scope-groups">
+        <legend class="visually-hidden">{{ t("admin_settings.automation.scope_title") }}</legend>
+        {%- for g in groups %}
+        <label class="check"><input type="checkbox" name="group" value="{{ g.0 }}"{% if g.3 %} checked{% endif %}> <span>{{ g.1 }}{% if g.2 %} <span class="muted small">({{ t("admin_settings.automation.scope_hidden") }})</span>{% endif %}</span></label>
+        {%- endfor %}
+      </fieldset>
+      <p class="field__hint mt-4">{{ t("admin_settings.automation.scope_hint") }}</p>
+    </div>
+    <div class="card__foot"><button class="btn btn--primary btn--sm" type="submit">{{ t("common.actions.save") }}</button></div>
+  </form>
+</section>
 {% endblock %}

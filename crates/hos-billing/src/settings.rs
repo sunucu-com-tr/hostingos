@@ -10,6 +10,7 @@
 //! | `billing.overdue_notice_days` | [1, 3, 7] | 1st / 2nd / 3rd overdue notices (days past due) |
 //! | `billing.suspend_after_days` | 5 | suspend services N days after the due date (0 = never) |
 //! | `billing.terminate_after_days` | 30 | terminate N days after the due date (0 = never) |
+//! | `billing.automation_groups` | `[]` | product group ids the daily automation is limited to (empty = everything) |
 //! | `billing.late_fee` | `{"type":"percent","amount":0,"min_amount":0,"after_days":0}` | optional late fee |
 //! | `billing.late_fee_taxable` | true | the late fee line is taxed like the invoice's other taxable lines |
 //! | `billing.apply_credit_automatically` | true | use client credit on new invoices |
@@ -63,6 +64,9 @@ pub struct PriceMargin {
     pub fixed: Decimal,
 }
 
+/// Setting that limits the daily automation to product groups.
+pub const AUTOMATION_GROUPS_KEY: &str = "billing.automation_groups";
+
 /// Billing behaviour of a tenant.
 #[derive(Debug, Clone, PartialEq)]
 pub struct BillingSettings {
@@ -73,6 +77,9 @@ pub struct BillingSettings {
     pub overdue_notice_days: Vec<i32>,
     pub suspend_after_days: i32,
     pub terminate_after_days: i32,
+    /// Product groups the daily automation is limited to (empty = all
+    /// services, domains and invoices).
+    pub automation_groups: Vec<uuid::Uuid>,
     pub late_fee: LateFee,
     /// The late fee line is taxable (the invoice's taxes apply to it, as to
     /// its other taxable lines; a tax-exempt invoice stays untaxed).
@@ -164,6 +171,15 @@ impl BillingSettings {
             overdue_notice_days: int_list(map, "billing.overdue_notice_days", &[1, 3, 7]),
             suspend_after_days: int(map, "billing.suspend_after_days", 5).max(0),
             terminate_after_days: int(map, "billing.terminate_after_days", 30).max(0),
+            automation_groups: map
+                .get(AUTOMATION_GROUPS_KEY)
+                .and_then(Value::as_array)
+                .map(|ids| {
+                    ids.iter()
+                        .filter_map(|v| v.as_str()?.parse().ok())
+                        .collect()
+                })
+                .unwrap_or_default(),
             late_fee,
             late_fee_taxable: boolean(map, "billing.late_fee_taxable", true),
             apply_credit_automatically: boolean(map, "billing.apply_credit_automatically", true),
