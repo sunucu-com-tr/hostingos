@@ -540,6 +540,119 @@ pub fn is_bot(ua: &str) -> bool {
     ua.len() < 20 || MARKS.iter().any(|m| ua.contains(m))
 }
 
+/// A named crawler: `(name, kind)` with kind `search` (search engines),
+/// `ai` (AI assistants: their crawlers, search indexes and fetches made
+/// for a user's question) or `other` (SEO tools, link previews). The first
+/// match wins, so the more specific token of a vendor comes first.
+pub fn crawler_of(ua: &str) -> Option<(&'static str, &'static str)> {
+    const TABLE: &[(&str, &str, &str)] = &[
+        ("oai-searchbot", "OAI-SearchBot", "ai"),
+        ("chatgpt-user", "ChatGPT-User", "ai"),
+        ("gptbot", "GPTBot", "ai"),
+        ("claude-searchbot", "Claude-SearchBot", "ai"),
+        ("claude-user", "Claude-User", "ai"),
+        ("claudebot", "ClaudeBot", "ai"),
+        ("anthropic-ai", "ClaudeBot", "ai"),
+        ("perplexity-user", "Perplexity-User", "ai"),
+        ("perplexitybot", "PerplexityBot", "ai"),
+        ("google-cloudvertexbot", "Google-CloudVertexBot", "ai"),
+        ("googleother", "GoogleOther", "ai"),
+        ("mistralai-user", "MistralAI-User", "ai"),
+        ("duckassistbot", "DuckAssistBot", "ai"),
+        ("meta-externalagent", "Meta-ExternalAgent", "ai"),
+        ("meta-externalfetcher", "Meta-ExternalFetcher", "ai"),
+        ("amazonbot", "Amazonbot", "ai"),
+        ("bytespider", "Bytespider", "ai"),
+        ("ccbot", "CCBot", "ai"),
+        ("cohere-ai", "Cohere", "ai"),
+        ("youbot", "YouBot", "ai"),
+        ("phindbot", "PhindBot", "ai"),
+        ("googlebot", "Googlebot", "search"),
+        ("google-inspectiontool", "Google-InspectionTool", "search"),
+        ("adsbot-google", "AdsBot-Google", "search"),
+        ("bingbot", "Bingbot", "search"),
+        ("bingpreview", "BingPreview", "search"),
+        ("yandex", "YandexBot", "search"),
+        ("duckduckbot", "DuckDuckBot", "search"),
+        ("applebot", "Applebot", "search"),
+        ("baiduspider", "Baiduspider", "search"),
+        ("petalbot", "PetalBot", "search"),
+        ("seznambot", "SeznamBot", "search"),
+        ("yahoo! slurp", "Yahoo Slurp", "search"),
+        ("ahrefsbot", "AhrefsBot", "other"),
+        ("semrushbot", "SemrushBot", "other"),
+        ("mj12bot", "MJ12bot", "other"),
+        ("dotbot", "DotBot", "other"),
+        ("facebookexternalhit", "Facebook", "other"),
+        ("twitterbot", "Twitterbot", "other"),
+        ("linkedinbot", "LinkedInBot", "other"),
+        ("whatsapp", "WhatsApp", "other"),
+        ("telegrambot", "TelegramBot", "other"),
+        ("slackbot", "Slackbot", "other"),
+        ("discordbot", "Discordbot", "other"),
+    ];
+    let ua = ua.to_ascii_lowercase();
+    TABLE
+        .iter()
+        .find(|(mark, ..)| ua.contains(mark))
+        .map(|(_, name, kind)| (*name, *kind))
+}
+
+/// What the tenant middleware remembers of a request to count a crawler's
+/// fetch once the response is known ([`count_crawler`]).
+pub struct CrawlerVisit {
+    name: &'static str,
+    kind: &'static str,
+    path: String,
+}
+
+/// `Some` for a `GET` of a storefront address by a named crawler.
+pub fn crawler_visit(req: &Request, tags: &SiteTags) -> Option<CrawlerVisit> {
+    if !tags.measure || req.method() != axum::http::Method::GET {
+        return None;
+    }
+    let (name, kind) = crawler_of(header(req.headers(), "user-agent"))?;
+    let path = clean_path(req.uri().path())?;
+    // Style sheets, scripts, fonts and images say nothing about pages.
+    if ["/static/", "/assets/", "/og/", "/medya/"]
+        .iter()
+        .any(|p| path.starts_with(p))
+        || path == HIT_PATH
+        || path.ends_with(".css")
+        || path.ends_with(".js")
+        || path.ends_with(".ico")
+    {
+        return None;
+    }
+    Some(CrawlerVisit { name, kind, path })
+}
+
+/// Counts the fetch when the response was a success; never delays or fails
+/// the response.
+pub fn count_crawler(
+    state: &AppState,
+    tenant: &TenantContext,
+    visit: CrawlerVisit,
+    res: &Response,
+) {
+    if !res.status().is_success() {
+        return;
+    }
+    let pool = state.pool.clone();
+    let tenant_id = tenant.id;
+    let day = chrono::Utc::now()
+        .with_timezone(&crate::i18n::parse_tz(&tenant.timezone))
+        .date_naive();
+    tokio::spawn(async move {
+        if let Err(e) =
+            traffic::record_crawler(&pool, tenant_id, day, visit.name, visit.kind, &visit.path)
+                .await
+        {
+            tracing::debug!(error = %e, "crawler visit not counted");
+        }
+    });
+}
+
 /// The path to store: no query, no fragment, at most 300 characters; `None`
 /// for anything that is not a storefront page.
 pub fn clean_path(raw: &str) -> Option<String> {
@@ -791,6 +904,22 @@ mod tests {
             "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)"
         ));
         assert!(is_bot("curl/8.4.0"));
+        assert_eq!(
+            crawler_of("Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)"),
+            Some(("Googlebot", "search"))
+        );
+        assert_eq!(
+            crawler_of(
+                "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; GPTBot/1.2; +https://openai.com/gptbot)"
+            ),
+            Some(("GPTBot", "ai"))
+        );
+        assert_eq!(
+            crawler_of("Mozilla/5.0 (compatible; ChatGPT-User/1.0; +https://openai.com/bot)"),
+            Some(("ChatGPT-User", "ai"))
+        );
+        assert_eq!(crawler_of(iphone), None);
+        assert_eq!(crawler_of("curl/8.4.0"), None);
         assert!(is_bot(""));
         assert!(!is_bot(iphone));
     }

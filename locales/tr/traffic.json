@@ -20,7 +20,8 @@
   "tabs": {
     "overview": "Ziyaretçiler",
     "search": "Arama sorguları",
-    "settings": "Ayarlar"
+    "settings": "Ayarlar",
+    "crawlers": "Botlar"
   },
   "csv": {
     "key": "Değer",
@@ -163,5 +164,41 @@
     "accept": "Kabul et",
     "decline": "Reddet",
     "policy": "Çerez politikası"
+  },
+  "live": {
+    "title": "Şu anda sitede",
+    "lead": "Son {minutes} dakikada sayfa görüntüleyen ziyaretçiler; yarım dakikada bir yenilenir.",
+    "visitors": "ziyaretçi",
+    "half_hour": "son 30 dakikada {count}",
+    "page": "Bulunduğu sayfa",
+    "source": "Geldiği yer",
+    "device": "Cihaz",
+    "seen": "Son hareket",
+    "seconds": "{count} sn önce",
+    "minutes": "{count} dk önce"
+  },
+  "crawlers": {
+    "note": "Arama motorlarının ve yapay zeka asistanlarının botları sayfaları sunucudan çeker; ziyaretçi sayılmazlar. Burada adı bilinen botların başarıyla aldığı sayfalar sayılır. Bot kendini tarayıcı kimliğiyle tanıtır; bu kimlik doğrulanmaz.",
+    "empty": "Bu aralıkta kayıtlı bot ziyareti yok. Kayıt, bu özelliğin kurulduğu günden başlar.",
+    "none": "Kayıt yok.",
+    "kind": {
+      "ai": "Yapay zeka botları",
+      "search": "Arama motoru botları",
+      "other": "Diğer botlar"
+    },
+    "ai_per_day": "Günlük yapay zeka botu ziyareti",
+    "ai_per_day_lead": "ChatGPT, Claude, Perplexity gibi asistanların sayfa çekme sayısı.",
+    "list": "Botlar",
+    "list_lead": "Aralıkta siteyi ziyaret eden botlar.",
+    "name": "Bot",
+    "type": "Tür",
+    "hits": "Çekme",
+    "pages": "Sayfa",
+    "last": "Son ziyaret",
+    "page": "Adres",
+    "ai_pages": "Yapay zekanın okuduğu sayfalar",
+    "ai_pages_lead": "Yapay zeka botlarının en çok çektiği adresler.",
+    "search_pages": "Arama motorlarının taradığı sayfalar",
+    "search_pages_lead": "Google, Bing, Yandex gibi botların en çok çektiği adresler."
   }
 }

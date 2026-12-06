@@ -20,7 +20,8 @@
   "tabs": {
     "overview": "Visitors",
     "search": "Search queries",
-    "settings": "Settings"
+    "settings": "Settings",
+    "crawlers": "Crawlers"
   },
   "csv": {
     "key": "Value",
@@ -163,5 +164,41 @@
     "accept": "Accept",
     "decline": "Decline",
     "policy": "Cookie policy"
+  },
+  "live": {
+    "title": "On the site now",
+    "lead": "Visitors with a page view in the last {minutes} minutes; refreshed every half minute.",
+    "visitors": "visitors",
+    "half_hour": "{count} in the last 30 minutes",
+    "page": "Current page",
+    "source": "Came from",
+    "device": "Device",
+    "seen": "Last seen",
+    "seconds": "{count} s ago",
+    "minutes": "{count} min ago"
+  },
+  "crawlers": {
+    "note": "Crawlers of search engines and AI assistants fetch pages from the server; they are not counted as visitors. Pages fetched successfully by crawlers on the built-in list are counted here. A crawler names itself in its user agent, which is not verified.",
+    "empty": "No crawler visits recorded in this range. Recording starts on the day this feature was installed.",
+    "none": "Nothing recorded.",
+    "kind": {
+      "ai": "AI crawlers",
+      "search": "Search-engine crawlers",
+      "other": "Other crawlers"
+    },
+    "ai_per_day": "AI crawler fetches per day",
+    "ai_per_day_lead": "Pages fetched by assistants such as ChatGPT, Claude and Perplexity.",
+    "list": "Crawlers",
+    "list_lead": "Crawlers that visited the site in the range.",
+    "name": "Crawler",
+    "type": "Type",
+    "hits": "Fetches",
+    "pages": "Pages",
+    "last": "Last visit",
+    "page": "Address",
+    "ai_pages": "Pages read by AI",
+    "ai_pages_lead": "Addresses AI crawlers fetched most.",
+    "search_pages": "Pages crawled by search engines",
+    "search_pages_lead": "Addresses fetched most by crawlers such as Google, Bing and Yandex."
   }
 }

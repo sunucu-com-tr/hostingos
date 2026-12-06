@@ -363,9 +363,17 @@ pub async fn resolve_tenant(
             let path = req.uri().path();
             let bare = crate::locale::split_locale_prefix(path).map_or(path, |(_, rest)| rest);
             let storefront = !crate::locale::is_app_path(bare);
+            let crawler = if storefront {
+                crate::traffic::crawler_visit(&req, &tags)
+            } else {
+                None
+            };
             req.extensions_mut().insert(tags.clone());
-            req.extensions_mut().insert(Tenant(ctx));
+            req.extensions_mut().insert(Tenant(ctx.clone()));
             let res = next.run(req).await;
+            if let Some(visit) = crawler {
+                crate::traffic::count_crawler(&state, &ctx, visit, &res);
+            }
             let res = crate::traffic::finish(&state, &tags, storefront, res);
             crate::theme::finish(&state, preview, res)
         }

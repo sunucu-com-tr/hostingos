@@ -1499,6 +1499,54 @@ async fn traffic_is_measured_and_reported() {
     let search = app.get("/admin/traffic/search").await;
     assert_eq!(search.status, StatusCode::OK, "{}", search.body);
     assert!(search.body.contains("/admin/traffic/settings"));
+
+    // "On the site now": the visitor of a moment ago, also as the partial
+    // the page refreshes.
+    assert!(page.body.contains("id=\"traffic-live\""), "live panel");
+    let live = app.get("/admin/traffic/live").await;
+    assert_eq!(live.status, StatusCode::OK, "{}", live.body);
+    assert!(live.body.contains("/hosting") && !live.body.contains("<html"));
+
+    // A named crawler fetching a page is counted (a browser is not).
+    {
+        use tower::ServiceExt as _;
+        for ua in [
+            "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; GPTBot/1.2; +https://openai.com/gptbot)",
+            "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)",
+            CHROME,
+        ] {
+            let req = http::Request::builder()
+                .uri("/")
+                .header("host", &app.host)
+                .header("user-agent", ua)
+                .body(axum::body::Body::empty())
+                .unwrap();
+            let res = app.router.clone().oneshot(req).await.unwrap();
+            assert_eq!(res.status(), StatusCode::OK);
+        }
+    }
+    let mut seen = Vec::new();
+    for _ in 0..50 {
+        seen = traffic::crawlers(app.pool(), app.tenant_id, span.0, span.1)
+            .await
+            .unwrap();
+        if seen.len() >= 2 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    let names: Vec<(&str, &str)> = seen
+        .iter()
+        .map(|c| (c.crawler.as_str(), c.kind.as_str()))
+        .collect();
+    assert!(
+        names.contains(&("GPTBot", "ai")) && names.contains(&("Googlebot", "search")),
+        "{names:?}"
+    );
+    assert_eq!(seen.len(), 2, "{names:?}");
+    let crawlers = app.get("/admin/traffic/crawlers").await;
+    assert_eq!(crawlers.status, StatusCode::OK, "{}", crawlers.body);
+    assert!(crawlers.body.contains("GPTBot") && crawlers.body.contains("Googlebot"));
     let settings = app.get("/admin/traffic/settings").await;
     assert_eq!(settings.status, StatusCode::OK, "{}", settings.body);
 

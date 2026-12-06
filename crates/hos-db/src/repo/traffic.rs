@@ -10,7 +10,7 @@
 //!   changes every day, so visitors of a range are the sum of the daily
 //!   unique visitors.
 
-use chrono::NaiveDate;
+use chrono::{DateTime, NaiveDate, Utc};
 use hos_core::ids::TenantId;
 use serde::Serialize;
 use sqlx::{FromRow, PgExecutor};
@@ -207,6 +207,178 @@ pub async fn breakdown(
         .bind(limit.clamp(1, 5000))
         .fetch_all(db)
         .await?)
+}
+
+/// A visitor seen in the last minutes: the latest page view.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, FromRow)]
+pub struct LiveVisitor {
+    pub path: String,
+    pub channel: String,
+    pub source: String,
+    pub device: String,
+    /// Page views of the visitor in the window.
+    pub views: i64,
+    pub last_at: DateTime<Utc>,
+}
+
+/// Visitors with a page view in the last `minutes`, latest first.
+pub async fn live(
+    db: impl PgExecutor<'_>,
+    tenant_id: TenantId,
+    minutes: i32,
+    limit: i64,
+) -> DbResult<Vec<LiveVisitor>> {
+    Ok(sqlx::query_as::<_, LiveVisitor>(
+        "select path, channel, source, device, views, last_at from (
+           select distinct on (visitor) path, channel, source, device,
+                  count(*) over (partition by visitor)::bigint as views,
+                  occurred_at as last_at
+           from traffic_events
+           where tenant_id = $1 and occurred_at > now() - make_interval(mins => $2)
+           order by visitor, occurred_at desc
+         ) v order by last_at desc limit $3",
+    )
+    .bind(tenant_id)
+    .bind(minutes.clamp(1, 1440))
+    .bind(limit.clamp(1, 500))
+    .fetch_all(db)
+    .await?)
+}
+
+/// Counts one fetch of `path` by a named crawler.
+pub async fn record_crawler(
+    db: impl PgExecutor<'_>,
+    tenant_id: TenantId,
+    day: NaiveDate,
+    crawler: &str,
+    kind: &str,
+    path: &str,
+) -> DbResult<()> {
+    sqlx::query(
+        "insert into traffic_crawler_hits (tenant_id, day, crawler, kind, path, hits)
+         values ($1, $2, $3, $4, $5, 1)
+         on conflict (tenant_id, day, crawler, path)
+         do update set hits = traffic_crawler_hits.hits + 1, last_at = now()",
+    )
+    .bind(tenant_id)
+    .bind(day)
+    .bind(crawler)
+    .bind(kind)
+    .bind(path)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// A crawler's activity in a range.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, FromRow)]
+pub struct CrawlerRow {
+    pub crawler: String,
+    /// `search`, `ai` or `other`.
+    pub kind: String,
+    pub hits: i64,
+    /// Distinct addresses fetched.
+    pub pages: i64,
+    pub last_at: DateTime<Utc>,
+}
+
+/// Crawlers of `[from, to]`, busiest first.
+pub async fn crawlers(
+    db: impl PgExecutor<'_>,
+    tenant_id: TenantId,
+    from: NaiveDate,
+    to: NaiveDate,
+) -> DbResult<Vec<CrawlerRow>> {
+    Ok(sqlx::query_as::<_, CrawlerRow>(
+        "select crawler, min(kind) as kind, sum(hits)::bigint as hits,
+                count(distinct path)::bigint as pages, max(last_at) as last_at
+         from traffic_crawler_hits
+         where tenant_id = $1 and day between $2 and $3
+         group by crawler order by hits desc, crawler",
+    )
+    .bind(tenant_id)
+    .bind(from)
+    .bind(to)
+    .fetch_all(db)
+    .await?)
+}
+
+/// An address fetched by crawlers of one kind.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, FromRow)]
+pub struct CrawlerPage {
+    pub path: String,
+    pub hits: i64,
+    /// Names of the crawlers, comma separated.
+    pub crawlers: String,
+}
+
+/// Addresses fetched by crawlers of `kind` in `[from, to]`, busiest first.
+pub async fn crawler_pages(
+    db: impl PgExecutor<'_>,
+    tenant_id: TenantId,
+    from: NaiveDate,
+    to: NaiveDate,
+    kind: &str,
+    limit: i64,
+) -> DbResult<Vec<CrawlerPage>> {
+    Ok(sqlx::query_as::<_, CrawlerPage>(
+        "select path, sum(hits)::bigint as hits,
+                string_agg(distinct crawler, ', ' order by crawler) as crawlers
+         from traffic_crawler_hits
+         where tenant_id = $1 and day between $2 and $3 and kind = $4
+         group by path order by hits desc, path limit $5",
+    )
+    .bind(tenant_id)
+    .bind(from)
+    .bind(to)
+    .bind(kind)
+    .bind(limit.clamp(1, 5000))
+    .fetch_all(db)
+    .await?)
+}
+
+/// Crawler fetches per day of `[from, to]` for one kind (days without any
+/// are left out).
+pub async fn crawler_daily(
+    db: impl PgExecutor<'_>,
+    tenant_id: TenantId,
+    from: NaiveDate,
+    to: NaiveDate,
+    kind: &str,
+) -> DbResult<Vec<(NaiveDate, i64)>> {
+    Ok(sqlx::query_as(
+        "select day, sum(hits)::bigint from traffic_crawler_hits
+         where tenant_id = $1 and day between $2 and $3 and kind = $4
+         group by day order by day",
+    )
+    .bind(tenant_id)
+    .bind(from)
+    .bind(to)
+    .bind(kind)
+    .fetch_all(db)
+    .await?)
+}
+
+/// Deletes crawler counts older than `keep_days` (all companies).
+pub async fn purge_crawler_hits(db: impl PgExecutor<'_>, keep_days: i32) -> DbResult<u64> {
+    Ok(
+        sqlx::query("delete from traffic_crawler_hits where day < current_date - $1::int")
+            .bind(keep_days.max(1))
+            .execute(db)
+            .await?
+            .rows_affected(),
+    )
+}
+
+/// Deletes every crawler count of a company.
+pub async fn delete_crawler_hits(db: impl PgExecutor<'_>, tenant_id: TenantId) -> DbResult<u64> {
+    Ok(
+        sqlx::query("delete from traffic_crawler_hits where tenant_id = $1")
+            .bind(tenant_id)
+            .execute(db)
+            .await?
+            .rows_affected(),
+    )
 }
 
 /// Stored page views of a company.

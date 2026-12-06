@@ -320,6 +320,25 @@
     border-radius: 999px;
     opacity: 0.55;
   }
+  .traffic-live__count {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    margin: 0 0 var(--space-3);
+  }
+  .traffic-live__dot {
+    display: inline-block;
+    width: 0.6rem;
+    height: 0.6rem;
+    border-radius: 50%;
+    margin-inline-end: 0.5rem;
+    background: var(--line-strong);
+  }
+  .traffic-live__dot--on {
+    background: var(--success, #1a9d5a);
+    box-shadow: 0 0 0 4px color-mix(in oklab, var(--success, #1a9d5a) 22%, transparent);
+  }
   .traffic-drill {
     display: flex;
     flex-wrap: wrap;

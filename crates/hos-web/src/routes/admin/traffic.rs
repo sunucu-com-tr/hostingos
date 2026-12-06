@@ -23,7 +23,8 @@ use hos_core::CoreError;
 use hos_core::domain::Locale;
 use hos_db::repo::platform;
 use hos_db::repo::traffic::{
-    self as repo, DayRow, DimRow, Dimension, SearchDimension, SearchRow, SearchTotals, Totals,
+    self as repo, CrawlerPage, DayRow, DimRow, Dimension, SearchDimension, SearchRow, SearchTotals,
+    Totals,
 };
 use rust_decimal::Decimal;
 use serde::Deserialize;
@@ -45,6 +46,10 @@ use crate::view::{NavItem, PageCtx, render, render_status};
 const BASE: &str = "/admin/traffic";
 const SEARCH: &str = "/admin/traffic/search";
 const SETTINGS: &str = "/admin/traffic/settings";
+const CRAWLERS: &str = "/admin/traffic/crawlers";
+const LIVE: &str = "/admin/traffic/live";
+/// "On the site now": visitors with a page view in these minutes.
+const LIVE_MINUTES: i32 = 5;
 /// Longest accepted range.
 const MAX_DAYS: i64 = 800;
 /// Range presets (days).
@@ -54,6 +59,8 @@ pub(super) fn routes() -> Router<AppState> {
     Router::new()
         .route(BASE, get(overview))
         .route(SEARCH, get(search))
+        .route(CRAWLERS, get(crawlers))
+        .route(LIVE, get(live))
         .route(SETTINGS, get(settings).post(save_settings))
         .route("/admin/traffic/settings/delete", post(delete_data))
         .route("/admin/traffic/search-console", post(connect))
@@ -187,6 +194,7 @@ fn tabs(ctx: &PageCtx, qs: &str) -> Vec<NavItem> {
     let mut items = vec![
         ("traffic.tabs.overview", format!("{BASE}?{qs}")),
         ("traffic.tabs.search", format!("{SEARCH}?{qs}")),
+        ("traffic.tabs.crawlers", format!("{CRAWLERS}?{qs}")),
     ];
     if ctx.allows(Permission::SETTINGS_MANAGE) {
         items.push(("traffic.tabs.settings", SETTINGS.to_owned()));
@@ -268,6 +276,208 @@ fn kpi(ctx: &PageCtx, key: &str, value: String, change: Option<i64>, lower_is_be
 }
 
 // ---------------------------------------------------------------------------
+// on the site now
+// ---------------------------------------------------------------------------
+
+/// A visitor of the last minutes.
+pub struct LiveRow {
+    pub path: String,
+    /// Channel, with the source when there is one.
+    pub source: String,
+    pub device: String,
+    pub views: i64,
+    /// "40 s ago" / "3 min ago".
+    pub ago: String,
+}
+
+/// The "on the site now" panel.
+pub struct Live {
+    pub minutes: i32,
+    /// Visitors of the last [`LIVE_MINUTES`].
+    pub visitors: usize,
+    /// Visitors of the last half hour.
+    pub half_hour: usize,
+    pub rows: Vec<LiveRow>,
+}
+
+async fn live_now(state: &AppState, tenant: &Tenant, ctx: &PageCtx) -> AppResult<Live> {
+    let all = repo::live(&state.pool, tenant.id, 30, 500).await?;
+    let now = chrono::Utc::now();
+    let recent =
+        |v: &&repo::LiveVisitor| (now - v.last_at).num_seconds() < i64::from(LIVE_MINUTES) * 60;
+    let rows: Vec<LiveRow> = all
+        .iter()
+        .filter(recent)
+        .take(50)
+        .map(|v| {
+            let secs = (now - v.last_at).num_seconds().max(0);
+            let channel = channel_label(ctx, &v.channel);
+            LiveRow {
+                path: v.path.clone(),
+                source: if v.source.is_empty() {
+                    channel
+                } else {
+                    format!("{channel} · {}", v.source)
+                },
+                device: device_label(ctx, &v.device),
+                views: v.views,
+                ago: if secs < 60 {
+                    ctx.tv("traffic.live.seconds", "count", secs)
+                } else {
+                    ctx.tv("traffic.live.minutes", "count", secs / 60)
+                },
+            }
+        })
+        .collect();
+    Ok(Live {
+        minutes: LIVE_MINUTES,
+        visitors: all.iter().filter(recent).count(),
+        half_hour: all.len(),
+        rows,
+    })
+}
+
+#[derive(Template)]
+#[template(path = "admin/traffic/_live.html")]
+struct LivePage {
+    ctx: PageCtx,
+    live: Live,
+}
+
+/// The panel alone: the overview refreshes it every half minute.
+async fn live(
+    State(state): State<AppState>,
+    tenant: Tenant,
+    RequirePermission { .. }: RequirePermission<perm::ReportsView>,
+    ctx: PageCtx,
+) -> AppResult<Response> {
+    let live = live_now(&state, &tenant, &ctx).await?;
+    render(&LivePage { ctx, live })
+}
+
+// ---------------------------------------------------------------------------
+// crawlers
+// ---------------------------------------------------------------------------
+
+/// A crawler of the range.
+pub struct CrawlerLine {
+    pub name: String,
+    pub kind: String,
+    pub hits: i64,
+    pub pages: i64,
+    pub last: String,
+    pub share: i64,
+}
+
+#[derive(Template)]
+#[template(path = "admin/traffic/crawlers.html")]
+struct CrawlersPage {
+    ctx: PageCtx,
+    s: Shell,
+    kpis: Vec<Kpi>,
+    chart_svg: String,
+    crawlers: Vec<CrawlerLine>,
+    ai_pages: Vec<CrawlerPage>,
+    search_pages: Vec<CrawlerPage>,
+}
+
+async fn crawlers(
+    State(state): State<AppState>,
+    tenant: Tenant,
+    RequirePermission { staff, .. }: RequirePermission<perm::ReportsView>,
+    Query(q): Query<TrafficQuery>,
+    mut ctx: PageCtx,
+) -> AppResult<Response> {
+    let r = range(&q, common::today(&tenant.timezone));
+    let db = &state.pool;
+    let id = tenant.id;
+    if r.csv {
+        let kind = if r.table == "search" { "search" } else { "ai" };
+        let rows = repo::crawler_pages(db, id, r.from, r.to, kind, 5000).await?;
+        return Ok(csv_response(
+            "crawler-pages.csv",
+            &[
+                ctx.t("traffic.crawlers.page"),
+                ctx.t("traffic.crawlers.hits"),
+                ctx.t("traffic.crawlers.name"),
+            ],
+            &rows
+                .iter()
+                .map(|x| vec![x.path.clone(), x.hits.to_string(), x.crawlers.clone()])
+                .collect::<Vec<_>>(),
+        ));
+    }
+    let list = repo::crawlers(db, id, r.from, r.to).await?;
+    let before = repo::crawlers(db, id, r.prev_from, r.prev_to).await?;
+    let sum = |rows: &[repo::CrawlerRow], kind: &str| -> i64 {
+        rows.iter().filter(|c| c.kind == kind).map(|c| c.hits).sum()
+    };
+    let kpis = ["ai", "search", "other"]
+        .iter()
+        .map(|k| {
+            kpi(
+                &ctx,
+                &format!("traffic.crawlers.kind.{k}"),
+                ctx.num(sum(&list, k)),
+                delta(sum(&list, k), sum(&before, k)),
+                false,
+            )
+        })
+        .collect();
+    let tr = ctx.locale == Locale::Tr;
+    let ai_days = repo::crawler_daily(db, id, r.from, r.to, "ai").await?;
+    let chart_svg = if ai_days.is_empty() {
+        String::new()
+    } else {
+        // Every day of the range, also the ones without a fetch.
+        let mut points = Vec::new();
+        let mut d = r.from;
+        while d <= r.to {
+            let v = ai_days.iter().find(|(day, _)| *day == d).map_or(0, |x| x.1);
+            points.push((d, v));
+            d += Duration::days(1);
+        }
+        let size = if r.days() > 62 { 7 } else { 1 };
+        let points: Vec<Point> = points
+            .chunks(size)
+            .map(|c| {
+                let v: i64 = c.iter().map(|x| x.1).sum();
+                Point {
+                    label: short_day(c[0].0, tr),
+                    value: Decimal::from(v),
+                    display: ctx.num(v),
+                }
+            })
+            .collect();
+        chart::columns(&points, &ctx.t("traffic.crawlers.ai_per_day"), tr)
+    };
+    let max = list.iter().map(|c| c.hits).max().unwrap_or(0).max(1);
+    let crawlers = list
+        .iter()
+        .map(|c| CrawlerLine {
+            name: c.crawler.clone(),
+            kind: ctx.t(&format!("traffic.crawlers.kind.{}", c.kind)),
+            hits: c.hits,
+            pages: c.pages,
+            last: ctx.datetime(&c.last_at),
+            share: (c.hits * 100 / max).clamp(1, 100),
+        })
+        .collect();
+    let ai_pages = repo::crawler_pages(db, id, r.from, r.to, "ai", 25).await?;
+    let search_pages = repo::crawler_pages(db, id, r.from, r.to, "search", 25).await?;
+    let s = shell(&mut ctx, &staff, r, CRAWLERS, Vec::new());
+    render(&CrawlersPage {
+        ctx,
+        s,
+        kpis,
+        chart_svg,
+        crawlers,
+        ai_pages,
+        search_pages,
+    })
+}
+
+// ---------------------------------------------------------------------------
 // overview
 // ---------------------------------------------------------------------------
 
@@ -308,8 +518,9 @@ struct OverviewPage {
     channels_svg: String,
     sections: Vec<Section>,
     empty: bool,
+    live: Live,
 }
-crate::page!(OverviewPage);
+crate::page!(OverviewPage, LivePage, CrawlersPage);
 
 impl OverviewPage {
     fn day(&self, d: &NaiveDate) -> String {
@@ -599,8 +810,10 @@ async fn overview(
     .filter(|s| !s.rows.is_empty())
     .collect();
     let measuring = ctx.tags.measure;
+    let live = live_now(&state, &tenant, &ctx).await?;
     let s = shell(&mut ctx, &staff, r, BASE, Vec::new());
     render(&OverviewPage {
+        live,
         ctx,
         s,
         measuring,
@@ -1085,6 +1298,7 @@ async fn delete_data(
     ctx: PageCtx,
 ) -> AppResult<Response> {
     let removed = repo::delete_events(&state.pool, tenant.id).await?;
+    repo::delete_crawler_hits(&state.pool, tenant.id).await?;
     au.log(&state, "traffic.delete", None, json!({"views": removed}))
         .await?;
     Ok(common::done(&ctx, SETTINGS, "traffic.settings.deleted"))

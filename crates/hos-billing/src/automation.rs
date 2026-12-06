@@ -1213,6 +1213,7 @@ impl Billing {
         // itself keeps 16; both only feed reports.
         let traffic = hos_db::repo::traffic::purge_events(self.pool(), 800).await?;
         let queries = hos_db::repo::traffic::purge_query_stats(self.pool(), 800).await?;
+        hos_db::repo::traffic::purge_crawler_hits(self.pool(), 800).await?;
         Ok(json!({
             "carts": carts,
             "sessions": sessions,

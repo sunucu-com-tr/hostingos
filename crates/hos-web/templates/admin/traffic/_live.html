@@ -1,0 +1,32 @@
+{#- "On the site now" (`live: Live`); refreshed by htmx every half minute. -#}
+<section class="card report-card traffic-live mt-4" id="traffic-live" hx-get="{{ url("/admin/traffic/live") }}" hx-trigger="every 30s" hx-swap="outerHTML" aria-live="off">
+  <header class="card__head"><div>
+    <h2><span class="traffic-live__dot{% if live.visitors > 0 %} traffic-live__dot--on{% endif %}" aria-hidden="true"></span>{{ t("traffic.live.title") }}</h2>
+    <p class="muted small">{{ tv("traffic.live.lead", "minutes", live.minutes) }}</p>
+  </div></header>
+  <div class="card__body">
+    <p class="traffic-live__count"><strong class="stat__value">{{ num(live.visitors) }}</strong> <span>{{ t("traffic.live.visitors") }}</span> <span class="muted small">· {{ tv("traffic.live.half_hour", "count", live.half_hour) }}</span></p>
+    {%- if !live.rows.is_empty() %}
+    <div class="table-wrap"><table class="table table--dense traffic-table">
+      <thead><tr>
+        <th scope="col">{{ t("traffic.live.page") }}</th>
+        <th scope="col">{{ t("traffic.live.source") }}</th>
+        <th scope="col">{{ t("traffic.live.device") }}</th>
+        <th scope="col" class="num">{{ t("traffic.views_short") }}</th>
+        <th scope="col" class="num">{{ t("traffic.live.seen") }}</th>
+      </tr></thead>
+      <tbody>
+      {%- for r in live.rows %}
+      <tr>
+        <th scope="row" class="traffic-table__key"><a href="{{ r.path }}" target="_blank" rel="noopener">{{ r.path }}</a></th>
+        <td class="small">{{ r.source }}</td>
+        <td class="small">{{ r.device }}</td>
+        <td class="num">{{ num(r.views) }}</td>
+        <td class="num muted small">{{ r.ago }}</td>
+      </tr>
+      {%- endfor %}
+      </tbody>
+    </table></div>
+    {%- endif %}
+  </div>
+</section>

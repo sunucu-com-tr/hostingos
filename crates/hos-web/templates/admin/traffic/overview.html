@@ -7,6 +7,9 @@
 {%- if !measuring %}
 {% call ui::alert("warning", t("traffic.off")) %}{% endcall %}
 {%- endif %}
+{%- if measuring %}
+{% include "admin/traffic/_live.html" %}
+{%- endif %}
 {% include "admin/traffic/_kpis.html" %}
 <p class="report-note small">{{ icon("info") }}{{ t("traffic.definitions") }}</p>
 
