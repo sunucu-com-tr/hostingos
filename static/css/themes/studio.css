@@ -626,23 +626,6 @@
     border-top: 0;
     border-radius: 3rem 3rem 0 0;
   }
-  [data-template="studio"] .site-footer__wordmark {
-    font-family: var(--font-heading);
-    font-weight: 800;
-    font-size: clamp(3rem, 1rem + 9vw, 9rem);
-    letter-spacing: -0.05em;
-    line-height: 0.9;
-    /* Pure decoration (aria-hidden, the name is in the footer above;
-       WCAG 1.4.3 exempts it): a pale brand tint clipped to the glyphs,
-       as in the cloud template. */
-    color: transparent;
-    background: color-mix(in oklab, var(--brand) 20%, var(--bg-elev));
-    -webkit-background-clip: text;
-    background-clip: text;
-    padding-bottom: var(--space-6);
-    overflow: hidden;
-    white-space: nowrap;
-  }
 
   /* ------------------------------------------------------------ auth / panel */
   [data-template="studio"] .auth-card,

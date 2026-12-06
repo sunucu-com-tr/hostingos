@@ -43,7 +43,8 @@ pub struct Brand {
 
 impl Brand {
     /// Brand from the tenant context: display name, logo, primary colour,
-    /// support email and `https://{primary_domain}` as website.
+    /// support email and `https://{primary_domain}` as website (not for a
+    /// `.localhost` name).
     pub fn from_tenant(tenant: &TenantContext) -> Self {
         let b = &tenant.branding;
         Self {
@@ -57,8 +58,10 @@ impl Brand {
             website_url: tenant
                 .primary_domain
                 .as_deref()
-                .filter(|d| !d.trim().is_empty())
-                .map(|d| format!("https://{}", d.trim())),
+                .map(str::trim)
+                // A development name is not a website anybody can open.
+                .filter(|d| !d.is_empty() && *d != "localhost" && !d.ends_with(".localhost"))
+                .map(|d| format!("https://{d}")),
         }
     }
 
