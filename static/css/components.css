@@ -2294,3 +2294,10 @@
     overflow-wrap: anywhere;
   }
 }
+
+/* Cookie consent banner (static/js/gtm.js): shown only when a Google tag is
+   configured and the visitor has not chosen yet. */
+.consent { position: fixed; inset-inline: 1rem; inset-block-end: 1rem; z-index: 60; display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 1.25rem; max-width: 46rem; margin-inline: auto; padding: 1rem 1.25rem; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); color: var(--ink); box-shadow: 0 10px 30px rgb(0 0 0 / .18); }
+.consent__text { flex: 1 1 18rem; margin: 0; font-size: .9375rem; line-height: 1.45; }
+.consent__actions { display: flex; gap: .5rem; margin-inline-start: auto; }
+@media print { .consent { display: none; } }

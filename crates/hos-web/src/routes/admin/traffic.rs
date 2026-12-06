@@ -37,7 +37,8 @@ use crate::forms::FormErrors;
 use crate::state::AppState;
 use crate::tenant::Tenant;
 use crate::traffic::{
-    ENABLED_KEY, GOOGLE_TAG_KEY, VERIFY_BING_KEY, VERIFY_GOOGLE_KEY, VERIFY_YANDEX_KEY,
+    COOKIE_POLICY_KEY, ENABLED_KEY, GOOGLE_TAG_KEY, VERIFY_BING_KEY, VERIFY_GOOGLE_KEY,
+    VERIFY_YANDEX_KEY,
 };
 use crate::view::{NavItem, PageCtx, render, render_status};
 
@@ -886,6 +887,7 @@ pub struct TagForm {
     pub verify_google: String,
     pub verify_bing: String,
     pub verify_yandex: String,
+    pub cookie_policy: String,
 }
 
 #[derive(Template)]
@@ -944,6 +946,7 @@ async fn settings_page(
                 verify_google: text(VERIFY_GOOGLE_KEY),
                 verify_bing: text(VERIFY_BING_KEY),
                 verify_yandex: text(VERIFY_YANDEX_KEY),
+                cookie_policy: text(COOKIE_POLICY_KEY),
             }
         }
     };
@@ -1022,6 +1025,7 @@ async fn save_settings(
         verify_google: verification_code(&f.text("verify_google", 400)),
         verify_bing: verification_code(&f.text("verify_bing", 400)),
         verify_yandex: verification_code(&f.text("verify_yandex", 400)),
+        cookie_policy: f.text("cookie_policy", 300),
     };
     let mut errors = FormErrors::default();
     if !form.google_tag.is_empty() && !crate::traffic::valid_google_tag(&form.google_tag) {
@@ -1036,6 +1040,12 @@ async fn save_settings(
             errors.add(name, ctx.t("traffic.settings.verify_invalid"));
         }
     }
+    if !form.cookie_policy.is_empty() && !crate::traffic::valid_policy_url(&form.cookie_policy) {
+        errors.add(
+            "cookie_policy",
+            ctx.t("traffic.settings.cookie_policy_invalid"),
+        );
+    }
     if errors.any() {
         let page = settings_page(&state, &tenant, &staff, ctx, Some(form), None, errors).await?;
         return render_status(http::StatusCode::UNPROCESSABLE_ENTITY, &page);
@@ -1044,6 +1054,7 @@ async fn save_settings(
     platform::set_setting(db, tenant.id, ENABLED_KEY, &json!(form.measure)).await?;
     for (key, value) in [
         (GOOGLE_TAG_KEY, &form.google_tag),
+        (COOKIE_POLICY_KEY, &form.cookie_policy),
         (VERIFY_GOOGLE_KEY, &form.verify_google),
         (VERIFY_BING_KEY, &form.verify_bing),
         (VERIFY_YANDEX_KEY, &form.verify_yandex),

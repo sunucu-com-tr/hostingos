@@ -359,3 +359,9 @@
     else send();
   })();
 })();
+
+// Print buttons (`data-print`): agreements and their acceptance records.
+document.addEventListener('click', function (e) {
+  var t = e.target instanceof Element ? e.target.closest('[data-print]') : null;
+  if (t) { e.preventDefault(); window.print(); }
+});

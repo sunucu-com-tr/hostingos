@@ -14,6 +14,9 @@
 {%- if !email_verified %}
 <div class="mb-8">{% if mail_off %}{% call ui::alert("warning", t("client.dashboard.verify_email_no_mail")) %}{% endcall %}{% else %}{% call ui::alert("warning", t("client.dashboard.verify_email")) %}{% endcall %}{% endif %}</div>
 {%- endif %}
+{%- if agreements_pending > 0 %}
+<div class="mb-8 alert alert--warning" role="status"><span>{{ tv("agreements.pending_notice", "count", agreements_pending) }}</span> <a class="btn btn--soft btn--sm" href="{{ url("/client/agreements") }}">{{ t("agreements.pending_open") }}</a></div>
+{%- endif %}
 {%- if !notices.is_empty() %}{% include "client/_network_notices.html" %}{% endif %}
 <section class="stats" aria-label="{{ t("client.dashboard.overview") }}">
   {% call ui::stat(t("client.dashboard.active_services"), num(summary.active_services), tn("client.dashboard.attention", summary.attention_services), "", "server") %}{% endcall %}

@@ -125,7 +125,10 @@
     "data_hint": "Records are kept for 26 months; older ones are removed automatically.",
     "delete": "Delete visit data",
     "delete_confirm": "All visit data measured so far will be deleted. This cannot be undone. Continue?",
-    "deleted": "Visit data deleted."
+    "deleted": "Visit data deleted.",
+    "cookie_policy": "Cookie policy address",
+    "cookie_policy_hint": "The link in the cookie consent banner. The Google tag loads only after the visitor accepted analytics cookies; a visitor changes the choice by adding #cookie-settings to a page address.",
+    "cookie_policy_invalid": "Enter a page path starting with / or an address starting with https://."
   },
   "console": {
     "title": "Google Search Console",
@@ -154,5 +157,11 @@
     "disconnect_confirm": "The key and the imported search data will be deleted. Continue?",
     "disconnected": "Search Console disconnected."
   },
-  "views_short": "Views"
+  "views_short": "Views",
+  "consent": {
+    "text": "We would like to use Google Analytics cookies to measure how our site is used. The site works the same if you decline.",
+    "accept": "Accept",
+    "decline": "Decline",
+    "policy": "Cookie policy"
+  }
 }

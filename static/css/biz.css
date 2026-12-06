@@ -171,3 +171,12 @@
   .mail-body { max-height: 32rem; overflow: auto; padding: var(--space-3); border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-2, var(--surface)); overflow-wrap: anywhere; font-size: var(--step--1); }
   @media (max-width: 30rem) { .biz-dl { grid-template-columns: 1fr; } .biz-dl dd { margin-bottom: var(--space-2); } }
 }
+
+/* Agreements: the document and its acceptance records; printable. */
+.agreement-doc .prose { max-width: 72ch; }
+.agreement-parties .dl > div { display: grid; grid-template-columns: 9rem 1fr; gap: .25rem .75rem; }
+@media print {
+  .no-print, .sidebar, .topbar, .toasts, .impersonation-bar { display: none !important; }
+  .agreement-doc, .agreement-parties { border: 0; box-shadow: none; }
+  .agreement-doc .prose { max-width: none; }
+}

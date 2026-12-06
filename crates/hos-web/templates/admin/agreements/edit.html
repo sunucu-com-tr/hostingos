@@ -1,0 +1,89 @@
+{% extends "admin/layout.html" %}
+{% block admin_head %}<link rel="stylesheet" href="{{ asset("css/biz.css") }}">{% endblock %}
+{% import "components/ui.html" as ui %}
+{% block content %}
+<div class="page-head">
+  <div><h1>{{ a.title }}</h1>
+    <p>{% if a.status == "published" %}{{ badge(t("agreements.admin.st_published"), "success") }}{% else if a.status == "archived" %}{{ badge(t("agreements.admin.st_archived"), "neutral") }}{% else %}{{ badge(t("agreements.admin.st_draft"), "warning") }}{% endif %}
+    {%- match latest %}{% when Some(v) %} {{ tv("agreements.version", "n", v.version) }}{% when None %}{% endmatch %}
+    {%- if changed && latest.is_some() %} · {{ t("agreements.admin.unpublished_changes") }}{% endif %}</p></div>
+  <div class="page-head__actions">
+    <form method="post" action="{{ url("/admin/agreements/" ~ a.id ~ "/publish") }}" data-confirm="{{ t("agreements.admin.publish_confirm") }}">{% call ui::csrf() %}{% endcall %}<button class="btn btn--primary" type="submit"{% if !changed && a.status == "published" %} disabled{% endif %}>{{ icon("check") }}{{ t("agreements.admin.publish") }}</button></form>
+  </div>
+</div>
+<div class="admin-grid admin-grid--side">
+  <div class="stack">
+    {% call ui::card(t("agreements.admin.draft")) %}
+    <form class="stack" method="post" action="{{ url("/admin/agreements/" ~ a.id) }}">
+      {% call ui::csrf() %}{% endcall %}
+      {% call ui::field("title", t("agreements.admin.f_title"), a.title, required=true) %}{% endcall %}
+      {% call ui::field("summary", t("agreements.admin.f_summary"), a.summary.as_deref().unwrap_or_default(), hint=t("agreements.admin.f_summary_hint")) %}{% endcall %}
+      {% call ui::textarea("body", t("agreements.admin.f_body"), a.body, hint=t("agreements.admin.f_body_hint"), rows=24) %}{% endcall %}
+      {% call ui::checkbox("requires_signature", t("agreements.admin.f_requires"), a.requires_signature) %}{% endcall %}
+      {% call ui::field("sort_order", t("agreements.admin.f_sort"), a.sort_order, kind="number") %}{% endcall %}
+      <div class="btn-row"><button class="btn btn--soft" type="submit">{{ t("agreements.admin.save_draft") }}</button></div>
+    </form>
+    {% endcall %}
+
+    {% call ui::card(t("agreements.admin.client_signatures"), t("agreements.admin.client_signatures_lead")) %}
+    {%- if signatures.is_empty() %}
+    <p class="biz-muted">{{ t("agreements.admin.no_signatures") }}</p>
+    {%- else %}
+    <div class="table-wrap"><table class="table table--dense table--stack">
+      <thead><tr><th scope="col">{{ t("agreements.party_client") }}</th><th scope="col">{{ t("agreements.signer_name") }}</th><th scope="col" class="num">{{ t("agreements.admin.version") }}</th><th scope="col">{{ t("agreements.signed_at") }}</th><th scope="col">{{ t("agreements.ip") }}</th><th scope="col"><span class="visually-hidden">{{ t("agreements.admin.record") }}</span></th></tr></thead>
+      <tbody>{% for s in signatures %}<tr>
+        <td data-label="{{ t("agreements.party_client") }}"><a href="{{ url("/admin/clients/" ~ s.signature.client_id) }}">{{ s.client_name }}</a></td>
+        <td data-label="{{ t("agreements.signer_name") }}">{{ s.signature.signer_name }}{% if let Some(tt) = s.signature.signer_title %}<span class="sub">{{ tt }}</span>{% endif %}</td>
+        <td data-label="{{ t("agreements.admin.version") }}" class="num">{{ s.version }}</td>
+        <td data-label="{{ t("agreements.signed_at") }}" class="nowrap">{{ when(s.signature.signed_at) }}</td>
+        <td data-label="{{ t("agreements.ip") }}" class="mono">{{ ip(s) }}</td>
+        <td class="num"><a class="btn btn--ghost btn--sm" href="{{ url("/admin/agreements/signatures/" ~ s.signature.id) }}">{{ t("agreements.admin.record") }}</a></td>
+      </tr>{% endfor %}</tbody>
+    </table></div>
+    {%- endif %}
+    {% endcall %}
+  </div>
+  <aside class="stack-lg">
+    {% call ui::card(t("agreements.admin.company_signature"), t("agreements.admin.company_signature_lead")) %}
+    {%- match latest %}
+    {%- when Some(v) %}
+      {%- if latest_unsigned() %}
+      <form class="stack" method="post" action="{{ url("/admin/agreements/" ~ a.id ~ "/sign") }}">
+        {% call ui::csrf() %}{% endcall %}
+        <input type="hidden" name="version" value="{{ v.id }}">
+        {% call ui::field("name", t("agreements.signer_name"), staff_name, required=true) %}{% endcall %}
+        {% call ui::field("title", t("agreements.signer_title"), "", hint=t("agreements.signer_title_hint")) %}{% endcall %}
+        <label class="check"><input type="checkbox" name="accept" value="1" required> <span>{{ tv("agreements.admin.company_accept", "n", v.version) }}</span></label>
+        <button class="btn btn--primary" type="submit">{{ icon("check") }}{{ t("agreements.admin.company_sign") }}</button>
+      </form>
+      {%- else %}
+      <p>{{ badge(t("agreements.state.signed"), "success") }} {{ company_signed(v) }}</p>
+      {%- endif %}
+    {%- when None %}<p class="biz-muted">{{ t("agreements.admin.not_published") }}</p>
+    {%- endmatch %}
+    {% endcall %}
+
+    {% call ui::card(t("agreements.admin.versions")) %}
+    {%- if versions.is_empty() %}<p class="biz-muted">{{ t("agreements.admin.not_published") }}</p>{% else %}
+    <ul class="row-list">
+      {%- for v in versions %}<li><span><strong>{{ tv("agreements.version", "n", v.version) }}</strong><span class="muted small">{{ when(v.published_at) }}</span><span class="muted small mono" title="SHA-256">{{ v.body_sha256[..16] }}…</span>{% if !company_signed(v).is_empty() %}<span class="muted small">{{ company_signed(v) }}</span>{% endif %}</span></li>{% endfor %}
+    </ul>
+    {%- endif %}
+    {% endcall %}
+
+    {% call ui::card(t("agreements.admin.visibility")) %}
+    <p class="biz-muted">{{ t("agreements.admin.visibility_lead") }}</p>
+    <div class="btn-row">
+      {%- if a.status == "published" %}
+      <form method="post" action="{{ url("/admin/agreements/" ~ a.id ~ "/status") }}">{% call ui::csrf() %}{% endcall %}<input type="hidden" name="status" value="archived"><button class="btn btn--ghost btn--sm" type="submit">{{ t("agreements.admin.archive") }}</button></form>
+      {%- else if a.status == "archived" %}
+      <form method="post" action="{{ url("/admin/agreements/" ~ a.id ~ "/status") }}">{% call ui::csrf() %}{% endcall %}<input type="hidden" name="status" value="published"><button class="btn btn--soft btn--sm" type="submit">{{ t("agreements.admin.restore") }}</button></form>
+      {%- endif %}
+      {%- if versions.is_empty() %}
+      <form method="post" action="{{ url("/admin/agreements/" ~ a.id ~ "/delete") }}" data-confirm="{{ t("agreements.admin.delete_confirm") }}">{% call ui::csrf() %}{% endcall %}<button class="btn btn--ghost btn--sm" type="submit">{{ icon("x") }}{{ t("admin.common.delete") }}</button></form>
+      {%- endif %}
+    </div>
+    {% endcall %}
+  </aside>
+</div>
+{% endblock %}

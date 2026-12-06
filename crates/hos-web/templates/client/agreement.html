@@ -1,0 +1,36 @@
+{% extends "client/_layout.html" %}
+{% import "components/ui.html" as ui %}
+{% block head %}<link rel="stylesheet" href="{{ asset("css/client.css") }}"><link rel="stylesheet" href="{{ asset("css/biz.css") }}">{% endblock %}
+{% block page %}
+<div class="page-head">
+  <div>
+    <h1>{{ title }}</h1>
+    <p>{{ tv("agreements.version", "n", version) }} · {{ tv("agreements.published_on", "date", published) }}</p>
+  </div>
+  <div class="btn-row no-print"><button type="button" class="btn btn--ghost" data-print>{{ icon("download") }}{{ t("agreements.print") }}</button></div>
+</div>
+{%- if requires_signature && client.is_none() %}{% call ui::alert("warning", t("agreements.needs_signature")) %}{% endcall %}{% endif %}
+<article class="card agreement-doc">
+  <div class="card__body prose">{{ body_html|safe }}</div>
+</article>
+{% include "agreements/_parties.html" %}
+{%- if requires_signature && client.is_none() %}
+<section class="card mt-8 no-print" aria-labelledby="sign-title">
+  <header class="card__head"><div><h2 id="sign-title">{{ t("agreements.sign_title") }}</h2><p class="muted small">{{ t("agreements.sign_lead") }}</p></div></header>
+  <form method="post" action="{{ url("/client/agreements/") }}{{ slug }}/sign">
+    {% call ui::csrf() %}{% endcall %}
+    <input type="hidden" name="version" value="{{ version_id }}">
+    <div class="card__body stack">
+      <div class="grid grid--2">
+        {% call ui::field("name", t("agreements.signer_name"), signer, required=true, autocomplete="name") %}{% endcall %}
+        {% call ui::field("title", t("agreements.signer_title"), "", hint=t("agreements.signer_title_hint")) %}{% endcall %}
+      </div>
+      {% call ui::field("company", t("agreements.signer_company"), company_name, autocomplete="organization", hint=t("agreements.signer_company_hint")) %}{% endcall %}
+      <label class="check"><input type="checkbox" name="accept" value="1" required> <span>{{ tv("agreements.accept", "title", title) }}</span></label>
+      <p class="field__hint">{{ t("agreements.record_note") }}</p>
+    </div>
+    <div class="card__foot"><button type="submit" class="btn btn--primary">{{ icon("check") }}{{ t("agreements.sign") }}</button></div>
+  </form>
+</section>
+{%- endif %}
+{% endblock %}

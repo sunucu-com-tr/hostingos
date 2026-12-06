@@ -206,6 +206,12 @@ pub const MENU: &[MenuSectionDef] = &[
                 Some(Permission::SUPPORT_MANAGE),
             ),
             item(
+                "agreements.admin.menu",
+                "/admin/agreements",
+                "file-text",
+                Some(Permission::SETTINGS_MANAGE),
+            ),
+            item(
                 "downloads.admin.menu",
                 "/admin/downloads",
                 "download",

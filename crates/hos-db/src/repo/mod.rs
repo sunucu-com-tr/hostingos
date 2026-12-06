@@ -49,6 +49,7 @@
 pub mod admin;
 pub mod admin_settings;
 pub mod affiliates;
+pub mod agreements;
 pub mod api;
 pub mod audit;
 pub mod billing_support;

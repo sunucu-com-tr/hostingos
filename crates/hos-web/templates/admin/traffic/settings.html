@@ -13,6 +13,7 @@
       <p class="field__hint">{{ t("traffic.settings.measure_hint") }}</p>
       <h3 class="h4 mt-4">{{ t("traffic.settings.google_title") }}</h3>
       {% call ui::field("google_tag", t("traffic.settings.google_tag"), form.google_tag, error=errors.get("google_tag"), hint=t("traffic.settings.google_tag_hint"), placeholder="GTM-XXXXXXX") %}{% endcall %}
+      {% call ui::field("cookie_policy", t("traffic.settings.cookie_policy"), form.cookie_policy, error=errors.get("cookie_policy"), hint=t("traffic.settings.cookie_policy_hint"), placeholder="/cerez-politikasi") %}{% endcall %}
       <h3 class="h4 mt-4">{{ t("traffic.settings.verify_title") }}</h3>
       <p class="field__hint">{{ t("traffic.settings.verify_lead") }}</p>
       {% call ui::field("verify_google", t("traffic.settings.verify_google"), form.verify_google, error=errors.get("verify_google")) %}{% endcall %}

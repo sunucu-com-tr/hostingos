@@ -11,6 +11,7 @@
 //! behaviour: `static/js/admin.js`.
 
 pub mod affiliates;
+pub mod agreements;
 pub mod ai_studio;
 pub mod billing;
 pub mod bundles;
@@ -77,6 +78,7 @@ pub fn router(_state: &AppState) -> Router<AppState> {
         .merge(catalog::routes())
         .merge(catalog_extras::routes())
         .merge(bundles::routes())
+        .merge(agreements::routes())
         .merge(downloads::routes())
         .merge(mail_inbound::routes())
         .merge(services::routes())

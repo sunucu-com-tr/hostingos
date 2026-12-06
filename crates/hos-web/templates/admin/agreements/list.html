@@ -1,0 +1,36 @@
+{% extends "admin/layout.html" %}
+{% block admin_head %}<link rel="stylesheet" href="{{ asset("css/biz.css") }}">{% endblock %}
+{% import "components/ui.html" as ui %}
+{% block content %}
+<div class="page-head">
+  <div><h1>{{ ctx.title }}</h1><p>{{ t("agreements.admin.lead") }}</p></div>
+</div>
+<div class="admin-grid admin-grid--side">
+  <div class="stack">
+  {%- if rows.is_empty() %}
+  {% call ui::empty("file-text", t("agreements.admin.empty_title"), t("agreements.admin.empty_text")) %}{% endcall %}
+  {%- else %}
+  <div class="table-wrap"><table class="table table--stack">
+    <thead><tr><th scope="col">{{ t("agreements.admin.document") }}</th><th scope="col">{{ t("agreements.admin.status") }}</th><th scope="col" class="num">{{ t("agreements.admin.version") }}</th><th scope="col" class="num">{{ t("agreements.admin.signed_count") }}</th></tr></thead>
+    <tbody>{% for r in rows %}<tr>
+      <td data-label="{{ t("agreements.admin.document") }}"><a class="row-link" href="{{ url("/admin/agreements/" ~ r.agreement.id) }}">{{ r.agreement.title }}</a><span class="sub mono">{{ r.agreement.slug }}</span></td>
+      <td data-label="{{ t("agreements.admin.status") }}">{% if r.agreement.status == "published" %}{{ badge(t("agreements.admin.st_published"), "success") }}{% else if r.agreement.status == "archived" %}{{ badge(t("agreements.admin.st_archived"), "neutral") }}{% else %}{{ badge(t("agreements.admin.st_draft"), "warning") }}{% endif %}{% if !r.agreement.requires_signature %} <span class="sub">{{ t("agreements.admin.info_only") }}</span>{% endif %}</td>
+      <td data-label="{{ t("agreements.admin.version") }}" class="num">{% match r.version %}{% when Some(v) %}{{ v }}{% when None %}—{% endmatch %}</td>
+      <td data-label="{{ t("agreements.admin.signed_count") }}" class="num">{{ r.signed }}</td>
+    </tr>{% endfor %}</tbody>
+  </table></div>
+  {%- endif %}
+  </div>
+  <aside>
+    {% call ui::card(t("agreements.admin.new")) %}
+    <form class="stack" method="post" action="{{ url("/admin/agreements") }}">
+      {% call ui::csrf() %}{% endcall %}
+      {% call ui::field("title", t("agreements.admin.f_title"), "", required=true) %}{% endcall %}
+      {% call ui::field("slug", t("agreements.admin.f_slug"), "", hint=t("agreements.admin.f_slug_hint")) %}{% endcall %}
+      <input type="hidden" name="requires_signature" value="1">
+      <button class="btn btn--primary" type="submit">{{ icon("plus") }}{{ t("agreements.admin.create") }}</button>
+    </form>
+    {% endcall %}
+  </aside>
+</div>
+{% endblock %}

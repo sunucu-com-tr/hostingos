@@ -23,6 +23,7 @@
 
 pub mod account;
 pub mod affiliate;
+pub mod agreements;
 pub mod billing;
 pub mod domains;
 pub mod downloads;
@@ -84,6 +85,7 @@ pub fn router(state: &AppState) -> Router<AppState> {
         .merge(account::routes())
         .merge(quotes::routes())
         .merge(affiliate::routes())
+        .merge(agreements::routes())
         .merge(downloads::routes())
         .route_layer(from_fn_with_state(state.clone(), member_access))
         .route_layer(from_fn(guards::require_client))
@@ -148,6 +150,7 @@ pub fn area_of(path: &str) -> Option<&'static str> {
         || under("/client/account/privacy")
         || under("/client/account/api-keys")
         || under("/client/affiliate")
+        || under("/client/agreements")
     {
         // API keys act for the whole account: only its owner manages them.
         Some("owner")
@@ -509,6 +512,8 @@ struct DashboardPage {
     email_verified: bool,
     /// No mail service is configured: no verification mail was sent.
     mail_off: bool,
+    /// Agreements awaiting the account owner's signature.
+    agreements_pending: i64,
     services: Vec<ServiceListRow>,
     invoices: Vec<InvoiceRow>,
     renewals: Vec<Upcoming>,
@@ -664,7 +669,13 @@ async fn dashboard(
     setup(&mut ctx, &client, &access, title, Vec::new());
     let email_verified = client.user.email_verified_at.is_some();
     let mail_off = !email_verified && !state.billing.registry().mail_delivers(tenant.id).await;
+    let agreements_pending = if access.allows("owner") {
+        hos_db::repo::agreements::pending_count(&state.pool, tenant.id, client.client_id).await?
+    } else {
+        0
+    };
     render(&DashboardPage {
+        agreements_pending,
         first_name: client.user.first_name.clone(),
         email_verified,
         mail_off,

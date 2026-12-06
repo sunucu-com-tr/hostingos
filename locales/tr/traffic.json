@@ -125,7 +125,10 @@
     "data_hint": "Kayıtlar 26 ay saklanır, daha eskileri kendiliğinden silinir.",
     "delete": "Ziyaret verisini sil",
     "delete_confirm": "Bugüne kadar ölçülen tüm ziyaret verisi silinecek. Bu işlem geri alınamaz. Devam edilsin mi?",
-    "deleted": "Ziyaret verisi silindi."
+    "deleted": "Ziyaret verisi silindi.",
+    "cookie_policy": "Çerez politikası adresi",
+    "cookie_policy_hint": "Çerez onay bandındaki bağlantı. Google etiketi yalnız ziyaretçi analitik çerezleri kabul ederse yüklenir; ziyaretçi sayfa adresine #cookie-settings ekleyerek tercihini değiştirebilir.",
+    "cookie_policy_invalid": "/ ile başlayan bir sayfa yolu ya da https:// ile başlayan bir adres yazın."
   },
   "console": {
     "title": "Google Search Console",
@@ -154,5 +157,11 @@
     "disconnect_confirm": "Anahtar ve içe aktarılan arama verisi silinecek. Devam edilsin mi?",
     "disconnected": "Search Console bağlantısı kaldırıldı."
   },
-  "views_short": "Görüntüleme"
+  "views_short": "Görüntüleme",
+  "consent": {
+    "text": "Sitemizin nasıl kullanıldığını ölçmek için Google Analytics çerezlerini kullanmak istiyoruz. Kabul etmezseniz site aynı şekilde çalışır.",
+    "accept": "Kabul et",
+    "decline": "Reddet",
+    "policy": "Çerez politikası"
+  }
 }

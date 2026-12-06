@@ -1,0 +1,22 @@
+{% extends "admin/layout.html" %}
+{% block admin_head %}<link rel="stylesheet" href="{{ asset("css/biz.css") }}">{% endblock %}
+{% import "components/ui.html" as ui %}
+{% block content %}
+<div class="page-head">
+  <div><h1>{{ title }}</h1><p>{{ tv("agreements.version", "n", version) }} · {{ tv("agreements.published_on", "date", published) }}</p></div>
+  <div class="page-head__actions no-print">
+    <a class="btn btn--ghost" href="{{ url("/admin/agreements/" ~ agreement_id) }}">{{ t("agreements.admin.back") }}</a>
+    <button type="button" class="btn btn--soft" data-print>{{ icon("download") }}{{ t("agreements.print") }}</button>
+  </div>
+</div>
+{%- if intact %}{% call ui::alert("success", t("agreements.admin.intact")) %}{% endcall %}{% else %}{% call ui::alert("error", t("agreements.admin.not_intact")) %}{% endcall %}{% endif %}
+<article class="card agreement-doc"><div class="card__body prose">{{ body_html|safe }}</div></article>
+{% include "agreements/_parties.html" %}
+{% call ui::card(t("agreements.admin.evidence")) %}
+<dl class="kv">
+  <dt>{{ t("agreements.party_client") }}</dt><dd><a href="{{ url("/admin/clients/" ~ client_id) }}">{{ client_id }}</a></dd>
+  <dt>{{ t("agreements.admin.signer_email") }}</dt><dd>{{ email }}</dd>
+  <dt>{{ t("agreements.admin.user_agent") }}</dt><dd class="small">{{ user_agent }}</dd>
+</dl>
+{% endcall %}
+{% endblock %}

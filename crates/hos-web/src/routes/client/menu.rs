@@ -52,6 +52,7 @@ pub const MENU: &[MenuSectionDef] = &[
             item("client.menu.security", "/client/account/security", "shield"),
             item("client.menu.ssh_keys", "/client/account/ssh-keys", "key"),
             item("client.menu.users", "/client/account/users", "users"),
+            item("agreements.menu", "/client/agreements", "file-text"),
             item("affiliates.client.menu", "/client/affiliate", "percent"),
         ],
     },

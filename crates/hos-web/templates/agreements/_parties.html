@@ -1,0 +1,29 @@
+{#- Signature blocks and the document fingerprint (client and admin views). -#}
+<section class="card mt-8 agreement-parties" aria-label="{{ t("agreements.signatures") }}">
+  <header class="card__head"><h2>{{ t("agreements.signatures") }}</h2></header>
+  <div class="card__body grid grid--2">
+    <div class="stack-sm">
+      <strong>{{ t("agreements.party_company") }}</strong>
+      {%- match company %}{% when Some(p) %}
+      <dl class="dl">
+        <div><dt>{{ t("agreements.signer_company") }}</dt><dd>{{ p.company }}</dd></div>
+        <div><dt>{{ t("agreements.signer_name") }}</dt><dd>{{ p.name }}{% if !p.title.is_empty() %} · {{ p.title }}{% endif %}</dd></div>
+        <div><dt>{{ t("agreements.signed_at") }}</dt><dd>{{ p.at }}</dd></div>
+        {%- if !p.ip.is_empty() %}<div><dt>{{ t("agreements.ip") }}</dt><dd class="mono">{{ p.ip }}</dd></div>{% endif %}
+      </dl>
+      {%- when None %}<p class="muted">{{ t("agreements.company_unsigned") }}</p>{% endmatch %}
+    </div>
+    <div class="stack-sm">
+      <strong>{{ t("agreements.party_client") }}</strong>
+      {%- match client %}{% when Some(p) %}
+      <dl class="dl">
+        {%- if !p.company.is_empty() %}<div><dt>{{ t("agreements.signer_company") }}</dt><dd>{{ p.company }}</dd></div>{% endif %}
+        <div><dt>{{ t("agreements.signer_name") }}</dt><dd>{{ p.name }}{% if !p.title.is_empty() %} · {{ p.title }}{% endif %}</dd></div>
+        <div><dt>{{ t("agreements.signed_at") }}</dt><dd>{{ p.at }}</dd></div>
+        {%- if !p.ip.is_empty() %}<div><dt>{{ t("agreements.ip") }}</dt><dd class="mono">{{ p.ip }}</dd></div>{% endif %}
+      </dl>
+      {%- when None %}<p class="muted">{{ t("agreements.client_unsigned") }}</p>{% endmatch %}
+    </div>
+  </div>
+  <div class="card__foot"><p class="muted small">{{ t("agreements.fingerprint") }}: <span class="mono">{{ sha256 }}</span></p></div>
+</section>

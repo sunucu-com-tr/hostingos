@@ -65,6 +65,8 @@ pub const VERIFY_GOOGLE_KEY: &str = "seo.verify_google";
 pub const VERIFY_BING_KEY: &str = "seo.verify_bing";
 /// `yandex-verification` meta content.
 pub const VERIFY_YANDEX_KEY: &str = "seo.verify_yandex";
+/// Address of the cookie policy linked from the consent banner.
+pub const COOKIE_POLICY_KEY: &str = "traffic.cookie_policy_url";
 
 /// Per-company measurement switch, Google tag and verification codes.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -73,6 +75,9 @@ pub struct SiteTags {
     pub measure: bool,
     /// `GTM-…` / `G-…`, or empty.
     pub google_tag: String,
+    /// Cookie policy address for the consent banner (a local path or an
+    /// `https://` URL), or empty.
+    pub cookie_policy: String,
     /// Google Search Console verification code.
     pub verify_google: String,
     /// Bing Webmaster Tools verification code.
@@ -121,6 +126,16 @@ pub fn valid_verification(code: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '='))
 }
 
+/// Whether `url` may be linked from the consent banner: a local path or an
+/// `https://` URL without characters that need escaping.
+pub fn valid_policy_url(url: &str) -> bool {
+    (url.starts_with('/') && !url.starts_with("//") || url.starts_with("https://"))
+        && url.len() <= 300
+        && url
+            .chars()
+            .all(|c| c.is_ascii_graphic() && !matches!(c, '"' | '<' | '>' | '\\' | '`'))
+}
+
 /// The company's tags (cached for [`TTL`]). A database error yields the
 /// defaults: measurement on, no third-party tag.
 pub async fn tags(state: &AppState, tenant: &TenantContext) -> Arc<SiteTags> {
@@ -146,6 +161,11 @@ pub async fn tags(state: &AppState, tenant: &TenantContext) -> Arc<SiteTags> {
                 && valid_google_tag(&id)
             {
                 out.google_tag = id;
+            }
+            if let Some(url) = map.get(COOKIE_POLICY_KEY).map(text)
+                && valid_policy_url(&url)
+            {
+                out.cookie_policy = url;
             }
         }
         Err(e) => {

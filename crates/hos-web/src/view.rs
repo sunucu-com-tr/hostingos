@@ -723,6 +723,16 @@ impl PageCtx {
             .then_some(self.tags.google_tag.as_str())
     }
 
+    /// Cookie policy address linked from the consent banner, or empty.
+    pub fn cookie_policy(&self) -> String {
+        let url = &self.tags.cookie_policy;
+        if url.starts_with('/') {
+            self.url(url.as_str())
+        } else {
+            url.clone()
+        }
+    }
+
     /// Search-engine ownership meta tags (home page only: that is where the
     /// engines look).
     pub fn verification_metas(&self) -> Safe<String> {

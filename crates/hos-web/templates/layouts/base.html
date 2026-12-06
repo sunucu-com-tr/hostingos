@@ -40,8 +40,10 @@
 <script src="{{ asset("vendor/htmx.min.js") }}" defer></script>
 <script src="{{ asset("js/app.js") }}" defer></script>
 {%- if let Some(id) = google_tag() %}
-{#- Google Tag Manager / GA4 (crate::traffic): external loader, no inline script. -#}
-<script src="{{ asset("js/gtm.js") }}" data-id="{{ id }}" defer></script>
+{#- Google Tag Manager / GA4 (crate::traffic): external loader, no inline
+    script. It loads Google's code only after the visitor accepted analytics
+    cookies in the banner the loader shows. -#}
+<script src="{{ asset("js/gtm.js") }}" data-id="{{ id }}" data-text="{{ t("traffic.consent.text") }}" data-accept="{{ t("traffic.consent.accept") }}" data-decline="{{ t("traffic.consent.decline") }}" data-policy="{{ cookie_policy() }}" data-policy-label="{{ t("traffic.consent.policy") }}" defer></script>
 {%- endif %}
 {%- block head %}{% endblock %}
 </head>

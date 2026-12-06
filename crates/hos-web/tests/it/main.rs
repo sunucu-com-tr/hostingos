@@ -11,6 +11,7 @@ mod admin;
 mod admin_content;
 mod admin_settings;
 mod affiliates;
+mod agreements;
 mod api;
 mod appearance;
 mod biz_api;

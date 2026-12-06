@@ -1,0 +1,32 @@
+{% extends "client/_layout.html" %}
+{% import "components/ui.html" as ui %}
+{% block head %}<link rel="stylesheet" href="{{ asset("css/client.css") }}"><link rel="stylesheet" href="{{ asset("css/biz.css") }}">{% endblock %}
+{% block page %}
+<div class="page-head">
+  <div><h1>{{ t("agreements.title") }}</h1><p>{{ t("agreements.lead") }}</p></div>
+</div>
+{%- if items.is_empty() %}
+<div class="card"><div class="card__body">{% call ui::empty("file-text", t("agreements.empty"), t("agreements.empty_text")) %}{% endcall %}</div></div>
+{%- else %}
+<section class="card">
+  <div class="card__body">
+    <ul class="row-list">
+    {%- for a in items %}
+      <li>
+        <span><strong><a href="{{ url("/client/agreements/") }}{{ a.slug }}">{{ a.title }}</a></strong>
+          {%- if !a.summary.is_empty() %}<span class="muted small">{{ a.summary }}</span>{% endif %}
+          <span class="muted small">{{ tv("agreements.version", "n", a.version) }}{% if !a.signed_at.is_empty() %} · {{ tv("agreements.signed_on", "date", a.signed_at) }}{% endif %}</span></span>
+        <span class="btn-row">
+          {%- if a.state == "signed" %}{{ badge(t("agreements.state.signed"), "success") }}
+          {%- else if a.state == "pending" %}{{ badge(t("agreements.state.pending"), "warning") }}
+          {%- else if a.state == "outdated" %}{{ badge(t("agreements.state.outdated"), "warning") }}
+          {%- endif %}
+          <a class="btn btn--soft btn--sm" href="{{ url("/client/agreements/") }}{{ a.slug }}">{% if a.state == "pending" || a.state == "outdated" %}{{ t("agreements.read_and_sign") }}{% else %}{{ t("agreements.open") }}{% endif %}</a>
+        </span>
+      </li>
+    {%- endfor %}
+    </ul>
+  </div>
+</section>
+{%- endif %}
+{% endblock %}
