@@ -15,7 +15,7 @@
 //!
 //! | kind | args | body |
 //! |---|---|---|
-//! | `hero` | title | lead paragraph, a line of links → buttons (home / landing pages) |
+//! | `hero` | title | lead paragraph, a line of links → buttons (home / landing pages); on the home page an image line (`![](address)`) is the background photo |
 //! | `features` | title | intro, then `### [:icon:] Title` + text per card |
 //! | `steps` | title | intro, then `### Title` + text per step (numbered) |
 //! | `faq` | title | intro, then `### Question?` + answer (accordion + `FAQPage`) |

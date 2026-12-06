@@ -119,12 +119,16 @@
     "tax": "Tax office / number"
   },
   "home": {
+    "about_title": "About {site}",
     "and": "and",
+    "blog_all": "All posts",
     "blog_title": "Latest from the blog",
     "cta_contact": "Contact us",
+    "cta_plans": "Browse plans",
     "cta_register": "Create a free account",
     "cta_text": "Create your account in minutes, pick a service and go live.",
     "cta_title": "Get started today",
+    "fact_address": "Address",
     "fact_articles": "Help articles",
     "fact_company": "Company",
     "fact_plans": "Plans on sale",
@@ -144,9 +148,14 @@
     "hero_subtitle": "Web hosting, servers and domains in one panel.",
     "hero_title": "Fast, secure infrastructure for your projects",
     "new": "New",
+    "seo_title": "Web hosting, servers and domains",
+    "showcase_title": "Popular services",
     "summary": "{site} is a hosting provider that offers {services} from a single panel, with automatic setup, transparent pricing and responsive support.",
     "summary_default_services": "web hosting, servers and domains",
     "tld_prices": "Domain prices",
+    "trust_checkout": "Secure checkout",
+    "trust_invoice": "An invoice for every payment",
+    "trust_label": "Highlights",
     "why_billing_text": "Prices are shown clearly and you can choose monthly or annual billing.",
     "why_billing_title": "Transparent billing",
     "why_domains_text": "Domain registration, transfers and DNS live in the same panel as your services.",
@@ -160,15 +169,7 @@
     "why_setup_title": "Automatic setup",
     "why_support_text": "Your tickets go straight to our team, and the help center has step-by-step guides.",
     "why_support_title": "Real support",
-    "why_title": "Why choose {site}?",
-    "trust_label": "Highlights",
-    "trust_checkout": "Secure checkout",
-    "trust_invoice": "An invoice for every payment",
-    "cta_plans": "Browse plans",
-    "blog_all": "All posts",
-    "about_title": "About {site}",
-    "fact_address": "Address",
-    "seo_title": "Web hosting, servers and domains"
+    "why_title": "Why choose {site}?"
   },
   "kb": {
     "articles": {

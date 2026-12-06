@@ -119,12 +119,16 @@
     "tax": "Vergi dairesi / no"
   },
   "home": {
+    "about_title": "{site} hakkında",
     "and": "ve",
+    "blog_all": "Tüm yazılar",
     "blog_title": "Blogdan son yazılar",
     "cta_contact": "Bize ulaşın",
+    "cta_plans": "Paketleri inceleyin",
     "cta_register": "Ücretsiz hesap oluştur",
     "cta_text": "Hesabınızı birkaç dakikada oluşturun, hizmetinizi seçin ve yayına alın.",
     "cta_title": "Hemen başlayın",
+    "fact_address": "Adres",
     "fact_articles": "Yardım makalesi",
     "fact_company": "Şirket",
     "fact_plans": "Satıştaki paket",
@@ -144,9 +148,14 @@
     "hero_subtitle": "Web hosting, sunucu ve alan adı hizmetleri tek panelde.",
     "hero_title": "Projeleriniz için hızlı ve güvenli altyapı",
     "new": "Yeni",
+    "seo_title": "Web hosting, sunucu ve alan adı",
+    "showcase_title": "Öne çıkan hizmetler",
     "summary": "{site}; {services} hizmetlerini otomatik kurulum, şeffaf fiyatlandırma ve Türkçe destekle tek bir panelden sunan bir barındırma sağlayıcısıdır.",
     "summary_default_services": "web hosting, sunucu ve alan adı",
     "tld_prices": "Alan adı fiyatları",
+    "trust_checkout": "Güvenli ödeme",
+    "trust_invoice": "Her ödemeye fatura",
+    "trust_label": "Öne çıkanlar",
     "why_billing_text": "Fiyatlar vergi dahil/hariç net gösterilir; aylık ya da yıllık ödeme seçebilirsiniz.",
     "why_billing_title": "Şeffaf faturalandırma",
     "why_domains_text": "Alan adı kaydı, transferi ve DNS ayarları hizmetlerinizle aynı panelde.",
@@ -160,15 +169,7 @@
     "why_setup_title": "Otomatik kurulum",
     "why_support_text": "Destek talepleriniz doğrudan ekibimize ulaşır; yardım merkezinde adım adım rehberler bulunur.",
     "why_support_title": "Türkçe destek",
-    "why_title": "Neden {site}?",
-    "trust_label": "Öne çıkanlar",
-    "trust_checkout": "Güvenli ödeme",
-    "trust_invoice": "Her ödemeye fatura",
-    "cta_plans": "Paketleri inceleyin",
-    "blog_all": "Tüm yazılar",
-    "about_title": "{site} hakkında",
-    "fact_address": "Adres",
-    "seo_title": "Web hosting, sunucu ve alan adı"
+    "why_title": "Neden {site}?"
   },
   "kb": {
     "articles": {

@@ -1,8 +1,17 @@
 {#- Studio template (friendly, small business / agency): warm split hero with
-    a rounded "sticker" search card and an illustration built from big
-    geometric shapes — a browser window, a sun, stacked blocks and a leaf
-    (decorative SVG; brand / accent tokens). Included by home.html. -#}
-<section class="hero hero--studio">
+    a rounded "sticker" search card and, beside it, the priced product
+    groups (without a priced group: an illustration built from big geometric
+    shapes; decorative SVG, brand / accent tokens). An image line in the
+    home page's hero block becomes the background photo. Included by
+    home.html. -#}
+<section class="hero hero--studio{% if hero_image.is_some() %} hero--photo{% endif %}">
+  {%- if let Some(src) = hero_image %}
+  {#- Wide screens only: narrow ones never download the photo. -#}
+  <picture>
+    <source media="(min-width: 64rem)" srcset="{{ src }}">
+    <img class="hero__bg" src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==" alt="" decoding="async">
+  </picture>
+  {%- endif %}
   <div class="container hero__inner">
     <div class="hero__main">
       {%- if !posts.is_empty() %}
@@ -17,6 +26,7 @@
       {% include "themes/_tld_chips.html" %}
       {% include "themes/_hero_actions.html" %}
     </div>
+    {%- if showcase.is_empty() %}
     <div class="hero__visual">
       <svg class="hero-art hero-art--studio" viewBox="0 0 520 480" width="520" height="480" aria-hidden="true" focusable="false">
         <circle cx="400" cy="96" r="64" class="art-sun"/>
@@ -40,5 +50,23 @@
         <path d="M30 120c40-50 100-40 110 0-50 20-90 20-110 0z" class="art-leaf"/>
       </svg>
     </div>
+    {%- else %}
+    <div class="hero__visual hero__visual--showcase">
+      <div class="hero-showcase">
+        <p class="hero-showcase__title">{{ t("storefront.home.showcase_title") }}</p>
+        <ul class="hero-showcase__list">
+          {%- for g in showcase %}
+          <li>
+            <a class="hero-showcase__item" href="{{ g.href }}">
+              <span class="icon-tile">{{ icon(g.icon) }}</span>
+              <span class="hero-showcase__text"><strong>{{ g.name }}</strong><span>{% if g.tagline.is_empty() %}{{ tn("storefront.catalog.plans", g.count) }}{% else %}{{ g.tagline }}{% endif %}</span></span>
+              <span class="hero-showcase__price">{% if let Some(f) = g.from %}<span>{{ t("storefront.catalog.from_label") }}</span><span><strong>{{ money(f) }}</strong>{{ t("common.per.monthly") }}</span>{% endif %}</span>
+            </a>
+          </li>
+          {%- endfor %}
+        </ul>
+      </div>
+    </div>
+    {%- endif %}
   </div>
 </section>

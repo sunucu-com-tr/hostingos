@@ -104,6 +104,11 @@ struct HomePage {
     facts: Facts,
     /// Hero buttons (the `hero` block of the `home` page, or defaults).
     hero_links: Vec<Link>,
+    /// Background photo of the hero: the first `![…](address)` line of the
+    /// `hero` block (an address on this site or an `https` one).
+    hero_image: Option<String>,
+    /// Product groups with a price shown beside the hero (at most four).
+    showcase: Vec<GroupCard>,
     /// Editable sections (the `home` CMS page without its hero).
     blocks: Vec<Block>,
     /// Whether `blocks` end with their own call to action.
@@ -148,7 +153,10 @@ pub(super) async fn show(
             markdown::plain_text(
                 &b.source
                     .lines()
-                    .filter(|l| !l.trim_start().starts_with('['))
+                    .filter(|l| {
+                        let l = l.trim_start();
+                        !l.starts_with('[') && !l.starts_with("![")
+                    })
                     .collect::<Vec<_>>()
                     .join("\n"),
             )
@@ -159,6 +167,7 @@ pub(super) async fn show(
         .trim()
         .trim_end_matches('.')
         .to_owned();
+    let hero_image = cms_hero.as_ref().and_then(|b| hero_image(&b.source));
     let mut sections = home_page
         .as_ref()
         .map(landing::Landing::body)
@@ -382,6 +391,13 @@ pub(super) async fn show(
     render(&HomePage {
         hero_lead,
         hero_links,
+        hero_image,
+        showcase: groups
+            .iter()
+            .filter(|g| g.from.is_some())
+            .take(4)
+            .cloned()
+            .collect(),
         blocks: sections,
         has_cta,
         domains: sells_domains,
@@ -400,6 +416,23 @@ pub(super) async fn show(
 
 /// "{site} is a hosting provider that offers A, B and C …" built from the
 /// product group names.
+/// Address of the first image line (`![alt](address)`) of a hero block:
+/// a path on this site or an `https` address without quotes or spaces.
+fn hero_image(source: &str) -> Option<String> {
+    source.lines().find_map(|l| {
+        let rest = l.trim().strip_prefix("![")?;
+        let (_, rest) = rest.split_once("](")?;
+        let url = rest.strip_suffix(')')?.trim();
+        let local = url.starts_with('/') && !url.starts_with("//");
+        let ok = (local || url.starts_with("https://"))
+            && url.len() <= 500
+            && !url
+                .chars()
+                .any(|c| c.is_whitespace() || matches!(c, '"' | '\'' | '<' | '>' | '\\'));
+        ok.then(|| url.to_owned())
+    })
+}
+
 fn summary_sentence(ctx: &PageCtx, groups: &[GroupCard]) -> String {
     let names: Vec<&str> = groups.iter().take(5).map(|g| g.name.as_str()).collect();
     let services = match names.as_slice() {
@@ -414,4 +447,28 @@ fn summary_sentence(ctx: &PageCtx, groups: &[GroupCard]) -> String {
     ctx.t("storefront.home.summary")
         .replace("{site}", &ctx.site_name)
         .replace("{services}", &services)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::hero_image;
+
+    #[test]
+    fn hero_image_line() {
+        let src = "Lead.\n\n![](/media/hall.webp)\n[Plans](/plans)";
+        assert_eq!(hero_image(src).as_deref(), Some("/media/hall.webp"));
+        assert_eq!(
+            hero_image("![x](https://cdn.example.com/a.jpg)").as_deref(),
+            Some("https://cdn.example.com/a.jpg")
+        );
+        for bad in [
+            "![](//evil.example/a.png)",
+            "![](http://example.com/a.png)",
+            "![](javascript:alert(1))",
+            "![](/a b.png)",
+            "no image",
+        ] {
+            assert_eq!(hero_image(bad), None, "{bad}");
+        }
+    }
 }
