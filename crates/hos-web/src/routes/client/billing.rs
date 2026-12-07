@@ -700,6 +700,20 @@ async fn pay(
             u16::try_from(chrono::Datelike::year(&now)).unwrap_or(u16::MAX),
             u8::try_from(chrono::Datelike::month(&now)).unwrap_or(12),
         );
+        // The name on the card is asked for (customers expect it and it
+        // catches a half-filled form); the bank does not take it.
+        if form
+            .text(&format!("card_name_{gateway}"), 80)
+            .trim()
+            .chars()
+            .count()
+            < 3
+        {
+            return Ok(flash::redirect(
+                &format!("{back}#pay"),
+                SetFlash::error(ctx.t("client.invoices.card_name_invalid")),
+            ));
+        }
         match CardInput::parse(
             &form.text(&format!("card_number_{gateway}"), 40),
             &form.text(&format!("card_month_{gateway}"), 2),

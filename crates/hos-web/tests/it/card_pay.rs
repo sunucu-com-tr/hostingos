@@ -80,6 +80,7 @@ async fn card_typed_on_the_invoice_page() {
         format!("card_year_{nestpay}"),
         format!("card_cvv_{nestpay}"),
     );
+    let holder = format!("card_name_{nestpay}");
     // A mistyped number, a past date or a short code never reaches the bank.
     for (n, m, y, c) in [
         ("4242 4242 4242 4241", "12", "2099", "123"),
@@ -93,6 +94,7 @@ async fn card_typed_on_the_invoice_page() {
             &csrf,
             &[
                 ("method", &gw),
+                (&holder, "Deneme Kişi"),
                 (&number, n),
                 (&month, m),
                 (&year, y),
@@ -112,6 +114,7 @@ async fn card_typed_on_the_invoice_page() {
         &csrf,
         &[
             ("method", &gw),
+            (&holder, "Deneme Kişi"),
             (&number, "4242 4242 4242 4242"),
             (&month, "12"),
             (&year, "99"),

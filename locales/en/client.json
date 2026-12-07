@@ -342,6 +342,8 @@
     "installments_for": "Installments with {gateway}",
     "installments_invalid": "Choose a valid number of installments.",
     "installments_note": "You pay the invoice balance; any installment interest is set by your card's bank.",
+    "card_name": "Name on card",
+    "card_name_invalid": "Enter the name on the card.",
     "card_number": "Card number",
     "card_month": "Month",
     "card_month_hint": "MM",

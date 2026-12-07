@@ -342,6 +342,8 @@
     "installments_for": "{gateway} ile taksit",
     "installments_invalid": "Geçerli bir taksit sayısı seçin.",
     "installments_note": "Fatura bakiyesi tahsil edilir; olası taksit farkını kartınızın bankası belirler.",
+    "card_name": "Kart üzerindeki ad soyad",
+    "card_name_invalid": "Kart üzerindeki adı ve soyadı yazın.",
     "card_number": "Kart numarası",
     "card_month": "Ay",
     "card_month_hint": "AA",

@@ -86,6 +86,10 @@
             {%- if takes_card(v) %}
             <div class="card-entry">
               <div class="field card-entry__number">
+                <label class="small" for="cc-name-{{ v }}">{{ t("client.invoices.card_name") }}</label>
+                <input class="input" id="cc-name-{{ v }}" name="card_name_{{ v }}" type="text" autocomplete="cc-name" maxlength="80">
+              </div>
+              <div class="field card-entry__number">
                 <label class="small" for="cc-number-{{ v }}">{{ t("client.invoices.card_number") }}</label>
                 <input class="input" id="cc-number-{{ v }}" name="card_number_{{ v }}" type="text" inputmode="numeric" autocomplete="cc-number" maxlength="23" placeholder="0000 0000 0000 0000">
               </div>
