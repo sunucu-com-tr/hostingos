@@ -81,6 +81,10 @@ pub struct StartPayment {
     /// The charged amount stays the invoice balance (exact attempt match),
     /// so installment interest never becomes credit.
     pub installments: Option<u32>,
+    /// Card typed on the pay page, for a gateway whose
+    /// [`GatewayCapabilities::card_on_site`](hos_core::integrations::gateway::GatewayCapabilities)
+    /// is set. Used for this request only.
+    pub card: Option<hos_core::integrations::gateway::CardInput>,
 }
 
 /// `CheckoutRequest::metadata` key of the chosen installment count (read by
@@ -400,6 +404,13 @@ impl Billing {
                 loaded.name, invoice.currency
             )));
         }
+        if caps.card_on_site != req.card.is_some() {
+            return Err(CoreError::validation(if caps.card_on_site {
+                "card details are required for this payment method"
+            } else {
+                "this payment method does not take card details"
+            }));
+        }
         let amount = invoice.balance_money().round();
         if let Some(n) = req.installments.filter(|n| *n > 1)
             && !gateway.installment_choices(&amount).contains(&n)
@@ -468,7 +479,11 @@ impl Billing {
                 )
                 .collect(),
             };
-        match gateway.create_checkout(&request).await {
+        let created = match &req.card {
+            Some(card) => gateway.create_card_checkout(&request, card).await,
+            None => gateway.create_checkout(&request).await,
+        };
+        match created {
             Ok(session) => {
                 billing_support::set_attempt_gateway_ref(
                     &mut *conn,

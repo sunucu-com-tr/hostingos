@@ -14,7 +14,7 @@ use hos_billing::payments::StartedPayment;
 use hos_core::domain::IntegrationCategory;
 use hos_core::domain::InvoiceStatus;
 use hos_core::ids::{IntegrationId, InvoiceId};
-use hos_core::integrations::gateway::{CheckoutSession, FormMethod};
+use hos_core::integrations::gateway::{CardInput, CardInputError, CheckoutSession, FormMethod};
 use hos_core::money::Currency;
 use hos_db::repo::billing_support::{self, PaymentMethodRow};
 use hos_db::repo::invoices::{self, InvoiceDetail, InvoiceFilter, InvoiceListRow, InvoiceRow};
@@ -326,6 +326,8 @@ pub struct PayBox {
     pub choices: Vec<(String, String)>,
     /// `(gateway id, installment counts)` for gateways offering a choice.
     pub installments: Vec<(String, Vec<u32>)>,
+    /// Gateways that take the card on this page (bank 3D Pay).
+    pub card_gateways: Vec<String>,
     /// Preselected.
     pub selected: String,
     /// Account credit in the invoice currency.
@@ -362,6 +364,12 @@ impl InvoicePage {
     }
     fn waiting(&self) -> bool {
         self.payment == "return" && self.d.invoice.status != InvoiceStatus::Paid
+    }
+    /// Gateway `id` takes the card on this page.
+    fn takes_card(&self, id: &str) -> bool {
+        self.pay
+            .as_ref()
+            .is_some_and(|p| p.card_gateways.iter().any(|g| g == id))
     }
     /// Installment counts offered by gateway `id` (empty: none).
     fn installments_of(&self, id: &str) -> Vec<u32> {
@@ -441,8 +449,12 @@ async fn pay_box(
     }
     let gateways = usable_gateways(state, tenant, inv.currency).await?;
     let mut installments = Vec::new();
+    let mut card_gateways = Vec::new();
     for g in &gateways {
         if let Ok(gw) = state.billing.registry().gateway(tenant.id, g.id).await {
+            if gw.capabilities().card_on_site {
+                card_gateways.push(g.id.to_string());
+            }
             let counts = gw.installment_choices(&inv.balance_money().round());
             if !counts.is_empty() {
                 installments.push((g.id.to_string(), counts));
@@ -479,6 +491,7 @@ async fn pay_box(
     Ok(Some(PayBox {
         choices,
         installments,
+        card_gateways,
         selected,
         credit: ctx.money_in(&credit, &inv.currency),
         has_credit,
@@ -673,12 +686,50 @@ async fn pay(
             SetFlash::error(ctx.t("client.invoices.choose_method")),
         ));
     }
+    // Bank 3D Pay: the card typed on this page goes to the bank with the
+    // hand-off form; it is not kept anywhere.
+    let takes_card = state
+        .billing
+        .registry()
+        .gateway(tenant.id, gateway)
+        .await
+        .is_ok_and(|g| g.capabilities().card_on_site);
+    let card = if takes_card {
+        let now = chrono::Utc::now();
+        let today = (
+            u16::try_from(chrono::Datelike::year(&now)).unwrap_or(u16::MAX),
+            u8::try_from(chrono::Datelike::month(&now)).unwrap_or(12),
+        );
+        match CardInput::parse(
+            &form.text(&format!("card_number_{gateway}"), 40),
+            &form.text(&format!("card_month_{gateway}"), 2),
+            &form.text(&format!("card_year_{gateway}"), 4),
+            &form.text(&format!("card_cvv_{gateway}"), 4),
+            today,
+        ) {
+            Ok(card) => Some(card),
+            Err(e) => {
+                let key = match e {
+                    CardInputError::Number => "client.invoices.card_number_invalid",
+                    CardInputError::Expiry => "client.invoices.card_expiry_invalid",
+                    CardInputError::Cvv => "client.invoices.card_cvv_invalid",
+                };
+                return Ok(flash::redirect(
+                    &format!("{back}#pay"),
+                    SetFlash::error(ctx.t(key)),
+                ));
+            }
+        }
+    } else {
+        None
+    };
     let started = state
         .billing
         .start_payment(
             tenant.id,
             d.invoice.id,
             &StartPayment {
+                card,
                 integration_id: Some(gateway),
                 client_id: Some(client.client_id),
                 return_url: None,

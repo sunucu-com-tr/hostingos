@@ -181,6 +181,7 @@ pub fn capabilities() -> GatewayCapabilities {
         stored_payment_methods: false,
         installments: false,
         offline: false,
+        card_on_site: false,
         currencies: CURRENCIES
             .iter()
             .filter_map(|(c, _)| Currency::new(c).ok())

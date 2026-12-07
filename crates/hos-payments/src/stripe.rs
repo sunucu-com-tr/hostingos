@@ -328,6 +328,7 @@ pub fn capabilities() -> GatewayCapabilities {
         stored_payment_methods: true,
         installments: false,
         offline: false,
+        card_on_site: false,
         currencies: Vec::new(),
     }
 }

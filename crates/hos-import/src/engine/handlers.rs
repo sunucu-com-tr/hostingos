@@ -2028,11 +2028,9 @@ impl Engine<'_> {
             quantity: i32_of(row.int("qty")).max(1),
             registration_date: regdate,
             next_due_date: next_due,
-            next_invoice_date: if one_time {
-                None
-            } else {
-                row.date("nextinvoicedate")
-            },
+            // WHMCS `nextinvoicedate` is the next period to bill (often years
+            // stale), not the day to issue on: the lead-time setting decides.
+            next_invoice_date: None,
             integration_id: self.reference(Entity::Servers.key(), row, "server").await?,
             external_id: None,
             username: opt_line(row.str("username"), 120),
@@ -2298,11 +2296,9 @@ impl Engine<'_> {
             } else {
                 row.date("nextduedate")
             },
-            next_invoice_date: if one_time {
-                None
-            } else {
-                row.date("nextinvoicedate")
-            },
+            // WHMCS `nextinvoicedate` is the next period to bill (often years
+            // stale), not the day to issue on: the lead-time setting decides.
+            next_invoice_date: None,
             notes: Some(clean_text(&row.text("notes"), BODY)).filter(|n| !n.is_empty()),
             terminated_at: (status == "terminated")
                 .then(|| row.datetime("termination_date").unwrap_or_else(Utc::now)),
@@ -2445,7 +2441,9 @@ impl Engine<'_> {
             registered_at: row.datetime("registrationdate"),
             expires_at: row.datetime("expirydate"),
             next_due_date: row.date("nextduedate"),
-            next_invoice_date: row.date("nextinvoicedate"),
+            // WHMCS `nextinvoicedate` is the next period to bill (often years
+            // stale), not the day to issue on: the lead-time setting decides.
+            next_invoice_date: None,
             first_payment_amount: non_negative(row.dec("firstpaymentamount")),
             recurring_amount: non_negative(row.dec("recurringamount")),
             currency: self.currency_of_client(conn, client).await?,

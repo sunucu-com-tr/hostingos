@@ -856,6 +856,23 @@ pub async fn place(
     let invoice = hos_db::repo::invoices::get_invoice(&state.pool, tenant.id, out.invoice_id)
         .await?
         .ok_or(AppError::NotFound)?;
+    // A gateway that takes the card on our own page (bank 3D Pay): the
+    // card is typed on the invoice, where the pay box is.
+    let on_site = match gateway {
+        Some(g) => state
+            .billing
+            .registry()
+            .gateway(tenant.id, g)
+            .await
+            .is_ok_and(|g| g.capabilities().card_on_site),
+        None => false,
+    };
+    if on_site {
+        return Ok(flash::redirect(
+            &format!("{invoice_url}#pay"),
+            SetFlash::success(placed),
+        ));
+    }
     let started = state
         .billing
         .start_payment(
@@ -869,6 +886,7 @@ pub async fn place(
                 ip: Some(ip.0),
                 save_payment_method: false,
                 installments: None,
+                card: None,
             },
         )
         .await;

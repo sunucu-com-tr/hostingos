@@ -47,6 +47,91 @@ async fn methods(app: &TestApp) -> i64 {
         .unwrap()
 }
 
+/// NestPay 3D Pay: the card is typed on the invoice's pay box, checked, and
+/// posted to the bank in the hand-off form (never cached).
+#[tokio::test]
+async fn card_typed_on_the_invoice_page() {
+    let Some(mut app) = TestApp::new().await else {
+        return;
+    };
+    let nestpay = gateway(
+        &app,
+        "nestpay",
+        json!({"bank": "ziraat", "mode": "test", "client_id": "100200127", "model": "3d_pay"}),
+        json!({"store_key": "TRPS0200"}),
+    )
+    .await;
+    let product = product(&app).await;
+    let (_u, client, email) = owner(&app, "kart").await;
+    let invoice = unpaid_order(&app, client, product).await;
+    login(&mut app, &email).await;
+    let page = app.get(&format!("/client/invoices/{invoice}")).await;
+    assert!(
+        page.body
+            .contains(&format!("name=\"card_number_{nestpay}\""))
+    );
+    assert!(page.body.contains("autocomplete=\"cc-number\""));
+    let csrf = page.csrf();
+    let pay = format!("/client/invoices/{invoice}/pay");
+    let gw = nestpay.to_string();
+    let (number, month, year, cvv) = (
+        format!("card_number_{nestpay}"),
+        format!("card_month_{nestpay}"),
+        format!("card_year_{nestpay}"),
+        format!("card_cvv_{nestpay}"),
+    );
+    // A mistyped number, a past date or a short code never reaches the bank.
+    for (n, m, y, c) in [
+        ("4242 4242 4242 4241", "12", "2099", "123"),
+        ("4242 4242 4242 4242", "01", "2020", "123"),
+        ("4242 4242 4242 4242", "12", "2099", "12"),
+        ("", "", "", ""),
+    ] {
+        let r = post(
+            &mut app,
+            &pay,
+            &csrf,
+            &[
+                ("method", &gw),
+                (&number, n),
+                (&month, m),
+                (&year, y),
+                (&cvv, c),
+            ],
+        )
+        .await;
+        assert_eq!(r.status, StatusCode::SEE_OTHER, "{n} {m}/{y} {c}");
+        assert!(
+            r.location()
+                .ends_with(&format!("/client/invoices/{invoice}#pay"))
+        );
+    }
+    let r = post(
+        &mut app,
+        &pay,
+        &csrf,
+        &[
+            ("method", &gw),
+            (&number, "4242 4242 4242 4242"),
+            (&month, "12"),
+            (&year, "99"),
+            (&cvv, "123"),
+        ],
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "gate form page");
+    assert!(r.body.contains("name=\"storetype\" value=\"3d_pay\""));
+    assert!(r.body.contains("name=\"pan\" value=\"4242424242424242\""));
+    assert!(r.body.contains("/fim/est3Dgate"));
+    assert!(
+        r.headers
+            .get("cache-control")
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|c| c.contains("no-store")),
+        "the hand-off page is never cached"
+    );
+}
+
 #[tokio::test]
 async fn installments_and_card_setup_in_the_client_area() {
     let Some(mut app) = TestApp::new().await else {

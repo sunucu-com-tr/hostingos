@@ -411,8 +411,109 @@ pub struct GatewayCapabilities {
     pub installments: bool,
     /// Offline gateway (bank transfer): no online payment, manual confirmation.
     pub offline: bool,
+    /// The card is typed on the merchant's own pay page and handed to
+    /// [`PaymentGateway::create_card_checkout`] (bank 3D Pay model).
+    pub card_on_site: bool,
     /// Supported currencies; empty = any.
     pub currencies: Vec<Currency>,
+}
+
+/// A card typed on the merchant's own pay page ([`GatewayCapabilities::card_on_site`]).
+///
+/// It lives only for the request that carries it to the bank: never stored,
+/// never serialized, never logged (`Debug` is redacted).
+#[derive(Clone)]
+pub struct CardInput {
+    /// Card number, digits only.
+    pub number: crate::secret::SecretString,
+    /// Expiry month, 1–12.
+    pub exp_month: u8,
+    /// Expiry year, four digits.
+    pub exp_year: u16,
+    /// Security code, 3–4 digits.
+    pub cvv: crate::secret::SecretString,
+}
+
+impl std::fmt::Debug for CardInput {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("CardInput([REDACTED])")
+    }
+}
+
+/// What is wrong with a typed card ([`CardInput::parse`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CardInputError {
+    /// Not a card number (length or check digit).
+    Number,
+    /// Not a month / year, or already past.
+    Expiry,
+    /// Not a 3–4 digit security code.
+    Cvv,
+}
+
+impl CardInput {
+    /// Parses the pay-page fields. Spaces and dashes in the number are
+    /// ignored; the year may have two or four digits; `today` is
+    /// `(year, month)` and a card expiring before it is refused.
+    pub fn parse(
+        number: &str,
+        month: &str,
+        year: &str,
+        cvv: &str,
+        today: (u16, u8),
+    ) -> Result<Self, CardInputError> {
+        let digits: String = number.chars().filter(|c| !matches!(c, ' ' | '-')).collect();
+        if !(12..=19).contains(&digits.len())
+            || !digits.bytes().all(|b| b.is_ascii_digit())
+            || !luhn(&digits)
+        {
+            return Err(CardInputError::Number);
+        }
+        let exp_month = month
+            .trim()
+            .parse::<u8>()
+            .ok()
+            .filter(|m| (1..=12).contains(m))
+            .ok_or(CardInputError::Expiry)?;
+        let exp_year = match year.trim() {
+            y if y.len() == 2 => y.parse::<u16>().ok().map(|y| 2000 + y),
+            y if y.len() == 4 => y.parse::<u16>().ok(),
+            _ => None,
+        }
+        .filter(|y| (2000..2100).contains(y))
+        .ok_or(CardInputError::Expiry)?;
+        if (exp_year, exp_month) < today {
+            return Err(CardInputError::Expiry);
+        }
+        let cvv = cvv.trim();
+        if !(3..=4).contains(&cvv.len()) || !cvv.bytes().all(|b| b.is_ascii_digit()) {
+            return Err(CardInputError::Cvv);
+        }
+        Ok(Self {
+            number: digits.into(),
+            exp_month,
+            exp_year,
+            cvv: cvv.into(),
+        })
+    }
+}
+
+fn luhn(digits: &str) -> bool {
+    let sum: u32 = digits
+        .bytes()
+        .rev()
+        .enumerate()
+        .map(|(i, b)| {
+            let d = u32::from(b - b'0');
+            if i % 2 == 1 {
+                let d = d * 2;
+                if d > 9 { d - 9 } else { d }
+            } else {
+                d
+            }
+        })
+        .sum();
+    sum.is_multiple_of(10)
 }
 
 impl GatewayCapabilities {
@@ -441,6 +542,16 @@ pub trait PaymentGateway: Send + Sync {
         &self,
         request: &CheckoutRequest,
     ) -> Result<CheckoutSession, IntegrationError>;
+
+    /// Starts a payment with a card typed on the merchant's pay page
+    /// ([`GatewayCapabilities::card_on_site`]). Default: `Unsupported`.
+    async fn create_card_checkout(
+        &self,
+        _request: &CheckoutRequest,
+        _card: &CardInput,
+    ) -> Result<CheckoutSession, IntegrationError> {
+        Err(IntegrationError::Unsupported("create_card_checkout"))
+    }
 
     /// Verifies and parses an inbound webhook / callback. Unverifiable requests
     /// → [`IntegrationError::Auth`]; irrelevant event types → empty `events`.
@@ -579,6 +690,30 @@ mod tests {
     fn capabilities_currency() {
         let any = GatewayCapabilities::default();
         assert!(any.supports_currency(Currency::TRY));
+        let today = (2026, 12);
+        let ok = CardInput::parse("4242 4242-4242 4242", "12", "26", "123", today).unwrap();
+        assert_eq!(ok.number.expose_str(), "4242424242424242");
+        assert_eq!((ok.exp_month, ok.exp_year), (12, 2026));
+        assert!(!format!("{ok:?}").contains("4242"));
+        let bad = |n, m, y, c| CardInput::parse(n, m, y, c, today).unwrap_err();
+        assert_eq!(
+            bad("4242424242424241", "12", "2030", "123"),
+            CardInputError::Number
+        );
+        assert_eq!(bad("4242", "12", "2030", "123"), CardInputError::Number);
+        assert_eq!(
+            bad("4242424242424242", "11", "26", "123"),
+            CardInputError::Expiry
+        );
+        assert_eq!(
+            bad("4242424242424242", "13", "30", "123"),
+            CardInputError::Expiry
+        );
+        assert_eq!(
+            bad("4242424242424242", "12", "30", "12a"),
+            CardInputError::Cvv
+        );
+
         let only_try = GatewayCapabilities {
             currencies: vec![Currency::TRY],
             ..Default::default()

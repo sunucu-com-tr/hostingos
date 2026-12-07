@@ -200,6 +200,7 @@ async fn installments_are_validated_and_reach_nestpay() {
     let start = |gateway, installments| StartPayment {
         integration_id: Some(gateway),
         installments,
+        card: None,
         ..StartPayment::default()
     };
     // The mock offers no installments; NestPay at most 6.

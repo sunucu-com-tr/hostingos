@@ -15,7 +15,15 @@
 //! * Ziraat Bankası NestPay test information —
 //!   <https://github.com/mewebstudio/pos/files/14705222/Nestpay_ZiraatBankasi_Test_Bilgileri-.pdf>
 //!
-//! **API version:** gate model `storetype=3d_pay_hosting`, `hashAlgorithm=ver3`.
+//! **API version:** gate model `storetype=3d_pay_hosting` (default) or
+//! `storetype=3d_pay` (`config.model`), `hashAlgorithm=ver3`.
+//!
+//! With **3D Pay** the customer types the card on the merchant's own pay
+//! page: `pan`, `Ecom_Payment_Card_ExpDate_Month` / `_Year` and `cv2` join
+//! the gate form and, as ver3 signs every posted parameter, its hash — so the
+//! card has to pass through HostingOS on its way to the bank. It is held only
+//! for that request (never stored, serialized or logged). Everything after
+//! the POST to the gate is the same as 3D Pay Hosting.
 //!
 //! ## Flow
 //!
@@ -78,7 +86,7 @@ use hos_core::crypto;
 use hos_core::domain::{IntegrationCategory, Locale};
 use hos_core::error::IntegrationError;
 use hos_core::integrations::gateway::{
-    CheckoutRequest, CheckoutSession, FormMethod, GatewayCapabilities, PaymentEvent,
+    CardInput, CheckoutRequest, CheckoutSession, FormMethod, GatewayCapabilities, PaymentEvent,
     PaymentEventKind, PaymentGateway, RefundRequest, RefundResult, WebhookOutcome, WebhookReply,
     WebhookRequest,
 };
@@ -108,7 +116,10 @@ pub const CURRENCIES: [(&str, &str); 4] = [
 pub const INSTALLMENTS_METADATA: &str = "installments";
 
 const GATE_PATH: &str = "/fim/est3Dgate";
-const STORE_TYPE: &str = "3d_pay_hosting";
+/// Card typed on the bank's hosted page.
+const STORE_HOSTING: &str = "3d_pay_hosting";
+/// Card typed on the merchant's page and posted to the gate with the form.
+const STORE_PAY: &str = "3d_pay";
 const HASH_ALGORITHM: &str = "ver3";
 const SOURCE_PARAM: &str = "hos_src";
 const SOURCE_CALLBACK: &str = "callback";
@@ -299,6 +310,9 @@ pub struct NestpaySettings {
     pub mode: Mode,
     /// Highest installment count offered (`0`/`1` = single payment only).
     pub max_installment: u32,
+    /// 3D Pay: the card is typed on the merchant's pay page (`storetype=3d_pay`)
+    /// instead of the bank's hosted page (`3d_pay_hosting`).
+    pub card_on_site: bool,
     /// HTTP timeout (connection test only).
     pub timeout: Duration,
 }
@@ -352,6 +366,15 @@ impl NestpaySettings {
             gate_url,
             mode,
             max_installment,
+            card_on_site: match c.string_or("model", STORE_HOSTING)?.as_str() {
+                STORE_HOSTING => false,
+                STORE_PAY => true,
+                _ => {
+                    return Err(IntegrationError::Config(
+                        "config.model must be 3d_pay_hosting or 3d_pay".into(),
+                    ));
+                }
+            },
             timeout: common::DEFAULT_TIMEOUT,
         })
     }
@@ -393,8 +416,9 @@ pub fn descriptor() -> IntegrationDescriptor {
     )
     .description(
         "Bank virtual POS on the Payten NestPay platform (Ziraat, İş Bankası, Halkbank, TEB, \
-         Şekerbank …), 3D Pay Hosting model with hash ver3: the card is entered on the bank's \
-         page. Ask the bank to enable 3D_PAY_HOSTING and hash ver3. The callback URL is sent \
+         Şekerbank …) with hash ver3: the card is entered on the bank's page (3D Pay \
+         Hosting) or on your own pay page (3D Pay). Ask the bank to enable the model you \
+         use and hash ver3. The callback URL is sent \
          with every payment (/webhooks/gateway/{integration_id}); nothing to set in the bank \
          panel. Refunds are made in the bank's merchant panel.",
     )
@@ -430,6 +454,23 @@ pub fn descriptor() -> IntegrationDescriptor {
             ),
     )
     .config_field(
+        FieldSpec::select(
+            "model",
+            "Card entry",
+            vec![
+                SelectOption::new(STORE_HOSTING, "On the bank's page (3D Pay Hosting)"),
+                SelectOption::new(STORE_PAY, "On this site (3D Pay)"),
+            ],
+        )
+        .default_value(STORE_HOSTING)
+        .help(
+            "3D Pay: the customer types the card on your own pay page and it is posted to \
+             the bank for 3-D Secure; it passes through this server (never stored or logged), \
+             which widens your PCI DSS scope. The bank must enable the 3D_PAY model for the \
+             merchant.",
+        ),
+    )
+    .config_field(
         FieldSpec::number("max_installment", "Max installments")
             .default_value(0)
             .help("0 = single payment only; otherwise the highest count (2–12) offered."),
@@ -449,6 +490,7 @@ pub fn capabilities() -> GatewayCapabilities {
         stored_payment_methods: false,
         installments: true,
         offline: false,
+        card_on_site: false,
         currencies: CURRENCIES
             .iter()
             .filter_map(|(c, _)| Currency::new(c).ok())
@@ -506,6 +548,7 @@ impl NestpayGateway {
     fn gate_fields(
         &self,
         request: &CheckoutRequest,
+        card: Option<&CardInput>,
         rnd: &str,
     ) -> Result<Vec<(String, String)>, IntegrationError> {
         ensure_positive(&request.amount)?;
@@ -531,9 +574,10 @@ impl NestpayGateway {
             _ => "tr",
         };
         let field = |k: &str, v: &str| (k.to_owned(), v.to_owned());
-        Ok(vec![
+        let mut fields = self.card_fields(card);
+        fields.extend([
             field("clientid", &self.settings.client_id),
-            field("storetype", STORE_TYPE),
+            field("storetype", self.store_type()),
             field("hashAlgorithm", HASH_ALGORITHM),
             field("islemtipi", "Auth"),
             field("amount", &request.amount.round().to_decimal_string()),
@@ -545,7 +589,63 @@ impl NestpayGateway {
             field("lang", lang),
             field("rnd", rnd),
             field("taksit", &taksit),
-        ])
+        ]);
+        Ok(fields)
+    }
+
+    fn store_type(&self) -> &'static str {
+        if self.settings.card_on_site {
+            STORE_PAY
+        } else {
+            STORE_HOSTING
+        }
+    }
+
+    /// The 3D Pay card parameters (signed with the rest of the form).
+    fn card_fields(&self, card: Option<&CardInput>) -> Vec<(String, String)> {
+        let Some(card) = card else {
+            return Vec::new();
+        };
+        let field = |k: &str, v: String| (k.to_owned(), v);
+        vec![
+            field("pan", card.number.expose_str().to_owned()),
+            field(
+                "Ecom_Payment_Card_ExpDate_Month",
+                format!("{:02}", card.exp_month),
+            ),
+            field(
+                "Ecom_Payment_Card_ExpDate_Year",
+                format!("{:02}", card.exp_year % 100),
+            ),
+            field("cv2", card.cvv.expose_str().to_owned()),
+        ]
+    }
+
+    fn checkout(
+        &self,
+        request: &CheckoutRequest,
+        card: Option<&CardInput>,
+    ) -> Result<CheckoutSession, IntegrationError> {
+        if self.settings.card_on_site != card.is_some() {
+            return Err(IntegrationError::InvalidInput(
+                if self.settings.card_on_site {
+                    "NestPay 3D Pay needs the card typed on the pay page"
+                } else {
+                    "NestPay 3D Pay Hosting takes the card on the bank's page"
+                }
+                .into(),
+            ));
+        }
+        let rnd = hex_rnd();
+        let mut fields = self.gate_fields(request, card, &rnd)?;
+        let hash = ver3_hash(&fields, self.settings.store_key.expose_str());
+        fields.push(("hash".to_owned(), hash));
+        Ok(CheckoutSession::Form {
+            action: self.settings.gate_url.clone(),
+            method: FormMethod::Post,
+            fields,
+            gateway_ref: Some(request.reference.clone()),
+        })
     }
 
     /// Verifies a gate response (see the module docs) and returns its fields.
@@ -627,6 +727,7 @@ impl PaymentGateway for NestpayGateway {
     fn capabilities(&self) -> GatewayCapabilities {
         GatewayCapabilities {
             installments: self.settings.max_installment >= 2,
+            card_on_site: self.settings.card_on_site,
             ..capabilities()
         }
     }
@@ -653,7 +754,7 @@ impl PaymentGateway for NestpayGateway {
             });
         }
         Ok(ConnectionInfo {
-            server_version: Some(format!("{STORE_TYPE} / hash {HASH_ALGORITHM}")),
+            server_version: Some(format!("{} / hash {HASH_ALGORITHM}", self.store_type())),
             details: Some(format!(
                 "gate reachable ({}, {}); the store key is verified by the first test payment",
                 bank(&self.settings.bank).map_or("NestPay", |b| b.name),
@@ -670,16 +771,15 @@ impl PaymentGateway for NestpayGateway {
         &self,
         request: &CheckoutRequest,
     ) -> Result<CheckoutSession, IntegrationError> {
-        let rnd = hex_rnd();
-        let mut fields = self.gate_fields(request, &rnd)?;
-        let hash = ver3_hash(&fields, self.settings.store_key.expose_str());
-        fields.push(("hash".to_owned(), hash));
-        Ok(CheckoutSession::Form {
-            action: self.settings.gate_url.clone(),
-            method: FormMethod::Post,
-            fields,
-            gateway_ref: Some(request.reference.clone()),
-        })
+        self.checkout(request, None)
+    }
+
+    async fn create_card_checkout(
+        &self,
+        request: &CheckoutRequest,
+        card: &CardInput,
+    ) -> Result<CheckoutSession, IntegrationError> {
+        self.checkout(request, Some(card))
     }
 
     async fn parse_webhook(
@@ -867,7 +967,7 @@ mod tests {
         result: &[(&str, &str)],
         key: &str,
     ) -> Vec<(String, String)> {
-        let mut fields = gw.gate_fields(req, "0123456789abcdef0123").unwrap();
+        let mut fields = gw.gate_fields(req, None, "0123456789abcdef0123").unwrap();
         fields.push(("hash".into(), "requesthash".into()));
         fields.extend(pairs(result));
         let hash = ver3_hash(&fields, key);
@@ -1014,7 +1114,7 @@ mod tests {
         let mut req = request();
         req.metadata
             .insert(INSTALLMENTS_METADATA.into(), "3".into());
-        let fields = gw.gate_fields(&req, "0123456789abcdef0123").unwrap();
+        let fields = gw.gate_fields(&req, None, "0123456789abcdef0123").unwrap();
         let get = |k: &str| fields.iter().find(|(n, _)| n == k).unwrap().1.clone();
         assert_eq!(get("taksit"), "3");
         assert_eq!(get("amount"), "1250.50");
@@ -1029,10 +1129,10 @@ mod tests {
         // Above the configured maximum, or junk: refused before the gate.
         req.metadata
             .insert(INSTALLMENTS_METADATA.into(), "9".into());
-        assert!(gw.gate_fields(&req, "x").is_err());
+        assert!(gw.gate_fields(&req, None, "x").is_err());
         req.metadata
             .insert(INSTALLMENTS_METADATA.into(), "abc".into());
-        assert!(gw.gate_fields(&req, "x").is_err());
+        assert!(gw.gate_fields(&req, None, "x").is_err());
     }
 
     #[tokio::test]
@@ -1099,6 +1199,51 @@ mod tests {
         assert_eq!(out.events[0].kind, PaymentEventKind::Failed);
     }
 
+    /// 3D Pay: the card typed on the pay page travels in the signed form.
+    #[tokio::test]
+    async fn card_on_site_posts_the_card_in_the_signed_form() {
+        let settings = NestpaySettings::from_values(
+            &json!({"bank": "ziraat", "mode": "test", "client_id": "100200127", "model": "3d_pay"}),
+            &json!({"store_key": KEY}),
+        )
+        .unwrap();
+        let gw = NestpayGateway::new(settings).unwrap();
+        assert!(gw.capabilities().card_on_site);
+        let card = CardInput::parse("4242424242424242", "3", "2031", "123", (2026, 12)).unwrap();
+        // Without the card there is nothing to post.
+        assert!(gw.create_checkout(&request()).await.is_err());
+        let CheckoutSession::Form { fields, .. } =
+            gw.create_card_checkout(&request(), &card).await.unwrap()
+        else {
+            panic!("form expected");
+        };
+        let f = |k: &str| {
+            fields
+                .iter()
+                .find(|(n, _)| n == k)
+                .map(|(_, v)| v.as_str())
+                .unwrap_or_default()
+        };
+        assert_eq!(f("storetype"), "3d_pay");
+        assert_eq!(f("pan"), "4242424242424242");
+        assert_eq!(f("Ecom_Payment_Card_ExpDate_Month"), "03");
+        assert_eq!(f("Ecom_Payment_Card_ExpDate_Year"), "31");
+        assert_eq!(f("cv2"), "123");
+        let unsigned: Vec<_> = fields
+            .iter()
+            .filter(|(n, _)| n != "hash")
+            .cloned()
+            .collect();
+        assert_eq!(f("hash"), ver3_hash(&unsigned, KEY));
+        // The hosted model refuses a typed card.
+        assert!(
+            gateway()
+                .create_card_checkout(&request(), &card)
+                .await
+                .is_err()
+        );
+    }
+
     /// İş Bankası's hosted page: `hashAlgorithm` comes back as `ver3\n`
     /// while the gate signed the clean value.
     #[tokio::test]
@@ -1151,7 +1296,7 @@ mod tests {
         dup.insert(0, ("Response".into(), "Approved".into()));
         assert!(gw.parse_webhook(&webhook(&dup, None)).await.is_err());
         // A different hash algorithm is refused.
-        let mut fields = gw.gate_fields(&request(), "r").unwrap();
+        let mut fields = gw.gate_fields(&request(), None, "r").unwrap();
         for (k, v) in &mut fields {
             if k == "hashAlgorithm" {
                 *v = "ver2".into();

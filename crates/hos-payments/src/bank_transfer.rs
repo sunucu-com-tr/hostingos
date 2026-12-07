@@ -316,6 +316,7 @@ pub fn descriptor() -> IntegrationDescriptor {
 pub fn capabilities() -> GatewayCapabilities {
     GatewayCapabilities {
         offline: true,
+        card_on_site: false,
         ..Default::default()
     }
 }

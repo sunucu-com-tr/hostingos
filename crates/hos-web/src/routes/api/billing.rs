@@ -197,6 +197,7 @@ pub async fn pay(
                 ip: Some(ip.0),
                 save_payment_method: false,
                 installments: input.installments,
+                card: None,
             },
         )
         .await?;

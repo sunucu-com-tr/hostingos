@@ -76,11 +76,12 @@ integration that started it).
 2. Add a webhook to the callback URL with the events above and paste its id.
 3. Vault (optional): ask PayPal to enable vaulting / reference transactions on the account, then tick *Save PayPal accounts for renewals*.
 
-### NestPay / Payten (bank 3D Pay Hosting)
+### NestPay / Payten (bank 3D Pay Hosting or 3D Pay)
 1. Ask the bank for a **3D_PAY_HOSTING** virtual POS with **hash ver3** and the merchant panel login.
 2. In the bank's merchant panel set the **store key** (*İşyeri güvenlik anahtarı*).
 3. In HostingOS choose the bank, enter the *clientid* and the store key. Test mode uses Payten's integration gate (`entegrasyon.asseco-see.com.tr`). For live, Ziraat's gate is built in; for other banks paste the live 3D gate URL from the bank's welcome pack (it must be on the bank's own domain and end in `/fim/est3Dgate`).
 4. Refunds and cancellations are made in the bank panel; record them in HostingOS as a manual refund.
+5. *Card entry*: by default the customer types the card on the bank's page (3D Pay Hosting). Choose **On this site (3D Pay)** to show the card fields in your own pay box instead; the bank must enable the **3D_PAY** model for the merchant. Hash ver3 signs every posted parameter, so the card passes through HostingOS on its way to the bank: it is held only for that request, never stored, serialized or logged, and the hand-off page is sent with `Cache-Control: no-store`. This widens your PCI DSS scope compared with the hosted page.
 
 ### Paynet
 1. Request API keys from Paynet (publishable `pbk_…` and secret `sck_…`) and register your server's fixed IP with Paynet.

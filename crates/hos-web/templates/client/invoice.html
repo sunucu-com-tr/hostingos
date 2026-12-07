@@ -83,6 +83,27 @@
             <legend class="visually-hidden">{{ t("client.invoices.pay_title") }}</legend>
             {%- for (v, label) in p.choices %}
             <label class="radio-card"><input type="radio" name="method" value="{{ v }}"{% if *v == p.selected %} checked{% endif %}><span>{{ label }}</span><span class="radio-card__price">{% if v == "credit" %}{{ icon("credit-card") }}{% else %}{{ icon("lock") }}{% endif %}</span></label>
+            {%- if takes_card(v) %}
+            <div class="card-entry">
+              <div class="field card-entry__number">
+                <label class="small" for="cc-number-{{ v }}">{{ t("client.invoices.card_number") }}</label>
+                <input class="input" id="cc-number-{{ v }}" name="card_number_{{ v }}" type="text" inputmode="numeric" autocomplete="cc-number" maxlength="23" placeholder="0000 0000 0000 0000">
+              </div>
+              <div class="field">
+                <label class="small" for="cc-month-{{ v }}">{{ t("client.invoices.card_month") }}</label>
+                <input class="input" id="cc-month-{{ v }}" name="card_month_{{ v }}" type="text" inputmode="numeric" autocomplete="cc-exp-month" maxlength="2" placeholder="{{ t("client.invoices.card_month_hint") }}">
+              </div>
+              <div class="field">
+                <label class="small" for="cc-year-{{ v }}">{{ t("client.invoices.card_year") }}</label>
+                <input class="input" id="cc-year-{{ v }}" name="card_year_{{ v }}" type="text" inputmode="numeric" autocomplete="cc-exp-year" maxlength="4" placeholder="{{ t("client.invoices.card_year_hint") }}">
+              </div>
+              <div class="field">
+                <label class="small" for="cc-cvv-{{ v }}">{{ t("client.invoices.card_cvv") }}</label>
+                <input class="input" id="cc-cvv-{{ v }}" name="card_cvv_{{ v }}" type="password" inputmode="numeric" autocomplete="cc-csc" maxlength="4" placeholder="•••">
+              </div>
+              <p class="small muted card-entry__note">{{ icon("lock") }} {{ t("client.invoices.card_note") }}</p>
+            </div>
+            {%- endif %}
             {%- let counts = installments_of(v) %}
             {%- if !counts.is_empty() %}
             <div class="installment-pick">

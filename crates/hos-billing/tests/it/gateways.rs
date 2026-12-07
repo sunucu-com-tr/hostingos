@@ -161,6 +161,78 @@ fn bank_response(
     fields
 }
 
+/// NestPay 3D Pay: the card typed on the pay page is required, travels in
+/// the signed hand-off form, and the bank's callback settles the invoice.
+#[tokio::test]
+async fn nestpay_3d_pay_takes_the_card_on_site() {
+    use hos_core::integrations::gateway::CardInput;
+    let Some(env) = Env::new().await else { return };
+    env.staff().await;
+    let gw = gateway(
+        &env,
+        "nestpay",
+        json!({"bank": "ziraat", "mode": "test", "client_id": "100200127", "model": "3d_pay"}),
+        json!({"store_key": STORE_KEY}),
+    )
+    .await;
+    let (_, invoice) = open_invoice(&env, gw).await;
+    let request = |card| StartPayment {
+        integration_id: Some(gw),
+        ip: Some("203.0.113.9".parse().expect("ip")),
+        card,
+        ..StartPayment::default()
+    };
+    // No card: refused before an attempt is opened at the bank.
+    assert!(
+        env.billing
+            .start_payment(env.tenant, invoice, &request(None))
+            .await
+            .is_err()
+    );
+    let card = CardInput::parse("4242424242424242", "12", "2031", "123", (2026, 12)).unwrap();
+    let started = env
+        .billing
+        .start_payment(env.tenant, invoice, &request(Some(card)))
+        .await
+        .expect("start payment");
+    let CheckoutSession::Form { fields, .. } = &started.session else {
+        panic!("form expected");
+    };
+    let get = |k: &str| fields.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str());
+    assert_eq!(get("storetype"), Some("3d_pay"));
+    assert_eq!(get("pan"), Some("4242424242424242"));
+    assert_eq!(get("cv2"), Some("123"));
+    // The card is nowhere in what is kept of the attempt.
+    let kept: String = sqlx::query_scalar(
+        "select coalesce(string_agg(to_jsonb(a)::text, ''), '') from payment_attempts a
+          where a.tenant_id = $1 and a.invoice_id = $2",
+    )
+    .bind(env.tenant)
+    .bind(invoice)
+    .fetch_one(&env.pool)
+    .await
+    .unwrap();
+    assert!(!kept.contains("4242424242424242"));
+
+    // The bank echoes the form without the card and signs it.
+    let echoed: Vec<(String, String)> = fields
+        .iter()
+        .filter(|(n, _)| !matches!(n.as_str(), "pan" | "cv2") && !n.starts_with("Ecom_"))
+        .cloned()
+        .collect();
+    let response = bank_response(&echoed, STORE_KEY, None);
+    env.billing
+        .handle_webhook(
+            env.tenant,
+            gw,
+            &form_request(&response, Some("hos_src=callback")),
+        )
+        .await
+        .expect("callback");
+    assert_eq!(status(&env, invoice).await, InvoiceStatus::Paid);
+    env.cleanup().await;
+}
+
 #[tokio::test]
 async fn nestpay_3d_pay_hosting_end_to_end() {
     let Some(env) = Env::new().await else { return };
