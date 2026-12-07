@@ -553,6 +553,13 @@ pub trait PaymentGateway: Send + Sync {
         Err(IntegrationError::Unsupported("create_card_checkout"))
     }
 
+    /// Operator diagnosis of a callback the gateway refuses
+    /// (`hostingos webhooks diagnose`): what the provider signed, without
+    /// any secret or value. Default: nothing to say.
+    fn diagnose_webhook(&self, _request: &WebhookRequest) -> Vec<String> {
+        Vec::new()
+    }
+
     /// Verifies and parses an inbound webhook / callback. Unverifiable requests
     /// → [`IntegrationError::Auth`]; irrelevant event types → empty `events`.
     async fn parse_webhook(

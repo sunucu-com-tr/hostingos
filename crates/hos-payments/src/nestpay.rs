@@ -310,6 +310,236 @@ const RESPONSE_VARIANTS: [ResponseVariant; 32] = {
     out
 };
 
+/// The gate's server-to-server delivery writes parameters that had no value
+/// when it signed (`panFirst6`, `tcknvkn` …) as empty ones. Tries the
+/// received `HASH` with each empty parameter kept, left out or read as
+/// `null`; the parameters that carry a value are all still signed. Returns
+/// what was assumed, for the log.
+fn matches_without_empties(
+    fields: &[(String, String)],
+    store_key: &str,
+    received: &str,
+) -> Option<String> {
+    const MAX_EMPTY: usize = 7;
+    let signed: Vec<(String, String)> = fields
+        .iter()
+        .filter(|(name, _)| !excluded_from_hash(name))
+        .map(|(name, value)| (name.clone(), value.trim().to_owned()))
+        .collect();
+    let empty: Vec<usize> = signed
+        .iter()
+        .enumerate()
+        .filter(|(_, (_, value))| value.is_empty())
+        .map(|(i, _)| i)
+        .collect();
+    if empty.is_empty() || empty.len() > MAX_EMPTY {
+        return None;
+    }
+    let combinations = 3_usize.pow(u32::try_from(empty.len()).ok()?);
+    // 0 = kept empty (already tried by the variants), 1 = left out, 2 = `null`.
+    for code in 1..combinations {
+        let choice = |slot: usize| code / 3_usize.pow(u32::try_from(slot).unwrap_or(0)) % 3;
+        let candidate: Vec<(String, String)> = signed
+            .iter()
+            .enumerate()
+            .filter_map(
+                |(i, (name, value))| match empty.iter().position(|e| *e == i).map(choice) {
+                    Some(1) => None,
+                    Some(2) => Some((name.clone(), "null".to_owned())),
+                    _ => Some((name.clone(), value.clone())),
+                },
+            )
+            .collect();
+        let expected = ver3_hash(&candidate, store_key);
+        if crypto::constant_time_eq(expected.as_bytes(), received.as_bytes()) {
+            let describe = |wanted: usize| {
+                empty
+                    .iter()
+                    .enumerate()
+                    .filter(|(slot, _)| choice(*slot) == wanted)
+                    .map(|(_, i)| signed[*i].0.as_str())
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            };
+            return Some(format!("absent: {}; null: {}", describe(1), describe(2)));
+        }
+    }
+    None
+}
+
+/// Parameters every gate response signs; the rest are what
+/// [`diagnose_response`] tries leaving out.
+const CORE_PARAMETERS: [&str; 34] = [
+    "amount",
+    "authcode",
+    "cavv",
+    "clientid",
+    "clientip",
+    "currency",
+    "eci",
+    "ecom_payment_card_expdate_month",
+    "ecom_payment_card_expdate_year",
+    "errmsg",
+    "extra.cardbrand",
+    "extra.cardissuer",
+    "extra.hostdate",
+    "extra.trxdate",
+    "failurl",
+    "hashalgorithm",
+    "hostrefnum",
+    "islemtipi",
+    "lang",
+    "maskedpan",
+    "md",
+    "mderrormsg",
+    "mdstatus",
+    "oid",
+    "okurl",
+    "procreturncode",
+    "response",
+    "returnoid",
+    "rnd",
+    "settleid",
+    "storetype",
+    "taksit",
+    "transid",
+    "xid",
+];
+
+/// Operator diagnosis (`hostingos webhooks diagnose`), never used to accept
+/// a response: searches how a gate signed a response whose `HASH` is
+/// refused — parameter order (ASCII, Java, Turkish upper / lower casing, as
+/// received), which of the non-core parameters are left out, and the legacy
+/// field list. Prints parameter names only.
+pub fn diagnose_response(fields: &[(String, String)], store_key: &str) -> Vec<String> {
+    let mut report = Vec::new();
+    let Some(received) = fields
+        .iter()
+        .find(|(name, _)| name == "HASH")
+        .map(|(_, v)| v.trim().to_owned())
+    else {
+        return vec!["no HASH parameter".into()];
+    };
+    let signed: Vec<(String, String)> = fields
+        .iter()
+        .filter(|(name, _)| !excluded_from_hash(name))
+        .map(|(name, value)| (name.clone(), escape(value.trim())))
+        .collect();
+    let key = escape(store_key.trim());
+    let digest = |plain: &str| STANDARD.encode(Sha512::digest(plain.as_bytes()));
+    let tr_upper = |n: &str| -> String {
+        n.chars()
+            .map(|c| {
+                if c == 'i' {
+                    'İ'
+                } else {
+                    c.to_ascii_uppercase()
+                }
+            })
+            .collect()
+    };
+    let tr_lower = |n: &str| -> String {
+        n.chars()
+            .map(|c| {
+                if c == 'I' {
+                    'ı'
+                } else {
+                    c.to_ascii_lowercase()
+                }
+            })
+            .collect()
+    };
+    let mut orders: Vec<(&str, Vec<usize>)> = Vec::new();
+    let mut by = |label: &'static str, keyed: &dyn Fn(&str) -> String| {
+        let mut order: Vec<usize> = (0..signed.len()).collect();
+        order.sort_by_key(|i| (keyed(&signed[*i].0), signed[*i].0.clone()));
+        orders.push((label, order));
+    };
+    by("ascii lower", &|n| n.to_ascii_lowercase());
+    by("ascii upper", &|n| n.to_ascii_uppercase());
+    by("turkish upper", &tr_upper);
+    by("turkish lower", &tr_lower);
+    by("code point", &|n| n.to_owned());
+    orders.push(("as received", (0..signed.len()).collect()));
+
+    let optional: Vec<usize> = (0..signed.len())
+        .filter(|i| !CORE_PARAMETERS.contains(&signed[*i].0.to_ascii_lowercase().as_str()))
+        .take(24)
+        .collect();
+    report.push(format!(
+        "{} signed parameters, {} optional: {}",
+        signed.len(),
+        optional.len(),
+        optional
+            .iter()
+            .map(|i| signed[*i].0.as_str())
+            .collect::<Vec<_>>()
+            .join(" ")
+    ));
+    let slot: Vec<Option<usize>> = (0..signed.len())
+        .map(|i| optional.iter().position(|o| *o == i))
+        .collect();
+    let mut plain = String::with_capacity(8192);
+    'orders: for (label, order) in &orders {
+        for mask in 0_u32..(1_u32 << optional.len()) {
+            plain.clear();
+            for i in order {
+                if slot[*i].is_some_and(|s| mask >> s & 1 == 1) {
+                    continue;
+                }
+                plain.push_str(&signed[*i].1);
+                plain.push('|');
+            }
+            plain.push_str(&key);
+            if digest(&plain) == received {
+                let left_out: Vec<&str> = optional
+                    .iter()
+                    .enumerate()
+                    .filter(|(s, _)| mask >> s & 1 == 1)
+                    .map(|(_, i)| signed[*i].0.as_str())
+                    .collect();
+                report.push(format!(
+                    "MATCH: order {label}; left out: {}",
+                    if left_out.is_empty() {
+                        "-".to_owned()
+                    } else {
+                        left_out.join(" ")
+                    }
+                ));
+                break 'orders;
+            }
+        }
+        report.push(format!("order {label}: no match"));
+    }
+    // Pre-ver3 response hash: fixed field list, no separators.
+    let value = |name: &str| {
+        fields
+            .iter()
+            .find(|(n, _)| n.eq_ignore_ascii_case(name))
+            .map(|(_, v)| v.trim())
+            .unwrap_or_default()
+    };
+    let legacy: String = [
+        "clientid",
+        "oid",
+        "AuthCode",
+        "ProcReturnCode",
+        "Response",
+        "mdStatus",
+        "cavv",
+        "eci",
+        "md",
+        "rnd",
+    ]
+    .iter()
+    .map(|n| value(n))
+    .collect();
+    if digest(&format!("{legacy}{}", store_key.trim())) == received {
+        report.push("MATCH: legacy field list (SHA-512, no separators)".into());
+    }
+    report
+}
+
 /// For the log only, never to accept a response: which one or two
 /// parameters, left out of the plaintext, make a refused `HASH` match. Names
 /// the parameters a gate adds after signing.
@@ -724,10 +954,19 @@ impl NestpayGateway {
         else {
             return Err(auth("NestPay response is not signed"));
         };
-        let Some(variant) = RESPONSE_VARIANTS.iter().find(|v| {
+        let variant = RESPONSE_VARIANTS.iter().find(|v| {
             let expected = ver3_hash(&v.apply(fields), store_key);
             crypto::constant_time_eq(expected.as_bytes(), received.as_bytes())
-        }) else {
+        });
+        let empties = if variant.is_none() {
+            matches_without_empties(fields, store_key, received)
+        } else {
+            None
+        };
+        if let Some(assumed) = &empties {
+            tracing::info!(%assumed, "NestPay response hash matched with valueless parameters");
+        }
+        let Some(variant) = variant.or(empties.as_ref().map(|_| &ResponseVariant::EXACT)) else {
             // Names and lengths only: enough to see what the gate signed.
             let shape: Vec<String> = fields
                 .iter()
@@ -838,6 +1077,10 @@ impl PaymentGateway for NestpayGateway {
         card: &CardInput,
     ) -> Result<CheckoutSession, IntegrationError> {
         self.checkout(request, Some(card))
+    }
+
+    fn diagnose_webhook(&self, request: &WebhookRequest) -> Vec<String> {
+        diagnose_response(&request.form_fields(), self.settings.store_key.expose_str())
     }
 
     async fn parse_webhook(
@@ -1257,6 +1500,22 @@ mod tests {
         assert_eq!(out.events[0].kind, PaymentEventKind::Failed);
     }
 
+    /// The diagnosis names the parameter a gate left out of its signature.
+    #[test]
+    fn diagnosis_finds_an_unsigned_parameter() {
+        let gw = gateway();
+        let mut resp = gate_response(&gw, &request(), &APPROVED, KEY);
+        resp.push(("NATIONALIDNO".into(), "\n".into()));
+        let report = diagnose_response(&resp, KEY);
+        assert!(
+            report
+                .iter()
+                .any(|l| l == "MATCH: order ascii lower; left out: NATIONALIDNO"),
+            "{report:?}"
+        );
+        assert!(!report.join(" ").contains(KEY));
+    }
+
     /// 3D Pay: the card typed on the pay page travels in the signed form.
     #[tokio::test]
     async fn card_on_site_posts_the_card_in_the_signed_form() {
@@ -1324,6 +1583,15 @@ mod tests {
             .parse_webhook(&webhook(&resp, Some("hos_src=callback")))
             .await
             .unwrap();
+        assert_eq!(out.events[0].kind, PaymentEventKind::Paid);
+        // Parameters without a value when the gate signed arrive empty.
+        let mut late = gate_response(&gw, &request(), &APPROVED, KEY);
+        late.push(("panFirst6".into(), String::new()));
+        late.push(("tcknvkn".into(), String::new()));
+        late.push(("callbackCall".into(), "true".into()));
+        assert!(gw.parse_webhook(&webhook(&late, None)).await.is_err());
+        late.pop();
+        let out = gw.parse_webhook(&webhook(&late, None)).await.unwrap();
         assert_eq!(out.events[0].kind, PaymentEventKind::Paid);
         // Any other unsigned parameter is refused, and named for the log.
         resp.push(("extra".into(), "1".into()));

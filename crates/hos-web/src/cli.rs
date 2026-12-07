@@ -278,6 +278,17 @@ pub enum WebhooksCommand {
     /// Remove card and 3-D Secure fields (masked PAN, md, cavv, xid, eci …)
     /// from gateway callbacks stored before they were kept scrubbed.
     Scrub,
+    /// Explain why a payment gateway refuses a callback: reads the callback
+    /// body (as the provider posted it) from a file and reports how it was
+    /// signed. Prints parameter names only.
+    Diagnose {
+        /// Id of the payment gateway integration.
+        #[arg(long)]
+        integration: String,
+        /// File holding the raw callback body.
+        #[arg(long)]
+        body: std::path::PathBuf,
+    },
 }
 
 /// `hostingos jobs …`.
@@ -371,6 +382,37 @@ pub async fn run(cli: Cli) -> anyhow::Result<()> {
             let state = AppState::from_env().await?;
             let changed = crate::routes::webhooks::scrub_stored_payloads(&state.pool, None).await?;
             println!("webhooks: {changed} stored payload(s) scrubbed");
+            state.pool.close().await;
+            Ok(())
+        }
+        Command::Webhooks(WebhooksCommand::Diagnose { integration, body }) => {
+            let state = AppState::from_env().await?;
+            let id: hos_core::ids::IntegrationId =
+                integration.parse().context("--integration is not an id")?;
+            let tenant: Option<uuid::Uuid> =
+                sqlx::query_scalar("select tenant_id from integrations where id = $1")
+                    .bind(id)
+                    .fetch_optional(&state.pool)
+                    .await?;
+            let tenant = tenant.context("no such integration")?;
+            let gateway = state
+                .billing
+                .registry()
+                .gateway(hos_core::ids::TenantId::from_uuid(tenant), id)
+                .await?;
+            let request = hos_core::integrations::gateway::WebhookRequest {
+                headers: Default::default(),
+                body: std::fs::read(&body).context("reading the callback body")?,
+                query: None,
+                remote_ip: None,
+            };
+            let report = gateway.diagnose_webhook(&request);
+            if report.is_empty() {
+                println!("webhooks: this gateway has no callback diagnosis");
+            }
+            for line in report {
+                println!("{line}");
+            }
             state.pool.close().await;
             Ok(())
         }
