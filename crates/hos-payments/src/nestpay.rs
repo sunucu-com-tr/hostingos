@@ -243,6 +243,12 @@ struct ResponseVariant {
     without_hashes: bool,
     /// Names are ordered by code point instead of case-insensitively.
     case_sensitive: bool,
+    /// `callbackCall`, which the gate adds to its server-to-server delivery
+    /// after signing, is left out.
+    without_callback_flag: bool,
+    /// The national id parameters (`nationalidno`, `tcknvkn`), which some
+    /// banks keep out of the signature, are left out.
+    without_national_id: bool,
 }
 
 impl ResponseVariant {
@@ -250,6 +256,8 @@ impl ResponseVariant {
         trimmed: false,
         without_hashes: false,
         case_sensitive: false,
+        without_callback_flag: false,
+        without_national_id: false,
     };
 
     fn apply(self, fields: &[(String, String)]) -> Vec<(String, String)> {
@@ -258,6 +266,14 @@ impl ResponseVariant {
             .filter(|(name, _)| !excluded_from_hash(name))
             .filter(|(name, _)| {
                 !(self.without_hashes && name.to_ascii_lowercase().ends_with("hash"))
+            })
+            .filter(|(name, _)| {
+                !(self.without_callback_flag && name.eq_ignore_ascii_case("callbackCall"))
+            })
+            .filter(|(name, _)| {
+                !(self.without_national_id
+                    && (name.eq_ignore_ascii_case("nationalidno")
+                        || name.eq_ignore_ascii_case("tcknvkn")))
             })
             .map(|(name, value)| {
                 let value = if self.trimmed { value.trim() } else { value };
@@ -275,25 +291,62 @@ impl ResponseVariant {
     }
 }
 
-const RESPONSE_VARIANTS: [ResponseVariant; 8] = {
-    const fn v(trimmed: bool, without_hashes: bool, case_sensitive: bool) -> ResponseVariant {
+const RESPONSE_VARIANTS: [ResponseVariant; 32] = {
+    const fn v(bits: u8) -> ResponseVariant {
         ResponseVariant {
-            trimmed,
-            without_hashes,
-            case_sensitive,
+            trimmed: bits & 1 != 0,
+            without_hashes: bits & 2 != 0,
+            case_sensitive: bits & 4 != 0,
+            without_callback_flag: bits & 8 != 0,
+            without_national_id: bits & 16 != 0,
         }
     }
-    [
-        v(false, false, false),
-        v(true, false, false),
-        v(false, true, false),
-        v(true, true, false),
-        v(false, false, true),
-        v(true, false, true),
-        v(false, true, true),
-        v(true, true, true),
-    ]
+    let mut out = [ResponseVariant::EXACT; 32];
+    let mut i = 0;
+    while i < 32 {
+        out[i] = v(i as u8);
+        i += 1;
+    }
+    out
 };
+
+/// For the log only, never to accept a response: which one or two
+/// parameters, left out of the plaintext, make a refused `HASH` match. Names
+/// the parameters a gate adds after signing.
+fn unsigned_parameters(
+    fields: &[(String, String)],
+    store_key: &str,
+    received: &str,
+) -> Option<String> {
+    let signed: Vec<(String, String)> = fields
+        .iter()
+        .filter(|(name, _)| !excluded_from_hash(name))
+        .map(|(name, value)| (name.clone(), value.trim().to_owned()))
+        .collect();
+    if signed.len() > 80 {
+        return None;
+    }
+    let matches = |skip: &[usize]| {
+        let kept: Vec<(String, String)> = signed
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| !skip.contains(i))
+            .map(|(_, f)| f.clone())
+            .collect();
+        ver3_hash(&kept, store_key) == received
+    };
+    if let Some((_, (name, _))) = signed.iter().enumerate().find(|(a, _)| matches(&[*a])) {
+        return Some(name.clone());
+    }
+    for a in 0..signed.len() {
+        for b in a + 1..signed.len() {
+            if matches(&[a, b]) {
+                return Some(format!("{}, {}", signed[a].0, signed[b].0));
+            }
+        }
+    }
+    None
+}
 
 /// NestPay settings.
 #[derive(Debug, Clone)]
@@ -680,7 +733,12 @@ impl NestpayGateway {
                 .iter()
                 .map(|(name, value)| format!("{name}:{}", value.len()))
                 .collect();
-            tracing::warn!(fields = %shape.join(","), "NestPay response hash mismatch");
+            let unsigned = unsigned_parameters(fields, store_key, received);
+            tracing::warn!(
+                fields = %shape.join(","),
+                unsigned = unsigned.as_deref().unwrap_or("-"),
+                "NestPay response hash mismatch"
+            );
             return Err(auth("NestPay response hash mismatch"));
         };
         if *variant != ResponseVariant::EXACT {
@@ -1260,6 +1318,22 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(out.events[0].kind, PaymentEventKind::Paid);
+        // The server-to-server delivery carries an unsigned `callbackCall`.
+        resp.push(("callbackCall".into(), "true".into()));
+        let out = gw
+            .parse_webhook(&webhook(&resp, Some("hos_src=callback")))
+            .await
+            .unwrap();
+        assert_eq!(out.events[0].kind, PaymentEventKind::Paid);
+        // Any other unsigned parameter is refused, and named for the log.
+        resp.push(("extra".into(), "1".into()));
+        assert!(gw.parse_webhook(&webhook(&resp, None)).await.is_err());
+        let received = resp.iter().find(|(k, _)| k == "HASH").unwrap().1.clone();
+        assert_eq!(
+            unsigned_parameters(&resp, KEY, &received).as_deref(),
+            Some("callbackCall, extra")
+        );
+        resp.pop();
         // A changed value is still refused.
         for (k, v) in &mut resp {
             if k == "amount" {
