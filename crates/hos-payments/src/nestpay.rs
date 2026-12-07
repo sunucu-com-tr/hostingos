@@ -219,6 +219,71 @@ pub fn ver3_hash(params: &[(String, String)], store_key: &str) -> String {
     STANDARD.encode(Sha512::digest(ver3_plaintext(params, store_key).as_bytes()))
 }
 
+/// How a live gate's response differs from the documented ver3 rule. Banks'
+/// hosted pages echo values with stray line breaks (İş Bankası returns
+/// `hashAlgorithm` as `ver3\n`) and add hash parameters of their own
+/// (`querydcchash`, `girogateParamReqHash` …), so the response `HASH` is
+/// checked against each variant; every one of them still needs the store key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct ResponseVariant {
+    /// Values are trimmed before hashing.
+    trimmed: bool,
+    /// Parameters whose name ends in `hash` are left out.
+    without_hashes: bool,
+    /// Names are ordered by code point instead of case-insensitively.
+    case_sensitive: bool,
+}
+
+impl ResponseVariant {
+    const EXACT: Self = Self {
+        trimmed: false,
+        without_hashes: false,
+        case_sensitive: false,
+    };
+
+    fn apply(self, fields: &[(String, String)]) -> Vec<(String, String)> {
+        let mut out: Vec<(String, String)> = fields
+            .iter()
+            .filter(|(name, _)| !excluded_from_hash(name))
+            .filter(|(name, _)| {
+                !(self.without_hashes && name.to_ascii_lowercase().ends_with("hash"))
+            })
+            .map(|(name, value)| {
+                let value = if self.trimmed { value.trim() } else { value };
+                (name.clone(), value.to_owned())
+            })
+            .collect();
+        if self.case_sensitive {
+            // `ver3_plaintext` keeps the order of names that compare equal.
+            out.sort_by(|(a, _), (b, _)| a.cmp(b));
+            for (i, (name, _)) in out.iter_mut().enumerate() {
+                *name = format!("{i:06}");
+            }
+        }
+        out
+    }
+}
+
+const RESPONSE_VARIANTS: [ResponseVariant; 8] = {
+    const fn v(trimmed: bool, without_hashes: bool, case_sensitive: bool) -> ResponseVariant {
+        ResponseVariant {
+            trimmed,
+            without_hashes,
+            case_sensitive,
+        }
+    }
+    [
+        v(false, false, false),
+        v(true, false, false),
+        v(false, true, false),
+        v(true, true, false),
+        v(false, false, true),
+        v(true, false, true),
+        v(false, true, true),
+        v(true, true, true),
+    ]
+};
+
 /// NestPay settings.
 #[derive(Debug, Clone)]
 pub struct NestpaySettings {
@@ -506,9 +571,20 @@ impl NestpayGateway {
         else {
             return Err(auth("NestPay response is not signed"));
         };
-        let expected = ver3_hash(fields, store_key);
-        if !crypto::constant_time_eq(expected.as_bytes(), received.as_bytes()) {
+        let Some(variant) = RESPONSE_VARIANTS.iter().find(|v| {
+            let expected = ver3_hash(&v.apply(fields), store_key);
+            crypto::constant_time_eq(expected.as_bytes(), received.as_bytes())
+        }) else {
+            // Names and lengths only: enough to see what the gate signed.
+            let shape: Vec<String> = fields
+                .iter()
+                .map(|(name, value)| format!("{name}:{}", value.len()))
+                .collect();
+            tracing::warn!(fields = %shape.join(","), "NestPay response hash mismatch");
             return Err(auth("NestPay response hash mismatch"));
+        };
+        if *variant != ResponseVariant::EXACT {
+            tracing::info!(?variant, "NestPay response hash matched a tolerant variant");
         }
         let mut map = Map::new();
         for (name, value) in fields {
@@ -516,7 +592,12 @@ impl NestpayGateway {
                 map.insert(name.to_ascii_lowercase(), Value::String(value.clone()));
             }
         }
-        let get = |k: &str| map.get(k).and_then(Value::as_str).unwrap_or_default();
+        let get = |k: &str| {
+            map.get(k)
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .trim()
+        };
         if !get("hashalgorithm").eq_ignore_ascii_case(HASH_ALGORITHM) {
             return Err(auth("NestPay response is not hash ver3"));
         }
@@ -1016,6 +1097,31 @@ mod tests {
         );
         let out = gw.parse_webhook(&webhook(&resp, None)).await.unwrap();
         assert_eq!(out.events[0].kind, PaymentEventKind::Failed);
+    }
+
+    /// İş Bankası's hosted page: `hashAlgorithm` comes back as `ver3\n`
+    /// while the gate signed the clean value.
+    #[tokio::test]
+    async fn stray_line_break_in_an_echoed_value_is_tolerated() {
+        let gw = gateway();
+        let mut resp = gate_response(&gw, &request(), &APPROVED, KEY);
+        for (k, v) in &mut resp {
+            if k == "hashAlgorithm" {
+                v.push('\n');
+            }
+        }
+        let out = gw
+            .parse_webhook(&webhook(&resp, Some("hos_src=callback")))
+            .await
+            .unwrap();
+        assert_eq!(out.events[0].kind, PaymentEventKind::Paid);
+        // A changed value is still refused.
+        for (k, v) in &mut resp {
+            if k == "amount" {
+                *v = "1.00".into();
+            }
+        }
+        assert!(gw.parse_webhook(&webhook(&resp, None)).await.is_err());
     }
 
     #[tokio::test]
