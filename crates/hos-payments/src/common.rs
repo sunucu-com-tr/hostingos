@@ -377,6 +377,7 @@ pub(crate) fn http_url(value: &str, what: &str) -> Result<url::Url, IntegrationE
 const RETURN_OK: &str = "hos_ok";
 const RETURN_FAIL: &str = "hos_fail";
 const RETURN_SIG: &str = "hos_sig";
+const RETURN_PLAIN: &str = "hos_ret";
 
 /// Where to send the customer after a browser POST-back / return.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -428,6 +429,33 @@ impl ReturnSigner {
         Ok(url.into())
     }
 
+    /// Like [`signed_url`](Self::signed_url), in one query parameter made
+    /// of letters, digits, `-`, `_` and `.` only (`hos_ret`). For gateways
+    /// that echo the URL through HTML: NestPay rewrites a `%` that follows
+    /// an `&` and then signs a value that is not the one it delivers.
+    pub fn signed_url_plain(
+        &self,
+        base: &str,
+        ok: &str,
+        fail: &str,
+    ) -> Result<String, IntegrationError> {
+        use base64::Engine as _;
+        use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+        let mut url = http_url(base, "webhook_url")?;
+        http_url(ok, "return_url")?;
+        http_url(fail, "cancel_url")?;
+        if ok.contains('\n') || fail.contains('\n') {
+            return Err(IntegrationError::InvalidInput(
+                "return URLs must not contain line breaks".into(),
+            ));
+        }
+        let sig = crypto::hmac_sha256_hex(&self.key, Self::message(ok, fail).as_bytes());
+        let targets = URL_SAFE_NO_PAD.encode(format!("{ok}\n{fail}"));
+        url.query_pairs_mut()
+            .append_pair(RETURN_PLAIN, &format!("{targets}.{sig}"));
+        Ok(url.into())
+    }
+
     fn tag_message(purpose: &str, values: &[&str]) -> Vec<u8> {
         // `tag:` prefix: never collides with a return-URL message (starts
         // with a digit); every value is length-prefixed.
@@ -458,13 +486,24 @@ impl ReturnSigner {
                 .find(|(k, _)| k == name)
                 .map(|(_, v)| v.as_str())
         };
-        let (ok, fail, sig) = (get(RETURN_OK)?, get(RETURN_FAIL)?, get(RETURN_SIG)?);
-        crypto::verify_hmac_sha256_hex(&self.key, Self::message(ok, fail).as_bytes(), sig).then(
-            || ReturnTargets {
-                ok: ok.to_owned(),
-                fail: fail.to_owned(),
-            },
-        )
+        let plain = get(RETURN_PLAIN).and_then(|token| {
+            use base64::Engine as _;
+            use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+            let (targets, sig) = token.rsplit_once('.')?;
+            let targets = String::from_utf8(URL_SAFE_NO_PAD.decode(targets).ok()?).ok()?;
+            let (ok, fail) = targets.split_once('\n')?;
+            Some((ok.to_owned(), fail.to_owned(), sig.to_owned()))
+        });
+        let (ok, fail, sig) = match plain {
+            Some(found) => found,
+            None => (
+                get(RETURN_OK)?.to_owned(),
+                get(RETURN_FAIL)?.to_owned(),
+                get(RETURN_SIG)?.to_owned(),
+            ),
+        };
+        crypto::verify_hmac_sha256_hex(&self.key, Self::message(&ok, &fail).as_bytes(), &sig)
+            .then_some(ReturnTargets { ok, fail })
     }
 }
 

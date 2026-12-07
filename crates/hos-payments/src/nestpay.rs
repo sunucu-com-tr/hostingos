@@ -843,7 +843,7 @@ impl NestpayGateway {
         }
         let currency = numeric_currency(request.amount.currency)?;
         let taksit = self.installments(request)?;
-        let back = self.signer.signed_url(
+        let back = self.signer.signed_url_plain(
             &request.webhook_url,
             &request.return_url,
             &request.cancel_url,
@@ -1385,7 +1385,10 @@ mod tests {
         assert_eq!(f("taksit"), "");
         assert_eq!(f("rnd").len(), 20);
         assert!(f("callbackUrl").ends_with("/webhooks/gateway/abc?hos_src=callback"));
-        assert!(f("okUrl").contains("hos_sig="));
+        // One parameter, no `%` or `&`: the gate rewrites those and then
+        // signs a value it does not deliver.
+        assert!(f("okUrl").contains("?hos_ret="));
+        assert!(!f("okUrl").contains(['%', '&']));
         // Independent recomputation: the documented order, typed out by hand.
         let plain = [
             f("amount"),
