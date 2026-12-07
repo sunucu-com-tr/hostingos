@@ -11,6 +11,7 @@
 //! | `billing.suspend_after_days` | 5 | suspend services N days after the due date (0 = never) |
 //! | `billing.terminate_after_days` | 30 | terminate N days after the due date (0 = never) |
 //! | `billing.automation_groups` | `[]` | product group ids the daily automation is limited to (empty = everything) |
+//! | `billing.automation_enforce` | true | the daily automation suspends and terminates services (false = invoices and notices only) |
 //! | `billing.late_fee` | `{"type":"percent","amount":0,"min_amount":0,"after_days":0}` | optional late fee |
 //! | `billing.late_fee_taxable` | true | the late fee line is taxed like the invoice's other taxable lines |
 //! | `billing.apply_credit_automatically` | true | use client credit on new invoices |
@@ -67,6 +68,9 @@ pub struct PriceMargin {
 /// Setting that limits the daily automation to product groups.
 pub const AUTOMATION_GROUPS_KEY: &str = "billing.automation_groups";
 
+/// Setting that lets the daily automation suspend and terminate services.
+pub const AUTOMATION_ENFORCE_KEY: &str = "billing.automation_enforce";
+
 /// Billing behaviour of a tenant.
 #[derive(Debug, Clone, PartialEq)]
 pub struct BillingSettings {
@@ -80,6 +84,9 @@ pub struct BillingSettings {
     /// Product groups the daily automation is limited to (empty = all
     /// services, domains and invoices).
     pub automation_groups: Vec<uuid::Uuid>,
+    /// The daily automation suspends and terminates services; off = it only
+    /// issues invoices and sends notices.
+    pub automation_enforce: bool,
     pub late_fee: LateFee,
     /// The late fee line is taxable (the invoice's taxes apply to it, as to
     /// its other taxable lines; a tax-exempt invoice stays untaxed).
@@ -180,6 +187,7 @@ impl BillingSettings {
                         .collect()
                 })
                 .unwrap_or_default(),
+            automation_enforce: boolean(map, AUTOMATION_ENFORCE_KEY, true),
             late_fee,
             late_fee_taxable: boolean(map, "billing.late_fee_taxable", true),
             apply_credit_automatically: boolean(map, "billing.apply_credit_automatically", true),

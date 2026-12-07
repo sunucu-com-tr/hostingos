@@ -253,7 +253,9 @@
     "scope_hint": "With none selected the automation applies to every service, domain and invoice. With groups selected only the services of products in those groups and the invoices of those services are processed; other services and domains are not invoiced, reminded, suspended or terminated.",
     "scope_all": "All services",
     "scope_limited": "Limited to the selected groups",
-    "scope_hidden": "hidden"
+    "scope_hidden": "hidden",
+    "enforce": "Suspend and terminate unpaid services",
+    "enforce_hint": "When off, the automation only issues invoices and sends reminders and overdue notices; no service is suspended or terminated automatically (cancellation requests included)."
   },
   "email": {
     "sender": "Sender",

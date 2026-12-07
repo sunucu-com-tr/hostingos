@@ -653,15 +653,20 @@ impl Billing {
         }
 
         // 4. suspension / termination --------------------------------------------
-        for o in services::services_to_suspend(
-            &mut *conn,
-            tenant_id,
-            today,
-            settings.suspend_after_days,
-            batch,
-        )
-        .await?
-        {
+        // Off (`billing.automation_enforce`): invoices and notices only.
+        let to_suspend = if settings.automation_enforce {
+            services::services_to_suspend(
+                &mut *conn,
+                tenant_id,
+                today,
+                settings.suspend_after_days,
+                batch,
+            )
+            .await?
+        } else {
+            Vec::new()
+        };
+        for o in to_suspend {
             if !service_in_scope(o.service.id) {
                 continue;
             }
@@ -690,10 +695,13 @@ impl Billing {
         } else {
             settings.terminate_after_days
         };
-        for o in
+        let to_terminate = if settings.automation_enforce {
             services::services_to_terminate(&mut *conn, tenant_id, today, terminate_days, batch)
                 .await?
-        {
+        } else {
+            Vec::new()
+        };
+        for o in to_terminate {
             if !service_in_scope(o.service.id) {
                 continue;
             }

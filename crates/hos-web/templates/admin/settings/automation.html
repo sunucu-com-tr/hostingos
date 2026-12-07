@@ -59,6 +59,8 @@
         {%- endfor %}
       </fieldset>
       <p class="field__hint mt-4">{{ t("admin_settings.automation.scope_hint") }}</p>
+      <label class="check mt-4"><input type="checkbox" name="enforce" value="1"{% if enforce %} checked{% endif %}> <span>{{ t("admin_settings.automation.enforce") }}</span></label>
+      <p class="field__hint">{{ t("admin_settings.automation.enforce_hint") }}</p>
     </div>
     <div class="card__foot"><button class="btn btn--primary btn--sm" type="submit">{{ t("common.actions.save") }}</button></div>
   </form>

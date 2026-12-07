@@ -12,7 +12,7 @@ use axum::response::Response;
 use axum::routing::{get, post};
 use chrono::Utc;
 use hos_billing::jobs::{self as bjobs, JobKind, JobRequest};
-use hos_billing::settings::AUTOMATION_GROUPS_KEY;
+use hos_billing::settings::{AUTOMATION_ENFORCE_KEY, AUTOMATION_GROUPS_KEY};
 use hos_db::ids::ScheduledTaskId;
 use hos_db::repo::admin_settings as srepo;
 use hos_db::repo::jobs::{self as jobrepo, ScheduledTaskRow};
@@ -49,6 +49,8 @@ struct AutomationPage {
     groups: Vec<(String, String, bool, bool)>,
     /// The automation is limited to the selected groups.
     scoped: bool,
+    /// The automation suspends and terminates services.
+    enforce: bool,
 }
 crate::page!(AutomationPage);
 
@@ -91,8 +93,10 @@ async fn list(
             (id, g.name, g.is_hidden, on)
         })
         .collect();
+    let enforce = enforce_of(&state, &tenant).await?;
     page_chrome(&mut ctx, &staff, "admin_settings.tabs.automation");
     render(&AutomationPage {
+        enforce,
         tabs: tabs(&ctx),
         active: ctx.url(BACK),
         rows,
@@ -109,6 +113,16 @@ async fn scope_of(state: &AppState, tenant: &Tenant) -> AppResult<Vec<String>> {
             .await?
             .and_then(|v| serde_json::from_value(v).ok())
             .unwrap_or_default(),
+    )
+}
+
+/// `billing.automation_enforce` (on unless set to `false`).
+async fn enforce_of(state: &AppState, tenant: &Tenant) -> AppResult<bool> {
+    Ok(
+        platform::get_setting(&state.pool, tenant.id, AUTOMATION_ENFORCE_KEY)
+            .await?
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true),
     )
 }
 
@@ -144,11 +158,23 @@ async fn save_scope(
         )
         .await?;
     }
+    let enforce_before = enforce_of(&state, &tenant).await?;
+    let enforce = f.flag("enforce");
+    platform::set_setting(
+        &state.pool,
+        tenant.id,
+        AUTOMATION_ENFORCE_KEY,
+        &json!(enforce),
+    )
+    .await?;
     au.log(
         &state,
         "settings.automation_scope",
         None,
-        json!({"groups": {"from": before, "to": chosen}}),
+        json!({
+            "groups": {"from": before, "to": chosen},
+            "enforce": {"from": enforce_before, "to": enforce},
+        }),
     )
     .await?;
     Ok(done(&ctx, BACK, "admin.common.saved"))

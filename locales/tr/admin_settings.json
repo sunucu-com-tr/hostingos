@@ -253,7 +253,9 @@
     "scope_hint": "Hiçbiri seçili değilse otomasyon bütün hizmetlere, alan adlarına ve faturalara uygulanır. Grup seçildiğinde yalnız o gruplardaki ürünlerin hizmetleri ve bu hizmetlerin faturaları işlenir; diğer hizmetlere ve alan adlarına fatura kesilmez, hatırlatma gönderilmez, askı ve sonlandırma uygulanmaz.",
     "scope_all": "Bütün hizmetler",
     "scope_limited": "Seçili gruplarla sınırlı",
-    "scope_hidden": "gizli"
+    "scope_hidden": "gizli",
+    "enforce": "Ödenmeyen hizmetleri askıya al ve sonlandır",
+    "enforce_hint": "Kapalıyken otomasyon yalnız fatura keser, hatırlatma ve gecikme bildirimi gönderir; hiçbir hizmet kendiliğinden askıya alınmaz ya da sonlandırılmaz (iptal talepleri dahil)."
   },
   "email": {
     "sender": "Gönderen",

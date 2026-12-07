@@ -865,7 +865,13 @@ async fn automation_limited_to_product_groups() {
     assert_eq!(jobs.len(), 1);
     assert_eq!(jobs[0]["service_id"], json!(inside));
 
+    // `billing.automation_enforce` off: invoices and notices only.
     env.setting("billing.automation_groups", json!([])).await;
+    env.setting("billing.automation_enforce", json!(false))
+        .await;
+    let r = env.billing.run_daily(t, None).await.unwrap();
+    assert_eq!(r.suspensions_queued + r.terminations_queued, 0);
+    env.setting("billing.automation_enforce", json!(true)).await;
     let r = env.billing.run_daily(t, None).await.unwrap();
     assert_eq!(
         r.suspensions_queued, 1,
