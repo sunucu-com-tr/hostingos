@@ -78,7 +78,7 @@ sipariş dolandırıcılık kontrolü ve raporlar (gelir, MRR ve kayıp oranı,
 vergi, vadesi geçmiş alacaklar, en çok satanlar, alan adı yenilemeleri,
 CSV dışa aktarma).
 
-**Türkiye'ye özel.** Nilvera ya da Paraşüt üzerinden e-Fatura ve e-Arşiv
+**Türkiye'ye özel.** Nilvera, Paraşüt ya da Uyumsoft üzerinden e-Fatura ve e-Arşiv
 (UBL-TR), Türkiye'de yaygın ödeme altyapıları (iyzico, PayTR, Nestpay,
 Papara, Paynet, havale/EFT), VKN / TCKN kontrolü, Türkçe arayüz ve TL.
 
@@ -114,7 +114,7 @@ entegrasyonlara açtığı bağlantılar için koruma
 | Nesne depolama | Ceph Object Gateway (S3) |
 | Alan adı registrar'ları | ResellerClub, Namecheap, OpenProvider; RDAP sorgusu |
 | E-posta | SMTP, Resend, Postmark, Mailgun |
-| e-Fatura / e-Arşiv | Nilvera, Paraşüt |
+| e-Fatura / e-Arşiv | Nilvera, Paraşüt, Uyumsoft |
 
 Geliştirme ve demo için ödeme, panel, sanallaştırma, registrar ve e-Fatura
 kategorilerinde birer `mock` sağlayıcı, e-postada da yalnızca loga yazan

@@ -1,6 +1,6 @@
 [package]
 name = "hos-einvoice"
-description = "HostingOS Turkish e-invoicing (e-Fatura / e-Arşiv): UBL-TR 2.1 builder and integrator clients (Paraşüt, Nilvera, mock)."
+description = "HostingOS Turkish e-invoicing (e-Fatura / e-Arşiv): UBL-TR 2.1 builder and integrator clients (Paraşüt, Nilvera, Uyumsoft, mock)."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

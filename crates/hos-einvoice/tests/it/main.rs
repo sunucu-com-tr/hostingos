@@ -5,3 +5,4 @@
 mod common;
 mod nilvera;
 mod parasut;
+mod uyumsoft;

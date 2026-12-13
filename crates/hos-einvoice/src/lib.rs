@@ -5,6 +5,7 @@
 //! |---|---|---|
 //! | `parasut` | [`parasut`] | Paraşüt API v4 (JSON:API, OAuth 2); Paraşüt numbers the documents |
 //! | `nilvera` | [`nilvera`] | Nilvera REST, UBL-TR XML upload; HostingOS numbers the documents |
+//! | `uyumsoft` | [`uyumsoft`] | Uyumsoft SOAP service, UBL-TR inside `SendInvoice`; Uyumsoft or HostingOS numbers the documents |
 //! | `mock` | [`mock`] | in-memory (demo / tests; opt-in only) |
 //!
 //! Building blocks: [`taxid`] (VKN / TCKN check digits), [`codes`] (GİB code
@@ -16,9 +17,9 @@
 //! The crate never touches the database: [`build`] turns an `integrations`
 //! row into an `Arc<dyn EInvoiceProvider>` and [`descriptors`] describes the
 //! admin forms. Evaluated and **not** implemented (see `docs/EINVOICE.md`):
-//! Uyumsoft and EDM (only a WSDL is published, no documented numbering /
-//! duplicate / cancellation semantics), İzibiz and KolayBi (not enough
-//! public contract detail), others whose documentation was unreachable.
+//! EDM (only a WSDL is published, no documented numbering / duplicate /
+//! cancellation semantics), İzibiz and KolayBi (not enough public contract
+//! detail), others whose documentation was unreachable.
 
 #![warn(missing_docs)]
 
@@ -40,11 +41,13 @@ pub mod nilvera;
 pub mod parasut;
 pub mod taxid;
 pub mod ubl;
+pub mod uyumsoft;
 pub mod xml;
 
 pub use mock::MockProvider;
 pub use nilvera::{Nilvera, NilveraConfig};
 pub use parasut::{Parasut, ParasutConfig};
+pub use uyumsoft::{Uyumsoft, UyumsoftConfig};
 
 /// Builds a provider from an `integrations` row under the process-wide
 /// outbound policy.
@@ -78,6 +81,11 @@ pub fn build_with_policy(
             let mut cfg = NilveraConfig::from_values(config, secrets)?;
             cfg.outbound = policy;
             Arc::new(Nilvera::new(cfg)?)
+        }
+        uyumsoft::KIND => {
+            let mut cfg = UyumsoftConfig::from_values(config, secrets)?;
+            cfg.outbound = policy;
+            Arc::new(Uyumsoft::new(cfg)?)
         }
         mock::KIND => Arc::new(MockProvider::from_config(config)?),
         other => {
@@ -147,6 +155,57 @@ pub fn descriptors() -> Vec<IntegrationDescriptor> {
             )
             .config_field(timeout_field())
             .secret_field(FieldSpec::password("api_key", "API key").required()),
+        IntegrationDescriptor::new(uyumsoft::KIND, "Uyumsoft (e-Fatura / e-Arşiv)", IntegrationCategory::Einvoice)
+            .description(
+                "Uyumsoft private integrator (SOAP web service). HostingOS builds the UBL-TR document, \
+                 Uyumsoft signs and sends it. Ask Uyumsoft for a web-service user; start in the test \
+                 environment and issue a few documents before switching to live.",
+            )
+            .docs_url("https://efatura.uyumsoft.com.tr/Services/Integration")
+            .config_field(
+                FieldSpec::select(
+                    "environment",
+                    "Environment",
+                    vec![
+                        SelectOption::new("test", "Test (efatura-test.uyumsoft.com.tr)"),
+                        SelectOption::new("live", "Live (efatura.uyumsoft.com.tr)"),
+                    ],
+                )
+                .required()
+                .default_value("test"),
+            )
+            .config_field(FieldSpec::text("username", "Web-service user name").required())
+            .config_field(
+                FieldSpec::select(
+                    "numbering",
+                    "Invoice numbers",
+                    vec![
+                        SelectOption::new("uyumsoft", "Uyumsoft assigns the number"),
+                        SelectOption::new("hostingos", "HostingOS assigns the number (series in the e-invoice settings)"),
+                    ],
+                )
+                .default_value("uyumsoft")
+                .help(
+                    "With HostingOS numbering, reserve the series for HostingOS: nothing else may \
+                     issue documents in it.",
+                ),
+            )
+            .config_field(
+                FieldSpec::boolean("notify_buyer", "Uyumsoft e-mails the document to the buyer")
+                    .default_value(false)
+                    .help("Off: only HostingOS e-mails the customer."),
+            )
+            .config_field(
+                FieldSpec::boolean("internet_sale", "Send internet-sale details with e-Arşiv documents")
+                    .default_value(true)
+                    .help("Web address, payment method and payment date of invoices paid online."),
+            )
+            .config_field(
+                FieldSpec::url("base_url", "Service address (override)")
+                    .help("Leave empty to use the official address of the environment."),
+            )
+            .config_field(timeout_field())
+            .secret_field(FieldSpec::password("password", "Web-service password").required()),
         IntegrationDescriptor::new(mock::KIND, "Mock e-invoice provider", IntegrationCategory::Einvoice)
             .description("In-memory provider for demos and tests. Issues no legal documents.")
             .config_field(

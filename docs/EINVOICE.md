@@ -26,25 +26,36 @@ and the test host. Nothing was written from memory.
 |---|---|---|---|---|---|
 | `parasut` | implemented | Paraşüt API v4 reference (apidocs.parasut.com, via the official swagger-generated OpenAPI artifacts) and the `parasutcom/api-doc` repository | v4 JSON:API; OAuth 2 password grant, refresh token | none documented — base URL configurable (test companies on request) | Paraşüt assigns number and ETTN |
 | `nilvera` | implemented | developer.nilvera.com (environments, API keys, error codes, General / e-Fatura / e-Arşiv APIs with embedded OpenAPI 3.0.1) | v1 REST; `Authorization: Bearer <API key>`; UBL-TR XML upload | `https://apitest.nilvera.com` (live `https://api.nilvera.com`) | HostingOS assigns number and ETTN |
+| `uyumsoft` | implemented, **not yet run against an account** | the service's own WSDL (`efatura.uyumsoft.com.tr/Services/Integration?singleWsdl`, read 2026-12-13); Uyumsoft publishes no prose documentation | SOAP 1.1; WS-Security `UsernameToken` + `Timestamp` over HTTPS; UBL-TR inside `SendInvoice` | `https://efatura-test.uyumsoft.com.tr/Services/Integration` | Uyumsoft (default) or HostingOS, a setting of the integration |
 | `mock` | implemented (opt-in) | — | in memory | — | HostingOS |
 
 Capabilities differ and the automation reads them from the provider:
 
-| | Paraşüt | Nilvera |
-|---|---|---|
-| Taxpayer (e-Fatura user) lookup | yes | yes |
-| e-Arşiv / e-Fatura (TEMELFATURA) | yes | yes |
-| Legal PDF | yes | yes |
-| UBL download | no (not documented) | yes |
-| e-Arşiv cancellation | no (not documented) → staff | yes |
-| Return invoice (IADE) | no | yes (UBL), not issued automatically |
-| Foreign currency | yes | yes |
+| | Paraşüt | Nilvera | Uyumsoft |
+|---|---|---|---|
+| Taxpayer (e-Fatura user) lookup | yes | yes | yes |
+| e-Arşiv / e-Fatura (TEMELFATURA) | yes | yes | yes |
+| Legal PDF | yes | yes | yes |
+| UBL download | no (not documented) | yes | yes |
+| e-Arşiv cancellation | no (not documented) → staff | yes | yes |
+| Return invoice (IADE) | no | yes (UBL), not issued automatically | yes (UBL), not issued automatically |
+| Foreign currency | yes | yes | yes |
+
+**Uyumsoft.** The integration form takes the environment, the web-service
+user and password (opened by Uyumsoft, not the portal login), who numbers
+the documents, whether Uyumsoft e-mails the buyer, and whether e-Arşiv
+documents carry the internet-sale block. A retry of an attempt whose answer
+was lost first asks Uyumsoft for the document by its ETTN, so it is not sent
+twice. What the WSDL does not say is listed at the top of
+`crates/hos-einvoice/src/uyumsoft.rs` and has to be confirmed in the test
+environment: numbering of a document sent without a number, the id Uyumsoft
+gives a document, the answer for an unknown id, the final status of an
+e-Arşiv document, the accepted payment-type values.
 
 **Evaluated and not implemented**
 
 | Integrator | Reason |
 |---|---|
-| Uyumsoft | not implemented: only a WSDL is public; numbering, duplicate handling and cancellation semantics are undocumented |
 | EDM | not implemented: only a WSDL is public, same gaps |
 | İzibiz | not implemented: public developer material does not specify the invoice-creation contract |
 | KolayBi | not implemented: public API documentation lacks the e-document contract details |
@@ -133,7 +144,8 @@ anything flagged on the *e-Documents* page.
 | `invoice_pdf.bank_details` | — | printed at the bottom of the PDF |
 
 Connection details live on the integration (*Integrations → e-Invoice*):
-credentials (Paraşüt client secret and password, Nilvera API key) are
+credentials (Paraşüt client secret and password, Nilvera API key, Uyumsoft
+web-service password) are
 integration **secrets**, encrypted at rest and never echoed back.
 
 ## Screens and endpoints
@@ -198,7 +210,9 @@ as glyphs after control and bidi-override characters are removed.
 ## Verification status
 
 The Paraşüt and Nilvera clients were written from their public
-documentation and are tested against **wiremock servers that replay the
+documentation, the Uyumsoft client from its WSDL (its envelope and security
+header were accepted by the Uyumsoft test host, which answered an unknown
+user with its own authorisation error); all three are tested against **wiremock servers that replay the
 documented requests and responses** (`crates/hos-einvoice/tests`). The
 UBL-TR output is checked by unit tests against the GİB rules listed above
 (an offline subset of the schematron), not by GİB's validator. The billing

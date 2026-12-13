@@ -199,8 +199,8 @@ fn build_fields(
     out
 }
 
-/// Translated label / help of the form fields: `integrations.<kind>.<key>.
-/// label|help` from `locales/*/integrations.json` when present, otherwise
+/// Translated label / help / option texts of the form fields:
+/// `integrations.<kind>.<key>.label|help|options.<value>` from `locales/*/integrations.json` when present, otherwise
 /// the provider descriptor's (English) text.
 fn localize_fields(ctx: &PageCtx, kind: &str, fields: &mut [FormField]) {
     for f in fields {
@@ -217,6 +217,12 @@ fn localize_fields(ctx: &PageCtx, kind: &str, fields: &mut [FormField]) {
         let help = format!("{base}.help");
         if ctx.cat.has(&help) {
             f.help = ctx.t(&help);
+        }
+        for (value, text) in &mut f.options {
+            let option = format!("{base}.options.{value}");
+            if !value.is_empty() && ctx.cat.has(&option) {
+                *text = ctx.t(&option);
+            }
         }
     }
 }

@@ -73,7 +73,7 @@ audit log, impersonation of clients, global search, staff tasks, fraud
 screening of orders with ban lists, and reports (revenue, MRR and churn,
 tax, receivables ageing, best sellers, domain renewals, CSV export).
 
-**Turkey.** e-Fatura and e-Arşiv through Nilvera or Paraşüt (UBL-TR),
+**Turkey.** e-Fatura and e-Arşiv through Nilvera, Paraşüt or Uyumsoft (UBL-TR),
 payment gateways common in Turkey, Turkish tax ID checks.
 
 **Integrations and API.** REST API (`/api/v1`) with API keys, pagination,
@@ -106,7 +106,7 @@ connections the server makes to integration endpoints
 | Object storage | Ceph Object Gateway (S3) |
 | Domain registrars | ResellerClub, Namecheap, OpenProvider; RDAP lookups |
 | E-mail | SMTP, Resend, Postmark, Mailgun |
-| E-invoice (Turkey) | Nilvera, Paraşüt |
+| E-invoice (Turkey) | Nilvera, Paraşüt, Uyumsoft |
 
 For development and demos there is also a `mock` provider for payments,
 hosting panels, virtualisation, registrars and e-invoices, and a log-only

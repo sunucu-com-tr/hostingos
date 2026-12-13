@@ -431,6 +431,45 @@
       "help": "Created in the Nilvera portal (API Tanımları); test and live keys differ."
     }
   },
+  "uyumsoft": {
+    "environment": {
+      "label": "Environment",
+      "options": {
+        "test": "Test (efatura-test.uyumsoft.com.tr)",
+        "live": "Live (efatura.uyumsoft.com.tr)"
+      }
+    },
+    "username": {
+      "label": "Web-service user name",
+      "help": "The user Uyumsoft opens for the integration; it may differ from the portal login."
+    },
+    "numbering": {
+      "label": "Invoice numbers",
+      "help": "With HostingOS numbering, reserve the series for HostingOS: nothing else may issue documents in it.",
+      "options": {
+        "uyumsoft": "Uyumsoft assigns the number",
+        "hostingos": "HostingOS assigns the number (series in the e-invoice settings)"
+      }
+    },
+    "notify_buyer": {
+      "label": "Uyumsoft e-mails the document to the buyer",
+      "help": "Off: only HostingOS e-mails the customer."
+    },
+    "internet_sale": {
+      "label": "Send internet-sale details with e-Arşiv documents",
+      "help": "Web address, payment method and payment date of invoices paid online."
+    },
+    "base_url": {
+      "label": "Service address (override)",
+      "help": "Leave empty to use the official address of the environment."
+    },
+    "timeout_secs": {
+      "label": "Request timeout (seconds)"
+    },
+    "password": {
+      "label": "Web-service password"
+    }
+  },
   "bank_transfer": {
     "account_holder": {
       "label": "Account holder (legal name)"
@@ -463,6 +502,10 @@
     "ceph_rgw": {
       "name": "Ceph Object Gateway (S3)",
       "description": "Opens one S3 account per service on a Ceph Object Gateway through its Admin Ops API. The access key must belong to a gateway user with the capabilities users=* and buckets=read."
+    },
+    "uyumsoft": {
+      "name": "Uyumsoft (e-Fatura / e-Arşiv)",
+      "description": "Uyumsoft private integrator (SOAP web service). HostingOS builds the UBL-TR document, Uyumsoft signs and sends it. Ask Uyumsoft for a web-service user; start in the test environment and issue a few documents before switching to live."
     }
   },
   "ceph_rgw": {

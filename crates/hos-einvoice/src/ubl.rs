@@ -54,6 +54,16 @@ fn plain(d: Decimal) -> String {
 /// Checks `req` against the rules HostingOS can verify offline. `today`
 /// is the current date in Türkiye (issue dates may not be in the future).
 pub fn check(req: &EDocumentRequest, today: NaiveDate) -> Result<(), UblError> {
+    check_numbering(req, today, true)
+}
+
+/// [`check`]; with `numbered` off a missing number is accepted (the
+/// integrator assigns it), a number that is present must still be legal.
+fn check_numbering(
+    req: &EDocumentRequest,
+    today: NaiveDate,
+    numbered: bool,
+) -> Result<(), UblError> {
     let mut errors = Vec::new();
     let mut err = |m: &str| errors.push(m.to_owned());
     let cur = req.currency;
@@ -68,7 +78,8 @@ pub fn check(req: &EDocumentRequest, today: NaiveDate) -> Result<(), UblError> {
             }
         }
         Some(_) => err("the number must match AAA + year + 9 digits"),
-        None => err("a document number is required"),
+        None if numbered => err("a document number is required"),
+        None => {}
     }
     if req.issue_date > today {
         err("the issue date is in the future");
@@ -355,6 +366,17 @@ fn payment_means_code(m: PaymentMethod) -> &'static str {
 /// Builds the UBL-TR XML of `req` after [`check`]ing it.
 pub fn to_xml(req: &EDocumentRequest, today: NaiveDate) -> Result<String, UblError> {
     check(req, today)?;
+    Ok(write(req))
+}
+
+/// [`to_xml`] for integrators that number the document themselves: without
+/// a number `cbc:ID` is written empty.
+pub fn to_xml_unnumbered(req: &EDocumentRequest, today: NaiveDate) -> Result<String, UblError> {
+    check_numbering(req, today, false)?;
+    Ok(write(req))
+}
+
+fn write(req: &EDocumentRequest) -> String {
     let cur = req.currency;
     let code = cur.as_str();
     let cur_attr = [("currencyID", code)];
@@ -552,7 +574,7 @@ pub fn to_xml(req: &EDocumentRequest, today: NaiveDate) -> Result<String, UblErr
             .close();
         w.close();
     }
-    Ok(w.finish())
+    w.finish()
 }
 
 fn withholding_subtotal(

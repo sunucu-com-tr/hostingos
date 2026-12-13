@@ -431,6 +431,45 @@
       "help": "Nilvera portalında (API Tanımları) oluşturulur; test ve canlı ortamın anahtarları ayrıdır."
     }
   },
+  "uyumsoft": {
+    "environment": {
+      "label": "Ortam",
+      "options": {
+        "test": "Test (efatura-test.uyumsoft.com.tr)",
+        "live": "Canlı (efatura.uyumsoft.com.tr)"
+      }
+    },
+    "username": {
+      "label": "Web servis kullanıcı adı",
+      "help": "Uyumsoft'un entegrasyon için açtığı kullanıcı; portal girişinden farklı olabilir."
+    },
+    "numbering": {
+      "label": "Fatura numarası",
+      "help": "Numarayı HostingOS verecekse seriyi yalnız HostingOS'a ayırın: aynı seriden başka hiçbir yerden belge kesilmemelidir.",
+      "options": {
+        "uyumsoft": "Numarayı Uyumsoft verir",
+        "hostingos": "Numarayı HostingOS verir (e-fatura ayarlarındaki seri)"
+      }
+    },
+    "notify_buyer": {
+      "label": "Belgeyi alıcıya Uyumsoft e-postalasın",
+      "help": "Kapalı: müşteriye yalnız HostingOS e-posta gönderir."
+    },
+    "internet_sale": {
+      "label": "e-Arşiv belgelerine internet satışı bilgisi eklensin",
+      "help": "Çevrim içi ödenen faturaların web adresi, ödeme şekli ve ödeme tarihi."
+    },
+    "base_url": {
+      "label": "Servis adresi (isteğe bağlı)",
+      "help": "Boş bırakın: seçilen ortamın resmi adresi kullanılır."
+    },
+    "timeout_secs": {
+      "label": "İstek zaman aşımı (saniye)"
+    },
+    "password": {
+      "label": "Web servis parolası"
+    }
+  },
   "bank_transfer": {
     "account_holder": {
       "label": "Alıcı (yasal unvan)"
@@ -463,6 +502,10 @@
     "ceph_rgw": {
       "name": "Ceph Object Gateway (S3)",
       "description": "Her hizmet için Ceph Object Gateway üzerinde, Admin Ops API aracılığıyla bir S3 hesabı açar. Erişim anahtarı, users=* ve buckets=read yetkilerine sahip bir geçit kullanıcısına ait olmalıdır."
+    },
+    "uyumsoft": {
+      "name": "Uyumsoft (e-Fatura / e-Arşiv)",
+      "description": "Uyumsoft özel entegratörü (web servis). Belgeyi HostingOS hazırlar, Uyumsoft imzalayıp gönderir. Uyumsoft'tan bir web servis kullanıcısı isteyin; önce test ortamında birkaç belge kesip kontrol edin, sonra canlıya geçin."
     }
   },
   "ceph_rgw": {

@@ -116,6 +116,8 @@ pub mod kinds {
     pub const PARASUT: &str = "parasut";
     /// Nilvera (`einvoice`).
     pub const NILVERA: &str = "nilvera";
+    /// Uyumsoft (`einvoice`).
+    pub const UYUMSOFT: &str = "uyumsoft";
 }
 
 // ---------------------------------------------------------------------------

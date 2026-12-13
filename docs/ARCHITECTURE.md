@@ -43,7 +43,7 @@ crates/
   hos-storage/              # ObjectStorage impl: ceph object gateway (S3, Admin Ops API)
   hos-domains/              # DomainRegistrar impl: resellerclub, namecheap, openprovider + RDAP/WHOIS
   hos-payments/             # PaymentGateway impl: stripe, iyzico, paytr, paypal, banka havalesi
-  hos-einvoice/             # EInvoiceProvider impl: paraşüt, nilvera (+ UBL-TR 2.1, VKN/TCKN) — docs/EINVOICE.md
+  hos-einvoice/             # EInvoiceProvider impl: paraşüt, nilvera, uyumsoft (+ UBL-TR 2.1, VKN/TCKN) — docs/EINVOICE.md
   hos-pdf/                  # fatura PDF'i (krilla, gömülü OFL font); DB'ye dokunmaz
   hos-billing/              # sipariş → fatura → ödeme → provizyon iş kuralları, vergi, kupon, kredi
   hos-seo/                  # SEO/GEO/AI: meta, JSON-LD, sitemap, robots, llms.txt, IndexNow, AI içerik (Claude API)
