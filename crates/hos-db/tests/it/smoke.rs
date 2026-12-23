@@ -1595,6 +1595,43 @@ async fn identity_support_content_and_system_runs() {
     .unwrap();
     assert!(!new);
     assert_eq!(again.id, hook.id);
+    // Delivered several times at the same instant: every delivery gets the
+    // one stored row, exactly one of them as new.
+    for round in 0..40 {
+        let key = format!("evt_race_{round}");
+        let mut tasks = Vec::new();
+        for _ in 0..8 {
+            let (pool, key) = (pool.clone(), key.clone());
+            tasks.push(tokio::spawn(async move {
+                webhooks::record_incoming(
+                    &pool,
+                    tid,
+                    integration,
+                    &key,
+                    Some("payment"),
+                    &json!({}),
+                    &json!({}),
+                    true,
+                )
+                .await
+            }));
+        }
+        let mut fresh = 0;
+        let mut ids = std::collections::HashSet::new();
+        for task in tasks {
+            let (row, new) = task.await.unwrap().expect("concurrent delivery");
+            fresh += usize::from(new);
+            ids.insert(row.id);
+        }
+        assert_eq!((fresh, ids.len()), (1, 1));
+    }
+    sqlx::query(
+        "delete from webhooks_in where tenant_id = $1 and external_event_id like 'evt_race_%'",
+    )
+    .bind(tid)
+    .execute(&pool)
+    .await
+    .unwrap();
     assert_eq!(
         webhooks::pending_webhooks(&pool, tid, 5, 10)
             .await

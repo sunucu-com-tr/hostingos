@@ -36,10 +36,11 @@ struct WebhookInFlag {
 
 /// Stores an incoming event; idempotent on `(integration_id, external_event_id)`.
 /// Returns `(row, is_new)` — when `is_new` is false the event was seen before
-/// and must not be processed again (check `row.status`).
+/// and must not be processed again (check `row.status`). Takes the pool: two
+/// statements may be needed when the same event arrives twice at once.
 #[allow(clippy::too_many_arguments)]
 pub async fn record_incoming(
-    db: impl PgExecutor<'_>,
+    db: &sqlx::PgPool,
     tenant_id: TenantId,
     integration_id: IntegrationId,
     external_event_id: &str,
@@ -70,9 +71,24 @@ pub async fn record_incoming(
     .bind(payload)
     .bind(headers)
     .bind(signature_valid)
+    .fetch_optional(db)
+    .await?;
+    if let Some(r) = r {
+        return Ok((r.row, r.is_new));
+    }
+    // The same event was being stored by another delivery at that instant:
+    // the insert waited for it and skipped, but the statement's snapshot
+    // predates that row. A new statement sees it.
+    let row = sqlx::query_as::<_, WebhookInRow>(
+        "select * from webhooks_in
+         where tenant_id = $1 and integration_id = $2 and external_event_id = $3",
+    )
+    .bind(tenant_id)
+    .bind(integration_id)
+    .bind(external_event_id)
     .fetch_one(db)
     .await?;
-    Ok((r.row, r.is_new))
+    Ok((row, false))
 }
 
 /// Stores a request that failed authentication (or carries none) as a row
