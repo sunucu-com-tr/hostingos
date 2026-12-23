@@ -311,6 +311,8 @@ with `HOS_DEBUG_MAIL=1` (development; never in production).
 
 * Database: `pg_dump --format=custom --no-owner "$DATABASE_URL_DIRECT" > hostingos-$(date +%F).dump`
   daily, keep several generations off-host; test a restore regularly.
+* Single-company installations: **Settings → Backup** in the admin panel
+  uploads a nightly dump to the owner's Google Drive (see `docs/INSTALL.md`).
 * `HOS_SECRET_KEY`: store it separately (password manager / KMS). A dump
   without the key restores everything except integration credentials and
   TOTP secrets.

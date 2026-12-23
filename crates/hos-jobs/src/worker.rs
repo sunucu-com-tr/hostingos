@@ -502,6 +502,7 @@ pub fn suggested_timeout(kind: &str) -> Duration {
         | "sync_tld_pricing"
         | "sync_usage"
         | "sync_search_console"
+        | "database_backup"
         | "cleanup" => Duration::from_secs(1800),
         _ => Duration::from_secs(300),
     }

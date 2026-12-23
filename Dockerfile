@@ -40,6 +40,10 @@
 ARG RUST_VERSION=1.100.0
 ARG RUST_IMAGE=lukemathwalker/cargo-chef:0.1.78-rust-1.100.0-bookworm@sha256:9573268a2a874efc1c755a0094a50c25988b2c6a0b7a520ddb7fd08d868d1c43
 ARG RUNTIME_IMAGE=debian:bookworm-slim@sha256:734a72b3d6142a71993b4bc580ca01d8ca687f77a2c422d96a961d3376b179bc
+# pg_dump for the database backup of the admin (Settings → Backup) comes
+# from the official PostgreSQL image of the same Debian release: version 17
+# dumps PostgreSQL 17 and older servers.
+ARG PG_CLIENT_IMAGE=postgres:17-bookworm@sha256:b05ed042e6779f57c6a9b67eb475035c254a7ac8b6dfb1280491aa5bd83da3b8
 
 # ---------------------------------------------------------------------------
 FROM ${RUST_IMAGE} AS chef
@@ -86,12 +90,22 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
 # Shared runtime base. ca-certificates: rustls verifies against the system
 # store. No curl or shell tricks for the health check: the binary probes
 # itself (`hostingos healthcheck`).
+FROM ${PG_CLIENT_IMAGE} AS pg-client
+# One directory whatever the architecture (lib/x86_64-linux-gnu, lib/aarch64-linux-gnu).
+RUN mkdir /pg && cp /usr/lib/postgresql/17/bin/pg_dump /pg/ \
+ && cp -L /usr/lib/*-linux-gnu/libpq.so.5 /pg/
+
 FROM ${RUNTIME_IMAGE} AS runtime-base
+# libssl3 … zlib1g: what pg_dump and its libpq (copied below) link against.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates tzdata \
+      libssl3 libgssapi-krb5-2 libldap-2.5-0 liblz4-1 libzstd1 zlib1g \
  && rm -rf /var/lib/apt/lists/* \
  && groupadd --system --gid 10001 hostingos \
  && useradd --system --uid 10001 --gid hostingos --home-dir /app --shell /usr/sbin/nologin hostingos
+COPY --from=pg-client /pg/pg_dump /usr/local/bin/pg_dump
+COPY --from=pg-client /pg/libpq.so.5 /usr/local/lib/libpq.so.5
+RUN ldconfig && pg_dump --version
 WORKDIR /app
 # HOS_INSTALL_TYPE: the update console offers image pulls / the deploy
 # webhook, never an in-place binary swap.

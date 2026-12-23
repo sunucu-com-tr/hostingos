@@ -210,3 +210,125 @@ async fn multi_company_mode_is_unchanged() {
     );
     app.cleanup().await;
 }
+
+/// Settings → Backup: only where the database is the company's own; the
+/// OAuth client is stored sealed and the consent has to come back with the
+/// state that was handed out.
+#[tokio::test]
+async fn database_backup_connects_the_owners_google_drive() {
+    use hos_billing::backup::{CLIENT_SECRET_KEY, PENDING_KEY, TOKEN_KEY};
+    use hos_db::repo::platform;
+
+    // Several companies in one database: no backup page.
+    let Some(mut multi) = TestApp::new().await else {
+        return;
+    };
+    let email = format!("owner-{}@multi.test", uuid::Uuid::now_v7().simple());
+    staff_login(&mut multi, &email, "owner").await;
+    let r = multi.get("/admin/settings/backup").await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.body);
+
+    let Some(mut app) = TestApp::single().await else {
+        return;
+    };
+    let email = format!("owner-{}@single.test", uuid::Uuid::now_v7().simple());
+    staff_login(&mut app, &email, "owner").await;
+    let page = app.get("/admin/settings/backup").await;
+    assert_eq!(page.status, StatusCode::OK, "{}", page.body);
+    assert!(page.body.contains("/admin/settings/backup/callback"));
+    let csrf = page.csrf();
+
+    // Nothing to connect with.
+    let r = app
+        .post("/admin/settings/backup/connect", &[("csrf_token", &csrf)])
+        .await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER);
+    assert!(
+        r.location().ends_with("/admin/settings/backup"),
+        "{}",
+        r.location()
+    );
+
+    let r = app
+        .post(
+            "/admin/settings/backup/connect",
+            &[
+                ("csrf_token", &csrf),
+                ("client_id", "42-test.apps.googleusercontent.com"),
+                ("client_secret", "GOCSPX-not-a-real-secret"),
+            ],
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.body);
+    let consent = url::Url::parse(r.location()).expect("consent URL");
+    assert_eq!(consent.host_str(), Some("accounts.google.com"));
+    let param = |k: &str| {
+        consent
+            .query_pairs()
+            .find(|(n, _)| n == k)
+            .map(|(_, v)| v.into_owned())
+            .unwrap_or_default()
+    };
+    assert_eq!(param("access_type"), "offline");
+    assert_eq!(param("scope"), "https://www.googleapis.com/auth/drive.file");
+    assert!(param("redirect_uri").ends_with("/admin/settings/backup/callback"));
+    assert_eq!(param("state").len(), 48);
+
+    let stored = platform::get_settings(app.pool(), app.tenant_id, "backup.")
+        .await
+        .unwrap();
+    let secret = stored[CLIENT_SECRET_KEY].as_str().unwrap();
+    assert!(!secret.contains("GOCSPX"), "the secret is stored sealed");
+    assert_eq!(
+        stored[PENDING_KEY]["state"].as_str().unwrap(),
+        param("state")
+    );
+
+    // A consent with another state connects nothing and uses the attempt up.
+    let r = app
+        .get("/admin/settings/backup/callback?state=forged&code=4/abc")
+        .await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.body);
+    let stored = platform::get_settings(app.pool(), app.tenant_id, "backup.")
+        .await
+        .unwrap();
+    assert!(!stored.contains_key(TOKEN_KEY));
+    assert!(!stored.contains_key(PENDING_KEY));
+
+    // The schedule is validated and stored.
+    let r = app
+        .post(
+            "/admin/settings/backup",
+            &[("csrf_token", &csrf), ("enabled", "1"), ("keep", "0")],
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER);
+    let r = app
+        .post(
+            "/admin/settings/backup",
+            &[("csrf_token", &csrf), ("enabled", "1"), ("keep", "7")],
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER);
+    let status = app
+        .state
+        .billing
+        .backup_status(app.tenant_id)
+        .await
+        .unwrap();
+    assert!(status.enabled && status.keep == 7 && !status.connected());
+
+    // No backup without a connection.
+    let r = app
+        .post("/admin/settings/backup/run", &[("csrf_token", &csrf)])
+        .await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER);
+    let jobs: i64 = sqlx::query_scalar(
+        "select count(*) from jobs where tenant_id = $1 and kind = 'database_backup'",
+    )
+    .bind(app.tenant_id.as_uuid())
+    .fetch_one(app.pool())
+    .await
+    .unwrap();
+    assert_eq!(jobs, 0);
+}

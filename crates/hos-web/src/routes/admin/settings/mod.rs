@@ -13,6 +13,7 @@
 //! | E-mail | `/admin/settings/email` | `branding.email_from_*`, `mail.reply_to`, `email_templates`, see [`email`] |
 //! | Security | `/admin/settings/security` | `security.*`, see [`security`] |
 //! | Registration | `/admin/settings/registration` | `auth.*` |
+//! | Backup | `/admin/settings/backup` | `backup.*`, single-company installations only, see [`backup`] |
 //!
 //! The key/value tabs share one generic form ([`Def`] → [`FieldView`],
 //! `templates/admin/settings/form.html`): values are validated per kind,
@@ -21,6 +22,7 @@
 
 pub mod appearance;
 pub mod automation;
+pub mod backup;
 pub mod domains;
 pub mod einvoice;
 pub mod email;
@@ -73,6 +75,7 @@ pub(super) fn routes() -> Router<AppState> {
         .merge(automation::routes())
         .merge(email::routes())
         .merge(einvoice::routes())
+        .merge(backup::routes())
 }
 
 // ---------------------------------------------------------------------------
@@ -122,9 +125,14 @@ pub(crate) fn tabs(ctx: &PageCtx) -> Vec<NavItem> {
         ),
     ];
     // Single-company mode: every host is the company; there are no
-    // domains to add or verify.
+    // domains to add or verify, and the database is the company's own to
+    // back up.
     if ctx.single_company() {
         list.retain(|(_, href)| href != "/admin/settings/domains");
+        list.push((
+            "admin_settings.tabs.backup",
+            "/admin/settings/backup".into(),
+        ));
     }
     common::tabs(ctx, &list)
 }

@@ -320,7 +320,12 @@
     "traffic_delete": "Deleted the visit data",
     "traffic_search_console_connect": "Connected Search Console",
     "traffic_search_console_disconnect": "Disconnected Search Console",
-    "traffic_settings": "Updated the traffic settings"
+    "traffic_settings": "Updated the traffic settings",
+    "settings_backup_schedule": "Updated the backup settings",
+    "settings_backup_connect_start": "Started the Google Drive connection",
+    "settings_backup_connect": "Connected Google Drive for backups",
+    "settings_backup_disconnect": "Removed the Google Drive backup connection",
+    "settings_backup_run": "Started a database backup by hand"
   },
   "billing": {
     "attempt_awaiting_transfer": "Awaiting transfer",

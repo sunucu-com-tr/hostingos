@@ -538,6 +538,13 @@ section 5).
   pg_dump --format=custom --no-owner "$DATABASE_URL_DIRECT" > hostingos-$(date +%F).dump
   ```
 
+  A single-company installation can also do this from the admin panel:
+  **Settings → Backup** connects a Google Drive account of your own
+  (OAuth client of your Google Cloud project, scope `drive.file`) and
+  uploads a dump every night, keeping the number of generations you
+  choose. The container image ships `pg_dump`; a bare-binary host needs
+  the PostgreSQL client package.
+
 - **`HOS_SECRET_KEY`.** Store it apart from the dumps, for example in a
   password manager. A dump restored without the key loses the integration
   credentials and two-factor secrets.

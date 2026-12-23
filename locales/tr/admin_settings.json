@@ -12,7 +12,8 @@
     "email": "E-posta",
     "security": "Güvenlik",
     "registration": "Kayıt",
-    "appearance": "Görünüm"
+    "appearance": "Görünüm",
+    "backup": "Yedekleme"
   },
   "errors": {
     "range": "{min} ile {max} arasında bir tam sayı girin.",
@@ -236,7 +237,8 @@
       "einvoice_sweep": "e-Fatura taraması",
       "exchange_rates": "Döviz kurları",
       "sync_search_console": "Search Console içe aktarma",
-      "cleanup": "Temizlik"
+      "cleanup": "Temizlik",
+      "database_backup": "Veritabanı yedeği"
     },
     "help": {
       "daily_automation": "Yenileme faturaları, hatırlatmalar, gecikme bedelleri, askıya alma ve sonlandırmalar.",
@@ -246,7 +248,8 @@
       "einvoice_sweep": "Bekleyen e-Fatura / e-Arşiv belgelerini düzenler, durumlarını sorgular ve iadeleri işler.",
       "exchange_rates": "Otomatik kurlu para birimlerinin TCMB döviz satış kurunu kontrol eder ve bu para birimlerindeki ödenmemiş faturaların tutarlarını günceller.",
       "sync_search_console": "Bağlıysa Google Search Console'dan son günlerin arama sorgularını, tıklamalarını ve sıralamalarını alır.",
-      "cleanup": "Süresi dolan oturumları ve eski iş kayıtlarını siler."
+      "cleanup": "Süresi dolan oturumları ve eski iş kayıtlarını siler.",
+      "database_backup": "Yedekleme açıksa veritabanının yedeğini alır ve bağlı Google Drive hesabına yükler."
     },
     "scope_title": "Günlük otomasyonun kapsamı",
     "scope_lead": "Fatura kesme, hatırlatma, gecikme bedeli, askıya alma ve sonlandırma hangi ürün gruplarına uygulansın?",
@@ -736,5 +739,58 @@
       "font": "Listeden bir yazı tipi seçin.",
       "choice": "Listeden bir seçenek seçin."
     }
+  },
+  "backup": {
+    "lead": "Veritabanının yedeği her gece alınır ve kendi Google Drive hesabınıza yüklenir. Sunucuya bir şey olursa verileriniz Drive'da durur.",
+    "no_pg_dump": "Bu sunucuda pg_dump aracı kurulu değil; yedek alınamaz. Güncel HostingOS imajında hazır gelir; kendi kurulumunuzda PostgreSQL istemci paketini kurun.",
+    "status_title": "Durum",
+    "account": "Google hesabı",
+    "folder": "Klasör",
+    "folder_name": "HostingOS yedekleri",
+    "last_run": "Son yedek",
+    "never": "Henüz yedek alınmadı.",
+    "ok": "Başarılı",
+    "error": "Başarısız",
+    "run_now": "Şimdi yedekle",
+    "queued": "Yedekleme başlatıldı; birkaç dakika içinde bu sayfada görünür.",
+    "disconnect": "Bağlantıyı kaldır",
+    "disconnect_confirm": "Google Drive bağlantısı kaldırılsın mı? Gece yedekleri durur; Drive'daki dosyalar silinmez.",
+    "disconnected": "Google Drive bağlantısı kaldırıldı.",
+    "schedule_title": "Otomatik yedekleme",
+    "schedule_lead": "Yedeğin saati Otomasyon sekmesindeki \"Veritabanı yedeği\" görevinden değiştirilir.",
+    "enabled": "Her gece yedek al",
+    "keep": "Saklanacak yedek sayısı",
+    "keep_hint": "Bu sayıdan eski yedekler Drive'dan silinir (1–{max}).",
+    "keep_invalid": "Saklanacak yedek sayısı 1 ile {max} arasında olmalı.",
+    "saved": "Yedekleme ayarları kaydedildi.",
+    "files_title": "Drive'daki yedekler",
+    "no_files": "Klasörde henüz yedek yok.",
+    "file": "Dosya",
+    "size": "Boyut",
+    "created": "Tarih",
+    "connect_title": "Google Drive bağlantısı",
+    "connect_lead": "Yedekler sizin Google hesabınıza gider. Bunun için Google Cloud'da kendinize ait küçük bir uygulama tanımlarsınız; bir kez yapılır.",
+    "step1": "console.cloud.google.com adresinde bir proje açın (ya da var olanı seçin) ve \"Google Drive API\"yi etkinleştirin.",
+    "step2": "\"OAuth izin ekranı\"nı doldurun: kullanıcı türü \"Harici\", ardından uygulamayı \"Yayınla\" (üretim) durumuna getirin. Deneme durumunda bırakılırsa bağlantı 7 gün sonra kopar.",
+    "step3": "\"Kimlik bilgileri\" → \"Kimlik bilgisi oluştur\" → \"OAuth istemci kimliği\" → uygulama türü \"Web uygulaması\".",
+    "step4": "\"Yetkilendirilmiş yönlendirme URI'leri\" alanına aşağıdaki adresi aynen yapıştırın ve kaydedin.",
+    "step5": "Verilen istemci kimliğini ve istemci gizli anahtarını aşağıya girip \"Google ile bağlan\"a basın; açılan Google sayfasında yedeklerin gideceği hesabı seçin.",
+    "redirect_uri": "Yönlendirme adresi",
+    "client_id": "İstemci kimliği (Client ID)",
+    "client_secret": "İstemci gizli anahtarı (Client secret)",
+    "client_secret_keep": "Boş bırakırsanız kayıtlı anahtar kullanılır.",
+    "client_id_required": "İstemci kimliğini girin.",
+    "client_secret_required": "İstemci gizli anahtarını girin.",
+    "connect": "Google ile bağlan",
+    "reconnect": "Yeniden bağlan",
+    "connected_flash": "Google Drive bağlandı. İlk yedeği \"Şimdi yedekle\" ile alabilirsiniz.",
+    "consent_refused": "Google izni verilmedi; bağlantı kurulmadı.",
+    "about_title": "Nasıl çalışır?",
+    "about_1": "Uygulama yalnızca kendi oluşturduğu \"HostingOS yedekleri\" klasörünü ve içindeki dosyaları görür; Drive'ınızdaki diğer dosyalara erişemez.",
+    "about_2": "Yedek alınamazsa panelde bildirim görürsünüz.",
+    "about_3": "Yedek dosyası müşteri bilgilerini içerir. Drive hesabınızı iki adımlı doğrulamayla koruyun ve klasörü kimseyle paylaşmayın.",
+    "restore_title": "Geri yükleme",
+    "restore_1": "Dosyalar PostgreSQL'in pg_restore aracıyla geri yüklenir (özel biçimli döküm).",
+    "restore_2": "Kayıtlı entegrasyon şifreleri sunucunun şifreleme anahtarıyla (HOS_SECRET_KEY) korunur ve yedekte şifreli durur. Bu anahtarı ayrıca, güvenli bir yerde saklayın; anahtar olmadan o şifreler açılamaz."
   }
 }

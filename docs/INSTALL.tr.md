@@ -586,6 +586,13 @@ asla açmayın.
   pg_dump --format=custom --no-owner "$DATABASE_URL_DIRECT" > hostingos-$(date +%F).dump
   ```
 
+  Tek şirketli kurulumda bu iş yönetim panelinden de yapılır:
+  **Ayarlar → Yedekleme** kendi Google Drive hesabınızı bağlar (Google
+  Cloud projenizin OAuth istemcisi, `drive.file` kapsamı) ve her gece bir
+  yedek yükler; seçtiğiniz sayıda kuşak saklanır. Konteyner imajında
+  `pg_dump` hazır gelir; binary kurulumunda PostgreSQL istemci paketi
+  gerekir.
+
 - **`HOS_SECRET_KEY`.** Yedeklerden ayrı bir yerde, örneğin bir parola
   yöneticisinde saklayın. Anahtar olmadan geri yüklenen bir yedekte
   entegrasyon kimlik bilgileri ve iki adımlı doğrulama anahtarları

@@ -320,7 +320,12 @@
     "traffic_delete": "Ziyaret verisini sildi",
     "traffic_search_console_connect": "Search Console'u bağladı",
     "traffic_search_console_disconnect": "Search Console bağlantısını kaldırdı",
-    "traffic_settings": "Trafik ayarlarını güncelledi"
+    "traffic_settings": "Trafik ayarlarını güncelledi",
+    "settings_backup_schedule": "Yedekleme ayarlarını güncelledi",
+    "settings_backup_connect_start": "Google Drive bağlantısını başlattı",
+    "settings_backup_connect": "Yedekleme için Google Drive bağladı",
+    "settings_backup_disconnect": "Yedekleme Google Drive bağlantısını kaldırdı",
+    "settings_backup_run": "Veritabanı yedeğini elle başlattı"
   },
   "billing": {
     "attempt_awaiting_transfer": "Havale bekleniyor",

@@ -26,6 +26,7 @@
 
 pub mod affiliates;
 pub mod automation;
+pub mod backup;
 pub mod checkout;
 pub mod clock;
 pub mod context;

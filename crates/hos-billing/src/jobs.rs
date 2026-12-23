@@ -91,6 +91,9 @@ hos_core::string_enum! {
         /// Import the recent days from Google Search Console
         /// ([`TenantPayload`]; skipped without a connection).
         SyncSearchConsole => "sync_search_console",
+        /// Dump the database and upload it to the connected Google Drive
+        /// ([`TenantPayload`]; skipped while the backup is off).
+        DatabaseBackup => "database_backup",
     }
 }
 
@@ -116,9 +119,10 @@ impl JobKind {
             | Self::Cleanup => queues::MAINTENANCE,
             Self::SeoIndexnowPing | Self::AiGeneration => queues::DEFAULT,
             Self::EinvoiceProcess => queues::NOTIFICATIONS,
-            Self::EinvoiceSweep | Self::ExchangeRates | Self::SyncSearchConsole => {
-                queues::MAINTENANCE
-            }
+            Self::EinvoiceSweep
+            | Self::ExchangeRates
+            | Self::SyncSearchConsole
+            | Self::DatabaseBackup => queues::MAINTENANCE,
         }
     }
 
@@ -130,7 +134,7 @@ impl JobKind {
             Self::SendEmail => 8,
             Self::DailyAutomation | Self::Cleanup | Self::EinvoiceSweep | Self::ExchangeRates => 3,
             Self::EinvoiceProcess => 8,
-            Self::AiGeneration => 2,
+            Self::AiGeneration | Self::DatabaseBackup => 2,
             _ => 5,
         }
     }

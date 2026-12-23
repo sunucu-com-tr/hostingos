@@ -116,6 +116,13 @@ pub const TENANT_TASKS: &[DefaultTask] = &[
         kind: JobKind::SyncSearchConsole,
         cron: "0 40 5 * * *",
     },
+    // Nightly database dump to the owner's Google Drive; a company that has
+    // not connected one (or switched the backup off) is skipped.
+    DefaultTask {
+        name: "database_backup",
+        kind: JobKind::DatabaseBackup,
+        cron: "0 30 3 * * *",
+    },
 ];
 
 /// Platform-wide tasks (UTC).

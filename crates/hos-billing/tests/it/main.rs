@@ -6,6 +6,7 @@
 //! made `target/` grow by gigabytes. Run one group with
 //! `cargo test -p hos-billing --test it <module>::`.
 
+mod backup;
 mod card_setup;
 mod common;
 mod einvoice;

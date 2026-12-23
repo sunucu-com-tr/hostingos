@@ -12,7 +12,8 @@
     "email": "E-mail",
     "security": "Security",
     "registration": "Registration",
-    "appearance": "Appearance"
+    "appearance": "Appearance",
+    "backup": "Backup"
   },
   "errors": {
     "range": "Enter a whole number between {min} and {max}.",
@@ -236,7 +237,8 @@
       "einvoice_sweep": "e-Invoice sweep",
       "exchange_rates": "Exchange rates",
       "sync_search_console": "Search Console import",
-      "cleanup": "Clean-up"
+      "cleanup": "Clean-up",
+      "database_backup": "Database backup"
     },
     "help": {
       "daily_automation": "Renewal invoices, reminders, late fees, suspensions and terminations.",
@@ -246,7 +248,8 @@
       "einvoice_sweep": "Issues pending e-Fatura / e-Arşiv documents, polls their status and handles refunds.",
       "exchange_rates": "Checks the Central Bank of Türkiye selling rates (döviz satış) of the automatic currencies and updates the amounts of unpaid invoices in those currencies.",
       "sync_search_console": "Reads the recent search queries, clicks and positions from Google Search Console, when it is connected.",
-      "cleanup": "Removes expired sessions and old job records."
+      "cleanup": "Removes expired sessions and old job records.",
+      "database_backup": "When the backup is on, dumps the database and uploads it to the connected Google Drive account."
     },
     "scope_title": "Scope of the daily automation",
     "scope_lead": "Which product groups do invoicing, reminders, late fees, suspension and termination apply to?",
@@ -736,5 +739,58 @@
       "font": "Choose a font from the list.",
       "choice": "Choose an option from the list."
     }
+  },
+  "backup": {
+    "lead": "The database is backed up every night and uploaded to your own Google Drive account. If something happens to the server, your data is still in the Drive.",
+    "no_pg_dump": "The pg_dump tool is not installed on this server, so no backup can be made. The current HostingOS image ships it; on your own installation install the PostgreSQL client package.",
+    "status_title": "Status",
+    "account": "Google account",
+    "folder": "Folder",
+    "folder_name": "HostingOS yedekleri",
+    "last_run": "Last backup",
+    "never": "No backup has been made yet.",
+    "ok": "Succeeded",
+    "error": "Failed",
+    "run_now": "Back up now",
+    "queued": "The backup has been started; it appears on this page within a few minutes.",
+    "disconnect": "Disconnect",
+    "disconnect_confirm": "Remove the Google Drive connection? The nightly backups stop; the files in the Drive are not deleted.",
+    "disconnected": "The Google Drive connection has been removed.",
+    "schedule_title": "Automatic backup",
+    "schedule_lead": "The time of the backup is changed in the \"Database backup\" task of the Automation tab.",
+    "enabled": "Back up every night",
+    "keep": "Backups kept",
+    "keep_hint": "Older backups are deleted from the Drive (1–{max}).",
+    "keep_invalid": "The number of backups kept must be between 1 and {max}.",
+    "saved": "The backup settings have been saved.",
+    "files_title": "Backups in the Drive",
+    "no_files": "There is no backup in the folder yet.",
+    "file": "File",
+    "size": "Size",
+    "created": "Date",
+    "connect_title": "Google Drive connection",
+    "connect_lead": "The backups go to your own Google account. For that you define a small application of your own in Google Cloud; this is done once.",
+    "step1": "Open a project at console.cloud.google.com (or pick an existing one) and enable the \"Google Drive API\".",
+    "step2": "Fill in the \"OAuth consent screen\": user type \"External\", then publish the app (\"In production\"). Left in testing, the connection breaks after 7 days.",
+    "step3": "\"Credentials\" → \"Create credentials\" → \"OAuth client ID\" → application type \"Web application\".",
+    "step4": "Paste the address below, unchanged, into \"Authorised redirect URIs\" and save.",
+    "step5": "Enter the client ID and the client secret you are given below and press \"Connect with Google\"; on Google's page pick the account the backups should go to.",
+    "redirect_uri": "Redirect address",
+    "client_id": "Client ID",
+    "client_secret": "Client secret",
+    "client_secret_keep": "Leave empty to use the stored secret.",
+    "client_id_required": "Enter the client ID.",
+    "client_secret_required": "Enter the client secret.",
+    "connect": "Connect with Google",
+    "reconnect": "Connect again",
+    "connected_flash": "Google Drive is connected. Make the first backup with \"Back up now\".",
+    "consent_refused": "Google permission was not given; nothing was connected.",
+    "about_title": "How does it work?",
+    "about_1": "The application sees only the \"HostingOS yedekleri\" folder it created and the files in it; it cannot reach the other files in your Drive.",
+    "about_2": "If a backup fails you get a notification in the panel.",
+    "about_3": "The backup file holds customer data. Protect the Drive account with two-step verification and do not share the folder.",
+    "restore_title": "Restoring",
+    "restore_1": "The files are restored with PostgreSQL's pg_restore tool (custom-format dump).",
+    "restore_2": "Stored integration passwords are protected with the server's encryption key (HOS_SECRET_KEY) and stay encrypted in the backup. Keep that key separately, in a safe place; without it those passwords cannot be opened."
   }
 }
