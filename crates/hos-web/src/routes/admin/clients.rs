@@ -55,6 +55,7 @@ pub(super) fn routes() -> Router<AppState> {
         .route("/admin/clients/{id}", get(show))
         .route("/admin/clients/{id}/edit", get(edit_form).post(update))
         .route("/admin/clients/{id}/status", post(set_status))
+        .route("/admin/clients/{id}/delete", post(delete))
         .route("/admin/clients/{id}/credit", post(credit))
         .route("/admin/clients/{id}/notes", get(notes_tab).post(add_note))
         .route("/admin/clients/{id}/notes/{note}/delete", post(delete_note))
@@ -687,6 +688,7 @@ struct ShowPage {
     activity: Vec<Activity>,
     base: String,
     statuses: Vec<(String, String)>,
+    del: clients::ClientDeleteSummary,
 }
 crate::page!(ShowPage);
 
@@ -803,7 +805,9 @@ async fn detail(
             })
             .collect::<Vec<_>>(),
     );
+    let del = clients::client_delete_summary(pool, tenant.id, c.id).await?;
     let mut page = ShowPage {
+        del,
         ctx: ctx.clone(),
         c: c.clone(),
         tab: tab.clone(),
@@ -992,6 +996,58 @@ async fn set_status(
         .await?;
     }
     Ok(done(&ctx, &back, "admin.common.saved"))
+}
+
+/// Deletes a client with its whole history. Refused while it has a live
+/// service or domain, or a real e-document.
+async fn delete(
+    State(state): State<AppState>,
+    tenant: Tenant,
+    RequirePermission { .. }: RequirePermission<perm::ClientsManage>,
+    au: Audit,
+    Path(id): Path<Uuid>,
+    ctx: PageCtx,
+    f: FormData,
+) -> AppResult<Response> {
+    let c = load(&state, &tenant, id.into()).await?;
+    let back = format!("/admin/clients/{}", c.id);
+    if !f.flag("confirm") {
+        return Ok(failed(
+            &ctx,
+            &back,
+            ctx.t("admin.clients.delete_confirm_required"),
+        ));
+    }
+    let summary = clients::client_delete_summary(&state.pool, tenant.id, c.id).await?;
+    if !summary.deletable() {
+        return Ok(failed(&ctx, &back, ctx.t("admin.clients.delete_blocked")));
+    }
+    let mut conn = state.pool.acquire().await?;
+    let result = clients::delete_client(&mut conn, tenant.id, c.id).await;
+    drop(conn);
+    match result {
+        Ok(removed) => {
+            au.log(
+                &state,
+                "client.delete",
+                Some(("client", c.id.into())),
+                json!({
+                    "name": c.display_name(),
+                    "email": c.email,
+                    "services": removed.services,
+                    "domains": removed.domains,
+                    "orders": removed.orders,
+                    "invoices": removed.invoices,
+                    "paid_invoices": removed.paid_invoices,
+                    "transactions": removed.transactions,
+                    "tickets": removed.tickets,
+                }),
+            )
+            .await?;
+            Ok(done(&ctx, "/admin/clients", "admin.clients.deleted"))
+        }
+        Err(e) => common::outcome(&ctx, &back, Err::<(), _>(e), "admin.clients.deleted"),
+    }
 }
 
 fn client_input(c: &ClientRow) -> ClientInput {

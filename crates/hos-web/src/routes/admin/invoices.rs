@@ -44,7 +44,9 @@ pub(super) fn routes() -> Router<AppState> {
             "/admin/invoices/{id}/items/{item}/delete",
             post(remove_item),
         )
+        .route("/admin/invoices/{id}/items/{item}/edit", post(edit_item))
         .route("/admin/invoices/{id}/meta", post(update_meta))
+        .route("/admin/invoices/{id}/due", post(update_due))
         .route("/admin/invoices/{id}/publish", post(publish))
         .route("/admin/invoices/{id}/cancel", post(cancel))
         .route("/admin/invoices/{id}/payment", post(add_payment))
@@ -522,6 +524,94 @@ async fn remove_item(
         .await?;
     }
     common::outcome(&ctx, &back, result, "admin.common.deleted")
+}
+
+async fn edit_item(
+    State(state): State<AppState>,
+    tenant: Tenant,
+    RequirePermission { .. }: RequirePermission<perm::BillingManage>,
+    au: Audit,
+    Path((id, item)): Path<(Uuid, Uuid)>,
+    ctx: PageCtx,
+    f: FormData,
+) -> AppResult<Response> {
+    let detail = load(&state, &tenant, id.into()).await?;
+    let inv = detail.invoice;
+    let back = format!("/admin/invoices/{}", inv.id);
+    let item_id = InvoiceItemId::from(item);
+    let Some(before) = detail.items.iter().find(|it| it.id == item_id) else {
+        return Err(AppError::NotFound);
+    };
+    let description = f.text("description", 500);
+    let (Ok(Some(price)), Ok(qty)) = (f.decimal("unit_price"), f.decimal("quantity")) else {
+        return Ok(failed(&ctx, &back, ctx.t("admin.common.invalid_amount")));
+    };
+    if description.is_empty() {
+        return Ok(failed(&ctx, &back, ctx.t("admin.common.required")));
+    }
+    let quantity = qty.unwrap_or(Decimal::ONE);
+    if quantity <= Decimal::ZERO {
+        return Ok(failed(&ctx, &back, ctx.t("admin.common.invalid_amount")));
+    }
+    let taxable = f.flag("taxable");
+    let mut conn = state.pool.acquire().await?;
+    let result = invoices::update_invoice_item(
+        &mut conn,
+        tenant.id,
+        inv.id,
+        item_id,
+        &invoices::InvoiceItemEdit {
+            description: &description,
+            quantity,
+            unit_price: price,
+            taxable,
+        },
+    )
+    .await;
+    drop(conn);
+    if result.is_ok() {
+        au.log(
+            &state,
+            "invoice.item_update",
+            Some(("invoice", inv.id.into())),
+            json!({
+                "item": item,
+                "before": {"description": before.description, "unit_price": before.unit_price.to_string(), "quantity": before.quantity.to_string(), "taxable": before.taxable},
+                "after": {"description": description, "unit_price": price.to_string(), "quantity": quantity.to_string(), "taxable": taxable},
+            }),
+        )
+        .await?;
+    }
+    common::outcome(&ctx, &back, result, "admin.common.saved")
+}
+
+async fn update_due(
+    State(state): State<AppState>,
+    tenant: Tenant,
+    RequirePermission { .. }: RequirePermission<perm::BillingManage>,
+    au: Audit,
+    Path(id): Path<Uuid>,
+    ctx: PageCtx,
+    f: FormData,
+) -> AppResult<Response> {
+    let inv = load(&state, &tenant, id.into()).await?.invoice;
+    let back = format!("/admin/invoices/{}", inv.id);
+    let Ok(Some(due)) = f.date("due_date") else {
+        return Ok(failed(&ctx, &back, ctx.t("admin.common.required")));
+    };
+    let mut conn = state.pool.acquire().await?;
+    let result = invoices::update_invoice_due_date(&mut conn, tenant.id, inv.id, due).await;
+    drop(conn);
+    if result.is_ok() {
+        au.log(
+            &state,
+            "invoice.due_update",
+            Some(("invoice", inv.id.into())),
+            json!({"before": inv.due_date.to_string(), "after": due.to_string()}),
+        )
+        .await?;
+    }
+    common::outcome(&ctx, &back, result, "admin.common.saved")
 }
 
 async fn update_meta(

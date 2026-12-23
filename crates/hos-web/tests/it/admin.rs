@@ -1663,3 +1663,232 @@ async fn traffic_is_measured_and_reported() {
     assert_eq!(after.views, 2);
     app.cleanup().await;
 }
+
+/// A line of an open invoice can be rewritten (amount, description) and the
+/// due date moved; totals follow. A paid invoice refuses both.
+#[tokio::test]
+async fn invoice_line_and_due_date_can_be_edited() {
+    let Some(mut app) = TestApp::new().await else {
+        return;
+    };
+    let csrf = staff(&mut app, "billing").await;
+    let c = client(&app, "Düzeltilen").await;
+    let path = open_invoice(&mut app, &csrf, &c).await;
+    let id: InvoiceId = path
+        .rsplit('/')
+        .next()
+        .unwrap()
+        .parse::<uuid::Uuid>()
+        .unwrap()
+        .into();
+    let item = invoices::invoice_items(app.pool(), app.tenant_id, id)
+        .await
+        .unwrap()
+        .remove(0);
+    let page = app.get(&path).await;
+    assert!(page.body.contains(&format!("dlg-item-{}", item.id)));
+    let r = post(
+        &mut app,
+        &format!("{path}/items/{}/edit", item.id),
+        &csrf,
+        &[
+            ("description", "Danışmanlık (düzeltildi)"),
+            ("quantity", "2"),
+            ("unit_price", "125,50"),
+            ("taxable", "1"),
+        ],
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.body);
+    let item = invoices::invoice_items(app.pool(), app.tenant_id, id)
+        .await
+        .unwrap()
+        .remove(0);
+    assert_eq!(item.description, "Danışmanlık (düzeltildi)");
+    assert_eq!(item.amount, Decimal::new(25100, 2));
+    let inv = invoices::get_invoice(app.pool(), app.tenant_id, id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(inv.subtotal, Decimal::new(25100, 2));
+    assert_eq!(inv.balance, inv.total);
+
+    let r = post(
+        &mut app,
+        &format!("{path}/due"),
+        &csrf,
+        &[("due_date", "2026-12-31")],
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER);
+    let inv = invoices::get_invoice(app.pool(), app.tenant_id, id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(inv.due_date.to_string(), "2026-12-31");
+
+    // Paid: nothing changes any more.
+    let total = inv.balance.to_string();
+    let r = post(
+        &mut app,
+        &format!("{path}/payment"),
+        &csrf,
+        &[("amount", &total), ("method", "bank_transfer")],
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER);
+    post(
+        &mut app,
+        &format!("{path}/items/{}/edit", item.id),
+        &csrf,
+        &[
+            ("description", "Sonradan"),
+            ("quantity", "1"),
+            ("unit_price", "1"),
+        ],
+    )
+    .await;
+    post(
+        &mut app,
+        &format!("{path}/due"),
+        &csrf,
+        &[("due_date", "2027-01-31")],
+    )
+    .await;
+    let item = invoices::invoice_items(app.pool(), app.tenant_id, id)
+        .await
+        .unwrap()
+        .remove(0);
+    assert_eq!(item.description, "Danışmanlık (düzeltildi)");
+    let inv = invoices::get_invoice(app.pool(), app.tenant_id, id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(inv.status, InvoiceStatus::Paid);
+    assert_eq!(inv.due_date.to_string(), "2026-12-31");
+    app.cleanup().await;
+}
+
+/// A client is deleted with its invoices and payments once the box is
+/// ticked; without the tick nothing happens, and a client with a live
+/// service is refused.
+#[tokio::test]
+async fn client_can_be_deleted_with_its_history() {
+    let Some(mut app) = TestApp::new().await else {
+        return;
+    };
+    let csrf = staff(&mut app, "admin").await;
+    let c = client(&app, "Silinecek").await;
+    let path = open_invoice(&mut app, &csrf, &c).await;
+    let total: Decimal = sqlx::query_scalar("select balance from invoices where client_id = $1")
+        .bind(c.id)
+        .fetch_one(app.pool())
+        .await
+        .unwrap();
+    let r = post(
+        &mut app,
+        &format!("{path}/payment"),
+        &csrf,
+        &[("amount", &total.to_string()), ("method", "bank_transfer")],
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER);
+    let page = app.get(&format!("/admin/clients/{}", c.id)).await;
+    assert!(page.body.contains("dlg-delete"), "delete dialog is offered");
+
+    let r = post(
+        &mut app,
+        &format!("/admin/clients/{}/delete", c.id),
+        &csrf,
+        &[],
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER);
+    assert!(
+        clients::get_client(app.pool(), app.tenant_id, c.id)
+            .await
+            .unwrap()
+            .is_some(),
+        "not deleted without the confirmation"
+    );
+
+    let r = post(
+        &mut app,
+        &format!("/admin/clients/{}/delete", c.id),
+        &csrf,
+        &[("confirm", "1")],
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.body);
+    assert_eq!(r.location(), "/admin/clients");
+    assert!(
+        clients::get_client(app.pool(), app.tenant_id, c.id)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    let left: i64 = sqlx::query_scalar(
+        "select (select count(*) from invoices where client_id = $1)
+              + (select count(*) from transactions where client_id = $1)",
+    )
+    .bind(c.id)
+    .fetch_one(app.pool())
+    .await
+    .unwrap();
+    assert_eq!(left, 0);
+
+    // A live service blocks the deletion.
+    let product = catalog::create_product(
+        app.pool(),
+        app.tenant_id,
+        &catalog::ProductInput::new(
+            "silinmez-paket",
+            "Paket",
+            hos_core::domain::ProductType::SharedHosting,
+            None,
+        ),
+    )
+    .await
+    .unwrap();
+    let keep = client(&app, "Hizmetli Kalan").await;
+    services::create_service(
+        app.pool(),
+        app.tenant_id,
+        &services::NewService {
+            client_id: keep.id,
+            product_id: product.id,
+            order_id: None,
+            billing_cycle: BillingCycle::Monthly,
+            first_payment_amount: Decimal::TEN,
+            recurring_amount: Decimal::TEN,
+            currency: Currency::TRY,
+            quantity: 1,
+            registration_date: chrono::Utc::now().date_naive(),
+            next_due_date: None,
+            next_invoice_date: None,
+            integration_id: None,
+            domain: None,
+            username: None,
+            config_selections: json!({}),
+            custom_fields: json!({}),
+        },
+    )
+    .await
+    .expect("service");
+    let r = post(
+        &mut app,
+        &format!("/admin/clients/{}/delete", keep.id),
+        &csrf,
+        &[("confirm", "1")],
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER);
+    assert!(
+        clients::get_client(app.pool(), app.tenant_id, keep.id)
+            .await
+            .unwrap()
+            .is_some(),
+        "a client with a live service stays"
+    );
+    app.cleanup().await;
+}

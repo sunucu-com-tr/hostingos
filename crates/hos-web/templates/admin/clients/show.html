@@ -85,6 +85,7 @@
         <select class="select" id="gr" name="group_id"><option value="">—</option>{% for g in groups %}<option value="{{ g.id }}"{{ group_sel(g.id) }}>{{ g.name }}</option>{% endfor %}</select></div>
       <button class="btn btn--soft" type="submit">{{ t("common.actions.save") }}</button>
     </form>
+    <p class="mt-4"><button type="button" class="btn btn--danger btn--sm" data-dialog-open="dlg-delete">{{ icon("x") }}{{ t("admin.clients.delete") }}</button></p>
     {% endcall %}
     {%- endif %}
     {% call ui::card(t("admin.clients.logins")) %}
@@ -246,6 +247,38 @@
 </div>
 
 {%- if can("clients.manage") %}
+{% call ui::modal("dlg-delete", t("admin.clients.delete")) %}
+{%- if del.deletable() %}
+<form class="stack" method="post" action="{{ url(base ~ "/delete") }}">
+  {% call ui::csrf() %}{% endcall %}
+  <p>{{ tv("admin.clients.delete_intro", "name", c.display_name()) }}</p>
+  {%- if del.has_history() %}
+  <ul>
+    {%- if del.invoices > 0 %}<li>{{ t("admin.invoices.title") }}: <strong>{{ del.invoices }}</strong>{% if del.paid_invoices > 0 %} ({{ tv("admin.clients.delete_paid", "count", del.paid_invoices) }}){% endif %}</li>{% endif %}
+    {%- if del.transactions > 0 %}<li>{{ t("admin.transactions.title") }}: <strong>{{ del.transactions }}</strong></li>{% endif %}
+    {%- if del.orders > 0 %}<li>{{ t("admin.orders.title") }}: <strong>{{ del.orders }}</strong></li>{% endif %}
+    {%- if del.services > 0 %}<li>{{ t("admin.services.title") }}: <strong>{{ del.services }}</strong></li>{% endif %}
+    {%- if del.domains > 0 %}<li>{{ t("admin.domains.title") }}: <strong>{{ del.domains }}</strong></li>{% endif %}
+    {%- if del.tickets > 0 %}<li>{{ t("admin.clients.tab_tickets") }}: <strong>{{ del.tickets }}</strong></li>{% endif %}
+  </ul>
+  {%- if del.paid_invoices > 0 %}<p class="muted small">{{ t("admin.clients.delete_reports_hint") }}</p>{% endif %}
+  {%- endif %}
+  <label class="check"><input type="checkbox" name="confirm" value="1" required> <span>{{ t("admin.clients.delete_confirm") }}</span></label>
+  <div class="btn-row"><button class="btn btn--danger" type="submit">{{ t("admin.clients.delete") }}</button><button class="btn btn--ghost" type="button" data-dialog-close>{{ t("common.actions.cancel") }}</button></div>
+</form>
+{%- else %}
+<div class="stack">
+  <p>{{ t("admin.clients.delete_blocked") }}</p>
+  <ul>
+    {%- if del.live_services > 0 %}<li>{{ tv("admin.clients.delete_block_services", "count", del.live_services) }}</li>{% endif %}
+    {%- if del.live_domains > 0 %}<li>{{ tv("admin.clients.delete_block_domains", "count", del.live_domains) }}</li>{% endif %}
+    {%- if del.edocuments > 0 %}<li>{{ tv("admin.clients.delete_block_edocs", "count", del.edocuments) }}</li>{% endif %}
+  </ul>
+  <p class="muted small">{{ t("admin.clients.delete_blocked_hint") }}</p>
+  <div class="btn-row"><button class="btn btn--ghost" type="button" data-dialog-close>{{ t("common.actions.close") }}</button></div>
+</div>
+{%- endif %}
+{% endcall %}
 {% call ui::modal("dlg-email", t("admin.clients.send_email")) %}
 <form class="stack" method="post" action="{{ url(base ~ "/email") }}">
   {% call ui::csrf() %}{% endcall %}

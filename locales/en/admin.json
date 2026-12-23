@@ -619,7 +619,19 @@
     "tax_exempt": "Tax exempt",
     "tax_number": "Tax number",
     "tax_office": "Tax office",
-    "title": "Clients"
+    "title": "Clients",
+    "delete": "Delete client",
+    "deleted": "Client deleted.",
+    "delete_intro": "{name} and every record that belongs to it will be permanently deleted. This cannot be undone.",
+    "delete_paid": "{count} paid",
+    "delete_reports_hint": "Deleting paid invoices also lowers the amounts in past revenue reports.",
+    "delete_confirm": "I understand: permanently delete this client and all of its records.",
+    "delete_confirm_required": "Tick the confirmation box to delete.",
+    "delete_blocked": "This client cannot be deleted right now.",
+    "delete_block_services": "{count} service(s) are still open (terminate or cancel them first).",
+    "delete_block_domains": "{count} domain(s) are still registered or in progress.",
+    "delete_block_edocs": "{count} invoice(s) have an e-Invoice / e-Archive document; those are legal records.",
+    "delete_blocked_hint": "Instead of deleting, you can set the status to “Closed”: the records stay and the client cannot sign in."
   },
   "common": {
     "activate": "Activate",
@@ -1110,7 +1122,10 @@
     "bulk_cancel": "Cancel",
     "bulk_confirm": "Apply the chosen action to the selected invoices? Reminders and published invoices are e-mailed to the clients.",
     "transfer_code": "Bank transfer code",
-    "transfer_code_hint": "The customer writes this code in the transfer description; match incoming transfers by it (the admin search finds it too)."
+    "transfer_code_hint": "The customer writes this code in the transfer description; match incoming transfers by it (the admin search finds it too).",
+    "edit_item": "Edit line",
+    "edit_item_hint": "The amount is saved as typed, in this invoice's currency; the total and tax are recalculated. The service's price for later periods does not change.",
+    "edit_due": "Change due date"
   },
   "ip": {
     "address": "Address",

@@ -619,7 +619,19 @@
     "tax_exempt": "Vergiden muaf",
     "tax_number": "Vergi no",
     "tax_office": "Vergi dairesi",
-    "title": "Müşteriler"
+    "title": "Müşteriler",
+    "delete": "Müşteriyi sil",
+    "deleted": "Müşteri silindi.",
+    "delete_intro": "{name} ve ona ait bütün kayıtlar kalıcı olarak silinecek. Bu işlem geri alınamaz.",
+    "delete_paid": "{count} tanesi ödenmiş",
+    "delete_reports_hint": "Ödenmiş faturalar silinince geçmiş dönem gelir raporlarındaki tutarlar da düşer.",
+    "delete_confirm": "Anladım, bu müşteriyi ve bütün kayıtlarını kalıcı olarak sil.",
+    "delete_confirm_required": "Silmek için onay kutusunu işaretleyin.",
+    "delete_blocked": "Bu müşteri şu an silinemez.",
+    "delete_block_services": "{count} hizmeti hâlâ açık (önce sonlandırın ya da iptal edin).",
+    "delete_block_domains": "{count} alan adı hâlâ kayıtlı ya da işlemde.",
+    "delete_block_edocs": "{count} faturası için e-Fatura / e-Arşiv belgesi kesilmiş; bunlar yasal kayıttır.",
+    "delete_blocked_hint": "Müşteriyi silmek yerine durumunu “Kapalı” yapabilirsiniz; kayıtlar kalır, müşteri giriş yapamaz."
   },
   "common": {
     "activate": "Etkinleştir",
@@ -1110,7 +1122,10 @@
     "bulk_cancel": "İptal et",
     "bulk_confirm": "Seçilen işlem seçili faturalara uygulansın mı? Hatırlatmalar ve yayınlanan faturalar müşterilere e-postayla gönderilir.",
     "transfer_code": "Havale/EFT açıklama kodu",
-    "transfer_code_hint": "Müşteri havale açıklamasına bu kodu yazar; gelen havaleyi bu kodla eşleştirin (yönetim aramasında da bulunur)."
+    "transfer_code_hint": "Müşteri havale açıklamasına bu kodu yazar; gelen havaleyi bu kodla eşleştirin (yönetim aramasında da bulunur).",
+    "edit_item": "Kalemi düzenle",
+    "edit_item_hint": "Tutar bu faturanın para biriminde, yazdığınız gibi kaydedilir; toplam ve KDV yeniden hesaplanır. Hizmetin sonraki dönem fiyatı değişmez.",
+    "edit_due": "Son ödeme tarihini değiştir"
   },
   "ip": {
     "address": "Adres",

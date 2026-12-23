@@ -237,6 +237,139 @@ pub async fn set_client_status(
     Ok(res.rows_affected() == 1)
 }
 
+/// What deleting a client would remove, and what stands in the way.
+#[derive(Debug, Clone, Default, PartialEq, Eq, FromRow)]
+pub struct ClientDeleteSummary {
+    /// Services that are not terminated / cancelled (blocks deletion).
+    pub live_services: i64,
+    /// Domains that are still registered or in progress (blocks deletion).
+    pub live_domains: i64,
+    /// Real e-documents issued or in progress for the client's invoices
+    /// (blocks deletion: they are legal records).
+    pub edocuments: i64,
+    pub services: i64,
+    pub domains: i64,
+    pub orders: i64,
+    pub invoices: i64,
+    pub paid_invoices: i64,
+    pub transactions: i64,
+    pub tickets: i64,
+}
+
+impl ClientDeleteSummary {
+    /// Whether the client can be deleted.
+    pub fn deletable(&self) -> bool {
+        self.live_services == 0 && self.live_domains == 0 && self.edocuments == 0
+    }
+
+    /// Whether anything besides the profile would go.
+    pub fn has_history(&self) -> bool {
+        self.services
+            + self.domains
+            + self.orders
+            + self.invoices
+            + self.transactions
+            + self.tickets
+            > 0
+    }
+}
+
+/// Counts what [`delete_client`] would remove and what blocks it.
+pub async fn client_delete_summary(
+    db: impl PgExecutor<'_>,
+    tenant_id: TenantId,
+    id: ClientId,
+) -> DbResult<ClientDeleteSummary> {
+    Ok(sqlx::query_as::<_, ClientDeleteSummary>(
+        "select
+           (select count(*) from services where tenant_id = $1 and client_id = $2
+               and status not in ('terminated', 'cancelled')) as live_services,
+           (select count(*) from domains where tenant_id = $1 and client_id = $2
+               and status in ('pending', 'pending_registration', 'pending_transfer', 'active', 'grace', 'redemption')) as live_domains,
+           (select count(*) from einvoice_documents d join invoices i on i.tenant_id = d.tenant_id and i.id = d.invoice_id
+             where i.tenant_id = $1 and i.client_id = $2 and not d.is_test
+               and d.status in ('processing', 'issued')) as edocuments,
+           (select count(*) from services where tenant_id = $1 and client_id = $2) as services,
+           (select count(*) from domains where tenant_id = $1 and client_id = $2) as domains,
+           (select count(*) from orders where tenant_id = $1 and client_id = $2) as orders,
+           (select count(*) from invoices where tenant_id = $1 and client_id = $2) as invoices,
+           (select count(*) from invoices where tenant_id = $1 and client_id = $2 and status = 'paid') as paid_invoices,
+           (select count(*) from transactions where tenant_id = $1 and client_id = $2) as transactions,
+           (select count(*) from tickets where tenant_id = $1 and client_id = $2) as tickets",
+    )
+    .bind(tenant_id)
+    .bind(id)
+    .fetch_one(db)
+    .await?)
+}
+
+/// Deletes a client with everything that belongs to it: orders, invoices,
+/// payments, refunds, ended services and domains, tickets, notes, contacts,
+/// credit, and the login users that belong to no other client and are not
+/// staff. Refused (validation error) while the client has a live service or
+/// domain or a real e-document. Returns what was removed.
+pub async fn delete_client(
+    conn: &mut PgConnection,
+    tenant_id: TenantId,
+    id: ClientId,
+) -> DbResult<ClientDeleteSummary> {
+    let mut tx = conn.begin().await?;
+    let found: Option<ClientId> =
+        sqlx::query_scalar("select id from clients where tenant_id = $1 and id = $2 for update")
+            .bind(tenant_id)
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await?;
+    if found.is_none() {
+        return Err(crate::error::not_found("client", id));
+    }
+    let summary = client_delete_summary(&mut *tx, tenant_id, id).await?;
+    if !summary.deletable() {
+        return Err(hos_core::CoreError::validation(
+            "client has live services, domains or issued e-documents",
+        ));
+    }
+    let users: Vec<UserId> = sqlx::query_scalar(
+        "select cu.user_id from client_users cu
+          where cu.tenant_id = $1 and cu.client_id = $2
+            and not exists (select 1 from client_users o where o.user_id = cu.user_id and o.client_id <> cu.client_id)
+            and not exists (select 1 from user_roles r where r.user_id = cu.user_id)",
+    )
+    .bind(tenant_id)
+    .bind(id)
+    .fetch_all(&mut *tx)
+    .await?;
+    for table in [
+        "refunds",
+        "transactions",
+        "services",
+        "domains",
+        "orders",
+        "invoices",
+    ] {
+        sqlx::query(&format!(
+            "delete from {table} where tenant_id = $1 and client_id = $2"
+        ))
+        .bind(tenant_id)
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    }
+    sqlx::query("delete from clients where tenant_id = $1 and id = $2")
+        .bind(tenant_id)
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    if !users.is_empty() {
+        sqlx::query("delete from users where id = any($1)")
+            .bind(&users)
+            .execute(&mut *tx)
+            .await?;
+    }
+    tx.commit().await?;
+    Ok(summary)
+}
+
 /// Filters of [`list_clients`].
 #[derive(Debug, Clone, Default)]
 pub struct ClientFilter {

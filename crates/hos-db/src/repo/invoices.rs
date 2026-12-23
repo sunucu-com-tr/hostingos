@@ -1026,6 +1026,85 @@ pub async fn remove_invoice_item(
     Ok(row)
 }
 
+/// New values of an invoice line ([`update_invoice_item`]).
+#[derive(Debug, Clone, Copy)]
+pub struct InvoiceItemEdit<'a> {
+    pub description: &'a str,
+    pub quantity: Decimal,
+    /// In the invoice currency, as typed.
+    pub unit_price: Decimal,
+    pub taxable: bool,
+}
+
+/// Rewrites a line of a draft / unpaid invoice (description, quantity, unit
+/// price, taxable) and recalculates. The price is taken as typed in the
+/// invoice currency: the line stops following the exchange rate. A negative
+/// price makes the line a discount; a positive one turns a discount line
+/// back into a manual one. Other line types keep their type.
+pub async fn update_invoice_item(
+    conn: &mut PgConnection,
+    tenant_id: TenantId,
+    id: InvoiceId,
+    item_id: InvoiceItemId,
+    edit: &InvoiceItemEdit<'_>,
+) -> DbResult<InvoiceRow> {
+    let InvoiceItemEdit {
+        description,
+        quantity,
+        unit_price,
+        taxable,
+    } = *edit;
+    let mut tx = sqlx::Connection::begin(&mut *conn).await?;
+    let (currency, status) = lock_invoice(&mut tx, tenant_id, id).await?;
+    ensure_editable(status)?;
+    let amount = Money::new(quantity * unit_price, currency).round().amount;
+    let res = sqlx::query(
+        "update invoice_items
+            set description = $4, quantity = $5, unit_price = $6, amount = $7, taxable = $8,
+                base_unit_price = null, base_unit_parts = null,
+                item_type = case when $6 < 0 then 'discount'
+                                 when item_type = 'discount' then 'manual'
+                                 else item_type end
+          where tenant_id = $1 and invoice_id = $2 and id = $3",
+    )
+    .bind(tenant_id)
+    .bind(id)
+    .bind(item_id)
+    .bind(description)
+    .bind(quantity)
+    .bind(unit_price)
+    .bind(amount)
+    .bind(taxable)
+    .execute(&mut *tx)
+    .await?;
+    if res.rows_affected() != 1 {
+        return Err(not_found("invoice item", item_id));
+    }
+    let row = recalc_locked(&mut tx, tenant_id, id, currency).await?;
+    tx.commit().await?;
+    Ok(row)
+}
+
+/// Moves the due date of a draft / unpaid invoice.
+pub async fn update_invoice_due_date(
+    conn: &mut PgConnection,
+    tenant_id: TenantId,
+    id: InvoiceId,
+    due_date: NaiveDate,
+) -> DbResult<()> {
+    let mut tx = sqlx::Connection::begin(&mut *conn).await?;
+    let (_, status) = lock_invoice(&mut tx, tenant_id, id).await?;
+    ensure_editable(status)?;
+    sqlx::query("update invoices set due_date = $3 where tenant_id = $1 and id = $2")
+        .bind(tenant_id)
+        .bind(id)
+        .bind(due_date)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
 /// Replaces the tax lines of a draft / unpaid invoice and recalculates.
 pub async fn set_tax_lines(
     conn: &mut PgConnection,

@@ -4,7 +4,7 @@
 {%- let inv = detail.invoice.clone() %}
 <div class="page-head">
   <div><h1>{{ title }} {{ sbadge(inv.status.as_str()) }}{% if overdue %} {{ badge(t("admin.status.overdue"), "danger") }}{% endif %}</h1>
-    <p><a href="{{ url("/admin/clients/" ~ client.id) }}">{{ client.display_name() }}</a> · {{ t("admin.invoices.col_issue") }} {{ d(inv.issue_date) }} · {{ t("admin.invoices.col_due") }} {{ d(inv.due_date) }}</p></div>
+    <p><a href="{{ url("/admin/clients/" ~ client.id) }}">{{ client.display_name() }}</a> · {{ t("admin.invoices.col_issue") }} {{ d(inv.issue_date) }} · {{ t("admin.invoices.col_due") }} {{ d(inv.due_date) }}{% if editable && can("billing.manage") %} <button type="button" class="btn btn--ghost btn--sm btn--icon" data-dialog-open="dlg-due" aria-label="{{ t("admin.invoices.edit_due") }}" title="{{ t("admin.invoices.edit_due") }}">{{ icon("pencil") }}</button>{% endif %}</p></div>
   <div class="page-head__actions">
     <a class="btn btn--ghost" href="{{ url("/admin/invoices/" ~ inv.id ~ "/print") }}">{{ icon("file-text") }}{{ t("admin.invoices.print") }}</a>
     <a class="btn btn--ghost" href="{{ url("/admin/invoices/" ~ inv.id ~ "/pdf") }}">{{ icon("download") }}{{ t("einvoice.invoice_pdf.download") }}</a>
@@ -36,7 +36,7 @@
       {%- for it in detail.items %}
       <tr><td>{{ it.description }}{% if !it.taxable %} <span class="sub">{{ t("admin.invoices.not_taxable") }}</span>{% endif %}{% match it.period_start %}{% when Some(ps) %}<span class="sub">{{ d(ps) }} – {{ dopt(it.period_end) }}</span>{% when None %}{% endmatch %}</td>
         <td class="num">{{ dec(it.quantity) }}</td><td class="num">{{ m(it.unit_price, inv.currency) }}</td><td class="num">{{ m(it.amount, inv.currency) }}</td>
-        {%- if editable && can("billing.manage") %}<td class="actions"><form method="post" action="{{ url("/admin/invoices/" ~ inv.id ~ "/items/" ~ it.id ~ "/delete") }}" data-confirm="{{ t("admin.common.confirm_delete") }}">{% call ui::csrf() %}{% endcall %}<button class="btn btn--ghost btn--sm btn--icon" type="submit" aria-label="{{ t("admin.common.delete") }}">{{ icon("x") }}</button></form></td>{% endif %}</tr>
+        {%- if editable && can("billing.manage") %}<td class="actions"><button type="button" class="btn btn--ghost btn--sm btn--icon" data-dialog-open="dlg-item-{{ it.id }}" aria-label="{{ t("admin.common.edit") }}" title="{{ t("admin.common.edit") }}">{{ icon("pencil") }}</button><form method="post" action="{{ url("/admin/invoices/" ~ inv.id ~ "/items/" ~ it.id ~ "/delete") }}" data-confirm="{{ t("admin.common.confirm_delete") }}">{% call ui::csrf() %}{% endcall %}<button class="btn btn--ghost btn--sm btn--icon" type="submit" aria-label="{{ t("admin.common.delete") }}">{{ icon("x") }}</button></form></td>{% endif %}</tr>
       {%- endfor %}
       {%- if detail.items.is_empty() %}<tr><td colspan="5" class="muted">{{ t("admin.invoices.no_items") }}</td></tr>{% endif %}
       </tbody>
@@ -103,6 +103,30 @@
   </aside>
 </div>
 
+{%- if editable && can("billing.manage") %}
+{%- for it in detail.items %}
+{% call ui::modal("dlg-item-" ~ it.id, t("admin.invoices.edit_item")) %}
+<form class="stack" method="post" action="{{ url("/admin/invoices/" ~ inv.id ~ "/items/" ~ it.id ~ "/edit") }}">
+  {% call ui::csrf() %}{% endcall %}
+  <div class="field"><label class="field__label" for="ei-d-{{ it.id }}">{{ t("admin.common.description") }}</label><input class="input" id="ei-d-{{ it.id }}" name="description" value="{{ it.description }}" required maxlength="500"></div>
+  <div class="form-grid">
+    <div class="field"><label class="field__label" for="ei-q-{{ it.id }}">{{ t("admin.orders.qty") }}</label><input class="input" id="ei-q-{{ it.id }}" name="quantity" value="{{ dec(it.quantity) }}" inputmode="decimal"></div>
+    <div class="field"><label class="field__label" for="ei-p-{{ it.id }}">{{ t("admin.invoices.unit_price") }} ({{ inv.currency }})</label><input class="input" id="ei-p-{{ it.id }}" name="unit_price" value="{{ dec(it.unit_price) }}" required inputmode="decimal"></div>
+  </div>
+  {% call ui::checkbox("taxable", t("admin.invoices.taxable"), it.taxable) %}{% endcall %}
+  <p class="muted small">{{ t("admin.invoices.edit_item_hint") }}</p>
+  <div class="btn-row"><button class="btn btn--primary" type="submit">{{ t("common.actions.save") }}</button><button class="btn btn--ghost" type="button" data-dialog-close>{{ t("common.actions.cancel") }}</button></div>
+</form>
+{% endcall %}
+{%- endfor %}
+{% call ui::modal("dlg-due", t("admin.invoices.edit_due")) %}
+<form class="stack" method="post" action="{{ url("/admin/invoices/" ~ inv.id ~ "/due") }}">
+  {% call ui::csrf() %}{% endcall %}
+  <div class="field"><label class="field__label" for="ed-due">{{ t("admin.invoices.col_due") }}</label><input class="input" type="date" id="ed-due" name="due_date" value="{{ inv.due_date }}" required></div>
+  <div class="btn-row"><button class="btn btn--primary" type="submit">{{ t("common.actions.save") }}</button><button class="btn btn--ghost" type="button" data-dialog-close>{{ t("common.actions.cancel") }}</button></div>
+</form>
+{% endcall %}
+{%- endif %}
 {%- if can("billing.manage") %}
 {%- if !inv.amount_paid.is_zero() %}
 {% call ui::modal("dlg-cancel", t("admin.invoices.cancel")) %}
