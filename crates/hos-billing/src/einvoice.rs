@@ -35,7 +35,7 @@
 //! |---|---|---|
 //! | `einvoice.enabled` | false | issue e-documents |
 //! | `einvoice.integration_id` | default `einvoice` integration | provider |
-//! | `einvoice.issue_on` | `payment` | `payment` or `creation` |
+//! | `einvoice.issue_on` | `payment` | `payment`, `creation` or `manual` (only from the invoice page) |
 //! | `einvoice.series_efatura` / `einvoice.series_earsiv` | — | 3-character series (UBL providers number the documents in HostingOS) |
 //! | `einvoice.exemption_code` / `einvoice.exemption_reason` | — | KDV exemption for 0 % lines (e.g. `351`) |
 //! | `einvoice.test_mode` | false | only issue through a test-environment integration |
@@ -116,6 +116,8 @@ pub enum IssueOn {
     Payment,
     /// As soon as the invoice is issued (numbered).
     Creation,
+    /// Never on its own: staff issue each document from the invoice page.
+    Manual,
 }
 
 /// Parsed e-invoice settings.
@@ -151,10 +153,10 @@ impl EInvoiceSettings {
         Self {
             enabled: b(keys::ENABLED),
             integration_id: s(keys::INTEGRATION_ID).parse().ok(),
-            issue_on: if s(keys::ISSUE_ON) == "creation" {
-                IssueOn::Creation
-            } else {
-                IssueOn::Payment
+            issue_on: match s(keys::ISSUE_ON) {
+                "creation" => IssueOn::Creation,
+                "manual" => IssueOn::Manual,
+                _ => IssueOn::Payment,
             },
             series_efatura: Series::parse(s(keys::SERIES_EFATURA)),
             series_earsiv: Series::parse(s(keys::SERIES_EARSIV)),
@@ -658,6 +660,20 @@ impl Billing {
                 .ok_or_else(|| CoreError::validation("no e-invoice integration is configured"))?,
         };
         Ok((id, self.registry().einvoice(tenant_id, id).await?))
+    }
+
+    /// Whether the integrator behind `integration_id` (default one when
+    /// `None`) numbers the documents itself, so no series is needed here.
+    /// `false` when there is no usable integration.
+    pub async fn einvoice_assigns_numbers(
+        &self,
+        tenant_id: TenantId,
+        integration_id: Option<IntegrationId>,
+    ) -> bool {
+        match self.einvoice_provider(tenant_id, integration_id).await {
+            Ok((_, provider)) => provider.capabilities().assigns_numbers,
+            Err(_) => false,
+        }
     }
 
     // -----------------------------------------------------------------------
@@ -1278,11 +1294,15 @@ impl Billing {
         let statuses: &[&str] = match settings.issue_on {
             IssueOn::Payment => &["paid"],
             IssueOn::Creation => &["unpaid", "payment_pending", "paid", "collections"],
+            IssueOn::Manual => &[],
         };
         let mut created = 0;
-        for invoice_id in
+        let unissued = if statuses.is_empty() {
+            Vec::new()
+        } else {
             repo::invoices_without_document(&mut tx, tenant_id, statuses, since, 100).await?
-        {
+        };
+        for invoice_id in unissued {
             let (doc, _) = repo::ensure_document(
                 &mut tx,
                 tenant_id,

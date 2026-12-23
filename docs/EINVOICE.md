@@ -135,7 +135,7 @@ anything flagged on the *e-Documents* page.
 |---|---|---|
 | `einvoice.enabled` | off | master switch; also turns on VKN / TCKN validation for clients in Türkiye |
 | `einvoice.integration_id` | default `einvoice` integration | which integrator |
-| `einvoice.issue_on` | `payment` | `payment` or `creation` (sweep) |
+| `einvoice.issue_on` | `payment` | `payment`, `creation` (sweep) or `manual` (only from the invoice page) |
 | `einvoice.start_date` | the day it is switched on | invoices before it are never e-invoiced |
 | `einvoice.test_mode` | off | only issue through a test-environment integration |
 | `einvoice.series_earsiv` / `einvoice.series_efatura` | — | required while on; must differ |

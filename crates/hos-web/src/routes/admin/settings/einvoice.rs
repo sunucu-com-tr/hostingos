@@ -186,6 +186,7 @@ async fn options_and_notes(
                 "creation".into(),
                 ctx.t("einvoice.settings.issue_on_creation"),
             ),
+            ("manual".into(), ctx.t("einvoice.settings.issue_on_manual")),
         ],
     );
     if let Some(t) = platform::get_tenant(&state.pool, tenant.id).await? {
@@ -207,7 +208,7 @@ async fn options_and_notes(
 }
 
 /// Extra checks on top of the generic ones; normalises the series.
-fn validate(ctx: &PageCtx, values: &mut Values, errors: &mut FormErrors) {
+fn validate(ctx: &PageCtx, values: &mut Values, errors: &mut FormErrors, series_needed: bool) {
     let text = |v: &Values, k: &str| {
         v.get(k)
             .and_then(Value::as_str)
@@ -223,7 +224,7 @@ fn validate(ctx: &PageCtx, values: &mut Values, errors: &mut FormErrors) {
     for key in [keys::SERIES_EARSIV, keys::SERIES_EFATURA] {
         let raw = text(values, key);
         if raw.is_empty() {
-            if enabled {
+            if enabled && series_needed {
                 errors.add(key, ctx.t("einvoice.settings.series_required"));
             }
             continue;
@@ -306,7 +307,16 @@ async fn save(
     let settings = platform::get_settings(&state.pool, tenant.id, "").await?;
     let (options, notes) = options_and_notes(&state, &tenant, &ctx).await?;
     let (mut values, mut errors) = parse_form(&ctx, SECTIONS, &f, &options);
-    validate(&ctx, &mut values, &mut errors);
+    // An integrator that numbers the documents itself needs no series here.
+    let chosen = values
+        .get(keys::INTEGRATION_ID)
+        .and_then(Value::as_str)
+        .and_then(|s| s.trim().parse().ok());
+    let series_needed = !state
+        .billing
+        .einvoice_assigns_numbers(tenant.id, chosen)
+        .await;
+    validate(&ctx, &mut values, &mut errors, series_needed);
     if errors.any() {
         return page(ctx, &staff, &values, errors, &options, notes);
     }

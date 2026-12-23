@@ -85,7 +85,7 @@
     "integration_default": "Default e-invoice integration",
     "integration_hint": "Added under Integrations → e-Invoice (Türkiye).",
     "issue_on": "Issue on",
-    "issue_on_hint": "When the payment arrives (recommended) or when the invoice is issued.",
+    "issue_on_hint": "Payment (recommended): every paid invoice gets its legal document automatically. With “Manual only” nothing is issued on its own; you send each one with the “Issue now” button on the invoice page.",
     "issue_on_payment": "Payment",
     "issue_on_creation": "Invoice issue",
     "start_date": "Start date",
@@ -96,7 +96,7 @@
     "section_numbering_lead": "Document no.: series (3 characters) + year + 9-digit sequence (e.g. ABC2026000000001). Paraşüt assigns numbers itself.",
     "series_earsiv": "e-Arşiv series",
     "series_efatura": "e-Fatura series",
-    "series_hint": "3 upper-case letters or digits; must match a series defined at the integrator.",
+    "series_hint": "3 upper-case letters or digits; must match a series defined at the integrator. May stay empty when the integrator numbers the documents (e.g. the Uyumsoft default).",
     "section_exemption": "VAT exemption",
     "section_exemption_lead": "Tax-authority exemption code for invoices with VAT-free lines.",
     "exemption_code": "Exemption code",
@@ -112,11 +112,12 @@
     "company_incomplete": "Company details are incomplete: enter a valid VKN / TCKN, tax office and city under Settings → General.",
     "invalid_series": "A series is 3 upper-case letters or digits.",
     "same_series": "Use different series for e-Fatura and e-Arşiv.",
-    "series_required": "A series is required while e-invoicing is on.",
+    "series_required": "A series is required: with this integrator HostingOS numbers the documents.",
     "invalid_exemption": "Enter a valid tax-authority VAT exemption code.",
     "unsupported_exemption": "Special base (8xx) and export-registered (7xx) codes are not supported.",
     "reason_required": "Enter a reason for the exemption code.",
-    "invalid_date": "Use the YYYY-MM-DD format."
+    "invalid_date": "Use the YYYY-MM-DD format.",
+    "issue_on_manual": "Manual only (from the invoice page)"
   },
   "validation": {
     "tax_number": "Enter a valid VKN (10 digits) or, for a sole proprietorship, a TCKN (11 digits).",

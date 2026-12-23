@@ -85,7 +85,7 @@
     "integration_default": "Varsayılan e-Fatura entegrasyonu",
     "integration_hint": "Entegrasyonlar → e-Fatura / e-Arşiv bölümünden eklenir.",
     "issue_on": "Düzenleme zamanı",
-    "issue_on_hint": "Ödeme alındığında (önerilen) veya fatura kesildiğinde.",
+    "issue_on_hint": "Ödeme alındığında (önerilen): ödenen her fatura için resmi belge kendiliğinden kesilir. “Yalnızca elle” seçilirse hiçbir belge kendiliğinden kesilmez; her faturayı fatura sayfasındaki “Şimdi düzenle” düğmesiyle siz gönderirsiniz.",
     "issue_on_payment": "Ödeme alındığında",
     "issue_on_creation": "Fatura kesildiğinde",
     "start_date": "Başlangıç tarihi",
@@ -96,7 +96,7 @@
     "section_numbering_lead": "Belge no: seri (3 karakter) + yıl + 9 haneli sıra (ör. ABC2026000000001). Paraşüt numarayı kendisi verir.",
     "series_earsiv": "e-Arşiv serisi",
     "series_efatura": "e-Fatura serisi",
-    "series_hint": "3 büyük harf veya rakam; entegratör panelinde tanımlı seriyle aynı olmalıdır.",
+    "series_hint": "3 büyük harf veya rakam; entegratör panelinde tanımlı seriyle aynı olmalıdır. Numarayı entegratör veriyorsa (ör. Uyumsoft varsayılanı) boş bırakılabilir.",
     "section_exemption": "KDV istisnası",
     "section_exemption_lead": "KDV'siz satır içeren faturalarda kullanılacak GİB istisna kodu.",
     "exemption_code": "İstisna kodu",
@@ -112,11 +112,12 @@
     "company_incomplete": "Firma bilgileri eksik: Ayarlar → Genel bölümünde geçerli VKN / TCKN, vergi dairesi ve şehir girin.",
     "invalid_series": "Seri 3 büyük harf veya rakam olmalıdır.",
     "same_series": "e-Fatura ve e-Arşiv için farklı seriler kullanın.",
-    "series_required": "e-Belge açıkken seri zorunludur.",
+    "series_required": "Bu entegratörde fatura numarasını HostingOS verdiği için seri zorunludur.",
     "invalid_exemption": "Geçerli bir GİB KDV istisna kodu girin.",
     "unsupported_exemption": "Özel matrah (8xx) ve ihraç kayıtlı (7xx) kodları desteklenmez.",
     "reason_required": "İstisna kodu için açıklama girin.",
-    "invalid_date": "Tarih YYYY-AA-GG biçiminde olmalıdır."
+    "invalid_date": "Tarih YYYY-AA-GG biçiminde olmalıdır.",
+    "issue_on_manual": "Yalnızca elle (fatura sayfasından)"
   },
   "validation": {
     "tax_number": "Geçerli bir VKN (10 hane) veya şahıs şirketi için TCKN (11 hane) girin.",
