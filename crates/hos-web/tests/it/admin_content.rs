@@ -1066,3 +1066,107 @@ async fn tld_bulk_action_changes_only_the_tenants_selection() {
     app.cleanup().await;
     other.cleanup().await;
 }
+
+// ---------------------------------------------------------------------------
+// Automatic blog
+// ---------------------------------------------------------------------------
+
+#[tokio::test]
+async fn automatic_blog_writes_the_next_topic_with_the_companys_ai() {
+    let Some(mut app) = TestApp::new().await else {
+        return;
+    };
+    let csrf = staff(&mut app, "admin").await;
+
+    // Without an AI integration the writer cannot be switched on.
+    let page = app.get("/admin/settings/auto-blog").await;
+    assert_eq!(page.status, StatusCode::OK, "{}", page.body);
+    let form = [
+        ("enabled", "1"),
+        ("times", "16:30, 9:30"),
+        ("mode", "publish"),
+        ("words", "900"),
+        ("category", "Genel"),
+        ("audience", ""),
+        ("topics", "Güvenlik | SSL sertifikası nedir?\nYedekleme neden önemlidir?"),
+    ];
+    let r = post(&mut app, "/admin/settings/auto-blog", &csrf, &form).await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.body);
+    let status = app.state.billing.auto_blog_status(app.tenant_id).await.unwrap();
+    assert!(!status.settings.enabled && !status.ai_configured);
+
+    let server = MockServer::start().await;
+    let paragraph = "SSL sertifikası, ziyaretçinin tarayıcısı ile sunucu arasındaki iletişimi şifreler ve sitenin kimliğini doğrular. Böylece parola ve iletişim bilgileri gibi veriler yolda okunamaz. ";
+    let body = format!(
+        "{p}{p}{p}\n\n## SSL nasıl çalışır?\n\n{p}{p}{p}\n\n## Sık sorulan sorular\n\n### SSL zorunlu mu?\n\n{p}{p}",
+        p = paragraph
+    );
+    let output = json!({
+        "title": "SSL sertifikası nedir ve neden gereklidir?",
+        "slug": "ssl-sertifikasi-nedir",
+        "excerpt": "SSL sertifikasının ne işe yaradığını ve sitenize neden gerektiğini anlatıyoruz.",
+        "body_markdown": body,
+        "meta": {"title": "SSL sertifikası nedir?", "description": "SSL sertifikası, tarayıcı ile sunucu arasındaki iletişimi şifreler ve sitenin kimliğini doğrular."}
+    });
+    Mock::given(method("POST"))
+        .and(path("/v1/chat/completions"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": "chatcmpl-test", "model": "test-model",
+            "choices": [{"index": 0, "message": {"role": "assistant", "content": output.to_string()}, "finish_reason": "stop"}],
+            "usage": {"prompt_tokens": 900, "completion_tokens": 700}
+        })))
+        .mount(&server)
+        .await;
+    app.state
+        .billing
+        .registry()
+        .save_integration(
+            app.tenant_id,
+            &SaveIntegration {
+                id: None,
+                category: IntegrationCategory::Ai,
+                kind: "openai_compatible".into(),
+                name: "Sahte AI".into(),
+                config: json!({"base_url": format!("{}/v1", server.uri()), "model": "test-model", "max_retries": 0}),
+                secrets: Some(json!({})),
+                is_active: true,
+                sort_order: 0,
+            },
+        )
+        .await
+        .expect("ai integration");
+
+    let r = post(&mut app, "/admin/settings/auto-blog", &csrf, &form).await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.body);
+    let status = app.state.billing.auto_blog_status(app.tenant_id).await.unwrap();
+    assert!(status.settings.enabled);
+    assert_eq!(status.settings.times, vec!["09:30", "16:30"]);
+    assert_eq!(status.settings.topics.len(), 2);
+
+    // Just switched on: no hour is owed, the task does nothing.
+    let idle = app.state.billing.auto_blog(app.tenant_id).await.unwrap();
+    assert_eq!(idle["ran"], json!(false), "{idle}");
+
+    // "Write one now" writes the first topic and takes it off the queue.
+    let r = post(&mut app, "/admin/settings/auto-blog/run", &csrf, &[]).await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.body);
+    let ran = app.state.billing.auto_blog(app.tenant_id).await.unwrap();
+    assert_eq!(ran["ok"], json!(true), "{ran}");
+    let status = app.state.billing.auto_blog_status(app.tenant_id).await.unwrap();
+    assert!(status.state.ok, "{}", status.state.message);
+    assert_eq!(status.state.slug, "ssl-sertifikasi-nedir");
+    assert_eq!(status.settings.topics, vec!["Yedekleme neden önemlidir?"]);
+    app.state.store_chrome.invalidate_all();
+    let shown = app.get("/blog/ssl-sertifikasi-nedir").await;
+    assert_eq!(shown.status, StatusCode::OK, "{}", shown.body);
+    assert!(shown.body.contains("SSL sertifikası nedir ve neden gereklidir?"));
+    assert!(shown.body.contains("Sık sorulan sorular"));
+    let page = app.get("/admin/settings/auto-blog").await;
+    assert!(page.body.contains("ssl-sertifikasi-nedir"), "{}", page.body);
+
+    // A second run without a request or a due hour writes nothing; the
+    // same slug would otherwise get a suffix.
+    let idle = app.state.billing.auto_blog(app.tenant_id).await.unwrap();
+    assert_eq!(idle["ran"], json!(false));
+    app.cleanup().await;
+}

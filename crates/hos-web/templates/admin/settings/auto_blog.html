@@ -1,0 +1,64 @@
+{% extends "admin/layout.html" %}
+{% import "components/ui.html" as ui %}
+{% block admin_head %}<link rel="stylesheet" href="{{ asset("css/admin_settings.css") }}">{% endblock %}
+{% block content %}
+{% include "admin/settings/_head.html" %}
+<p class="muted">{{ t("admin_settings.auto_blog.lead") }}</p>
+{%- if !status.ai_configured %}
+{% call ui::alert("warning", t("admin_settings.auto_blog.no_ai")) %}{% endcall %}
+<p><a class="btn btn--primary btn--sm" href="{{ url("/admin/integrations") }}">{{ t("admin_settings.auto_blog.open_integrations") }}</a></p>
+{%- endif %}
+<div class="admin-grid admin-grid--side mt-4">
+  <div class="stack">
+    {% call ui::card(t("admin_settings.auto_blog.schedule_title"), t("admin_settings.auto_blog.schedule_lead")) %}
+    <form class="stack" method="post" action="{{ url("/admin/settings/auto-blog") }}">
+      {% call ui::csrf() %}{% endcall %}
+      {% call ui::checkbox("enabled", t("admin_settings.auto_blog.enabled"), status.settings.enabled) %}{% endcall %}
+      {% call ui::field("times", t("admin_settings.auto_blog.times"), times, hint=tv("admin_settings.auto_blog.times_hint", "max", max_times), required=true) %}{% endcall %}
+      <div class="field">
+        <label for="f-mode">{{ t("admin_settings.auto_blog.mode") }}</label>
+        <select class="select" id="f-mode" name="mode">
+          <option value="publish"{% if status.settings.publish %} selected{% endif %}>{{ t("admin_settings.auto_blog.mode_publish") }}</option>
+          <option value="draft"{% if !status.settings.publish %} selected{% endif %}>{{ t("admin_settings.auto_blog.mode_draft") }}</option>
+        </select>
+      </div>
+      {% call ui::field("words", t("admin_settings.auto_blog.words"), status.settings.words, kind="number", hint=t("admin_settings.auto_blog.words_hint"), required=true, inputmode="numeric") %}{% endcall %}
+      {% call ui::field("category", t("admin_settings.auto_blog.category"), status.settings.category, hint=t("admin_settings.auto_blog.category_hint")) %}{% endcall %}
+      {% call ui::field("audience", t("admin_settings.auto_blog.audience"), status.settings.audience, hint=t("admin_settings.auto_blog.audience_hint")) %}{% endcall %}
+      {% call ui::textarea("topics", t("admin_settings.auto_blog.topics"), topics, hint=t("admin_settings.auto_blog.topics_hint"), rows=12) %}{% endcall %}
+      <div class="form-actions"><button class="btn btn--primary" type="submit">{{ t("common.actions.save") }}</button></div>
+    </form>
+    {% endcall %}
+  </div>
+  <div class="stack">
+    {% call ui::card(t("admin_settings.auto_blog.status_title")) %}
+    <dl class="kv">
+      <dt>{{ t("admin_settings.auto_blog.last_run") }}</dt>
+      <dd>{% if last_run.is_empty() %}{{ t("admin_settings.auto_blog.never") }}{% elif status.state.ok %}{{ badge(t("admin_settings.auto_blog.ok"), "success") }} {{ last_run }}{% else %}{{ badge(t("admin_settings.auto_blog.error"), "danger") }} {{ last_run }} <span class="small">{{ status.state.message }}</span>{% endif %}</dd>
+      {%- if status.state.ok && !status.state.slug.is_empty() %}
+      <dt>{{ t("admin_settings.auto_blog.last_post") }}</dt>
+      <dd><a href="{{ url("/blog/") }}{{ status.state.slug }}">{{ status.state.title }}</a></dd>
+      <dt>{{ t("admin_settings.auto_blog.usage") }}</dt>
+      <dd class="small">{{ status.state.model }} · {{ status.state.input_tokens }} + {{ status.state.output_tokens }}</dd>
+      {%- endif %}
+      <dt>{{ t("admin_settings.auto_blog.queue") }}</dt>
+      <dd>{{ status.settings.topics.len() }}</dd>
+    </dl>
+    {%- if status.ai_configured %}
+    <form method="post" action="{{ url("/admin/settings/auto-blog/run") }}" data-confirm="{{ t("admin_settings.auto_blog.run_confirm") }}">
+      {% call ui::csrf() %}{% endcall %}
+      <button class="btn btn--ghost btn--sm" type="submit">{{ icon("refresh") }}{{ t("admin_settings.auto_blog.run_now") }}</button>
+    </form>
+    {%- endif %}
+    {% endcall %}
+    {% call ui::card(t("admin_settings.auto_blog.key_title")) %}
+    <ol class="traffic-steps">
+      <li>{{ t("admin_settings.auto_blog.key_step1") }}</li>
+      <li>{{ t("admin_settings.auto_blog.key_step2") }}</li>
+      <li>{{ t("admin_settings.auto_blog.key_step3") }}</li>
+    </ol>
+    <p class="small muted">{{ t("admin_settings.auto_blog.key_note") }}</p>
+    {% endcall %}
+  </div>
+</div>
+{% endblock %}

@@ -689,6 +689,23 @@ pub struct BlogPostInput {
     pub author_name: Option<String>,
 }
 
+/// Whether a blog post (any status) already uses `slug` in `locale`.
+pub async fn blog_slug_taken(
+    db: impl PgExecutor<'_>,
+    tenant_id: TenantId,
+    locale: Locale,
+    slug: &str,
+) -> DbResult<bool> {
+    Ok(sqlx::query_scalar::<_, bool>(
+        "select exists(select 1 from blog_posts where tenant_id = $1 and locale = $2 and slug = $3)",
+    )
+    .bind(tenant_id)
+    .bind(locale)
+    .bind(slug)
+    .fetch_one(db)
+    .await?)
+}
+
 /// Creates a blog post.
 pub async fn create_blog_post(
     db: impl PgExecutor<'_>,

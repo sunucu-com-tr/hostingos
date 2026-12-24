@@ -22,6 +22,7 @@
 
 pub mod appearance;
 pub mod automation;
+pub mod auto_blog;
 pub mod backup;
 pub mod domains;
 pub mod einvoice;
@@ -76,6 +77,7 @@ pub(super) fn routes() -> Router<AppState> {
         .merge(email::routes())
         .merge(einvoice::routes())
         .merge(backup::routes())
+        .merge(auto_blog::routes())
 }
 
 // ---------------------------------------------------------------------------
@@ -122,6 +124,10 @@ pub(crate) fn tabs(ctx: &PageCtx) -> Vec<NavItem> {
         (
             "admin_settings.tabs.registration",
             "/admin/settings/registration".into(),
+        ),
+        (
+            "admin_settings.tabs.auto_blog",
+            "/admin/settings/auto-blog".into(),
         ),
     ];
     // Single-company mode: every host is the company; there are no

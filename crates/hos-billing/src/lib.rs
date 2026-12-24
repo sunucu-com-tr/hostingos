@@ -25,6 +25,7 @@
 //! through its [`Clock`], so tests can drive the calendar with [`ManualClock`].
 
 pub mod affiliates;
+pub mod auto_blog;
 pub mod automation;
 pub mod backup;
 pub mod checkout;

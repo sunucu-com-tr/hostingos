@@ -503,6 +503,7 @@ pub fn suggested_timeout(kind: &str) -> Duration {
         | "sync_usage"
         | "sync_search_console"
         | "database_backup"
+        | "auto_blog"
         | "cleanup" => Duration::from_secs(1800),
         _ => Duration::from_secs(300),
     }

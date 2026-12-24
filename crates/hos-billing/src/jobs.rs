@@ -94,6 +94,9 @@ hos_core::string_enum! {
         /// Dump the database and upload it to the connected Google Drive
         /// ([`TenantPayload`]; skipped while the backup is off).
         DatabaseBackup => "database_backup",
+        /// Write the automatic blog post that is due
+        /// ([`TenantPayload`]; skipped while the writer is off).
+        AutoBlog => "auto_blog",
     }
 }
 
@@ -122,7 +125,8 @@ impl JobKind {
             Self::EinvoiceSweep
             | Self::ExchangeRates
             | Self::SyncSearchConsole
-            | Self::DatabaseBackup => queues::MAINTENANCE,
+            | Self::DatabaseBackup
+            | Self::AutoBlog => queues::MAINTENANCE,
         }
     }
 
@@ -134,7 +138,7 @@ impl JobKind {
             Self::SendEmail => 8,
             Self::DailyAutomation | Self::Cleanup | Self::EinvoiceSweep | Self::ExchangeRates => 3,
             Self::EinvoiceProcess => 8,
-            Self::AiGeneration | Self::DatabaseBackup => 2,
+            Self::AiGeneration | Self::DatabaseBackup | Self::AutoBlog => 2,
             _ => 5,
         }
     }

@@ -123,6 +123,13 @@ pub const TENANT_TASKS: &[DefaultTask] = &[
         kind: JobKind::DatabaseBackup,
         cron: "0 30 3 * * *",
     },
+    // Looks every ten minutes whether one of the owner's blog hours has
+    // passed; a company with the writer switched off is skipped.
+    DefaultTask {
+        name: "auto_blog",
+        kind: JobKind::AutoBlog,
+        cron: "0 */10 * * * *",
+    },
 ];
 
 /// Platform-wide tasks (UTC).
