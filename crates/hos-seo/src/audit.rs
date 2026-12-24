@@ -100,6 +100,9 @@ pub struct AuditPage {
     pub html: String,
     /// Focus keywords (the first one is primary).
     pub keywords: Vec<String>,
+    /// A form, tool or listing page (contact, status, search …): its job is
+    /// not prose, so a short text is not reported as thin content.
+    pub tool: bool,
 }
 
 /// Thresholds.
@@ -276,7 +279,7 @@ pub fn audit_page(page: &AuditPage, opts: &AuditOptions) -> PageReport {
     check_canonical_and_robots(page, &f, opts, &mut out, &mut stats);
     check_hreflang(page, &f, opts, &mut out, &mut stats);
     check_links(page, &f, &mut out, &mut stats);
-    check_content(&f, opts, &mut out, &mut stats);
+    check_content(page, &f, opts, &mut out, &mut stats);
     check_json_ld(&f, &mut out, &mut stats);
     check_social(&f, &mut out);
     check_keywords(page, &f, &mut out, &mut stats);
@@ -622,12 +625,16 @@ fn check_links(page: &AuditPage, f: &PageFacts, out: &mut Vec<Finding>, stats: &
 }
 
 fn check_content(
+    page: &AuditPage,
     f: &PageFacts,
     opts: &AuditOptions,
     out: &mut Vec<Finding>,
     stats: &mut PageStats,
 ) {
     stats.word_count = f.word_count;
+    if page.tool {
+        return;
+    }
     if f.word_count < 100 {
         out.push(Finding::new(
             "thin_content_severe",
@@ -1031,9 +1038,25 @@ mod tests {
             url: "https://acme.example/wordpress-hosting".into(),
             html,
             keywords: vec![],
+            tool: false,
         };
         let r = audit_page(&page, &AuditOptions::default());
         assert!(!ids(&r).contains(&"link_empty_anchor"), "{:?}", ids(&r));
+    }
+
+    #[test]
+    fn tool_pages_are_not_thin() {
+        let html = GOOD.replace("<h2>Paketler</h2>", "</main></body></html><!--");
+        let mut page = AuditPage {
+            url: "https://acme.example/wordpress-hosting".into(),
+            html,
+            keywords: vec![],
+            tool: false,
+        };
+        let thin = |r: &PageReport| ids(r).iter().any(|i| i.starts_with("thin_content"));
+        assert!(thin(&audit_page(&page, &AuditOptions::default())));
+        page.tool = true;
+        assert!(!thin(&audit_page(&page, &AuditOptions::default())));
     }
 
     #[test]
@@ -1042,6 +1065,7 @@ mod tests {
             url: "https://acme.example/wordpress-hosting".into(),
             html: GOOD.into(),
             keywords: vec!["WordPress hosting".into()],
+            tool: false,
         };
         let r = audit_page(
             &page,
@@ -1071,6 +1095,7 @@ mod tests {
             url: "https://acme.example/kampanya".into(),
             html: BAD.into(),
             keywords: vec!["vps sunucu".into()],
+            tool: false,
         };
         let r = audit_page(&page, &AuditOptions::default());
         let got = ids(&r);
@@ -1122,6 +1147,7 @@ mod tests {
             url: url.into(),
             html: r#"<html lang="tr"><head><title>cPanel/WHM</title><meta name="description" content="Aynı açıklama metni burada yer alıyor ve yeterince uzun olmalı ki kısa sayılmasın."><link rel="alternate" hreflang="tr" href="https://a.example/cpanel"><link rel="alternate" hreflang="en" href="https://a.example/en/cpanel"></head><body><h1>cPanel/WHM</h1><p>Metin <a href="/">ana</a></p></body></html>"#.into(),
             keywords: vec![],
+            tool: false,
         }
         };
         let pages = vec![
@@ -1151,6 +1177,7 @@ mod tests {
                     r#"<html lang="tr"><head><title>{title}</title><meta name="description" content="Aynı açıklama metni burada yer alıyor ve yeterince uzun olmalı ki kısa sayılmasın.">{links}{extra}</head><body><h1>{title}</h1><p>Metin <a href="/">ana</a></p></body></html>"#
                 ),
                 keywords: vec![],
+                tool: false,
             }
         };
         let pages = vec![

@@ -26,6 +26,7 @@ fn main() -> anyhow::Result<()> {
         url: url.clone(),
         html: html.clone(),
         keywords: rest.get(2).cloned().into_iter().collect(),
+        tool: false,
     };
     let report = audit_page(
         &page,

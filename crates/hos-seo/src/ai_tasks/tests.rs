@@ -428,6 +428,7 @@ async fn audit_summary_rejects_unknown_urls() {
         url: "https://acme.example/".into(),
         html: "<html><head><title>Acme</title></head><body><p>Kısa</p></body></html>".into(),
         keywords: vec![],
+        tool: false,
     }];
     let report = audit_site(&pages, &AuditOptions::default());
     let action = |url: &str| {

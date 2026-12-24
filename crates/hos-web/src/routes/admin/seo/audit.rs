@@ -355,6 +355,7 @@ async fn execute(run: &Run) -> AppResult<()> {
                     url: url.clone(),
                     html: f.body,
                     keywords: Vec::new(),
+                    tool: page_kind(path, run.default_locale) == "route",
                 });
             }
             Some(f) => skipped.push(SkippedPage {
