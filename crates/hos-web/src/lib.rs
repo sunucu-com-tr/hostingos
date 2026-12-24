@@ -60,6 +60,7 @@ pub mod tenant;
 pub mod theme;
 pub mod traffic;
 pub mod view;
+pub mod visitor_chat;
 pub mod vm_charts;
 pub mod worker;
 

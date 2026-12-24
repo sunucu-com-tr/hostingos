@@ -15,7 +15,8 @@
     "appearance": "Görünüm",
     "backup": "Yedekleme",
     "auto_blog": "Otomatik blog",
-    "support_bot": "Destek botu"
+    "support_bot": "Destek botu",
+    "chat": "Sohbet asistanı"
   },
   "errors": {
     "range": "{min} ile {max} arasında bir tam sayı girin.",
@@ -796,7 +797,7 @@
     "restore_2": "Kayıtlı entegrasyon şifreleri sunucunun şifreleme anahtarıyla (HOS_SECRET_KEY) korunur ve yedekte şifreli durur. Bu anahtarı ayrıca, güvenli bir yerde saklayın; anahtar olmadan o şifreler açılamaz."
   },
   "auto_blog": {
-    "lead": "Seçtiğiniz saatlerde bir blog yazısı kendi yapay zekâ hesabınızla yazılır ve blogda yayınlanır. Ücreti, girdiğiniz API anahtarının sahibi olan hesaptan düşer.",
+    "lead": "Seçtiğiniz saatlerde bir blog yazısı şirketinizin yapay zekâ entegrasyonuyla yazılır ve blogda yayınlanır. Kullanım, o entegrasyonda tanımlı hesaba yansır.",
     "no_ai": "Yapay zekâ entegrasyonu tanımlı değil. Önce Entegrasyonlar sayfasından Anthropic (Claude) API anahtarınızı ekleyin.",
     "open_integrations": "Entegrasyonları aç",
     "schedule_title": "Yazım düzeni",

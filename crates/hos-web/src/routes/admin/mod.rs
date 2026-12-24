@@ -18,6 +18,7 @@ pub mod bundles;
 pub mod catalog;
 pub mod catalog_extras;
 pub mod chart;
+pub mod chats;
 pub mod clients;
 pub mod common;
 pub mod content;
@@ -81,6 +82,7 @@ pub fn router(_state: &AppState) -> Router<AppState> {
         .merge(agreements::routes())
         .merge(downloads::routes())
         .merge(mail_inbound::routes())
+        .merge(chats::routes())
         .merge(services::routes())
         .merge(vm_manage::routes())
         .merge(domains::routes())

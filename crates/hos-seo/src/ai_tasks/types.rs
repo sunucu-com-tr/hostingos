@@ -215,6 +215,34 @@ pub struct SupportContext {
     pub signature: Option<String>,
 }
 
+/// One turn of a website chat ([`super::AiTasks::visitor_chat`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChatTurn {
+    /// `true` = the visitor, `false` = the assistant.
+    pub visitor: bool,
+    /// Text.
+    pub body: String,
+}
+
+/// Context of a website chat.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ChatContext {
+    /// Company name.
+    pub company: String,
+    /// The assistant's name.
+    pub assistant_name: String,
+    /// Address of the contact page.
+    pub contact_url: String,
+    /// Address of the customer login.
+    pub login_url: String,
+    /// Page the visitor is on.
+    pub page: String,
+    /// The assistant may ask for a name and an e-mail address or phone
+    /// number (`false` = it points to the contact page instead).
+    pub ask_contact: bool,
+}
+
 /// What [`super::AiTasks::summarize_audit`] summarises.
 #[derive(Debug, Clone, Copy)]
 pub enum AuditSubject<'a> {
@@ -435,6 +463,22 @@ pub struct SupportDraft {
     pub internal_note: String,
 }
 
+/// The assistant's answer in a website chat.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChatAnswer {
+    /// Answer text (plain text or simple Markdown).
+    pub reply: String,
+    /// The visitor's name as written in the conversation, or empty.
+    pub visitor_name: String,
+    /// The visitor's e-mail address as written in the conversation, or empty.
+    pub visitor_email: String,
+    /// The visitor's phone number as written in the conversation, or empty.
+    pub visitor_phone: String,
+    /// The visitor wants a person (quote, call back, a question the
+    /// assistant could not answer).
+    pub wants_human: bool,
+}
+
 // ---------------------------------------------------------------------------
 // Schemas (structured outputs: every object has additionalProperties=false
 // and lists all properties as required)
@@ -524,6 +568,13 @@ pub(crate) fn support_schema() -> Value {
     obj(json!({
         "reply": s(), "confidence": level(), "needs_human": {"type": "boolean"},
         "used_kb_urls": arr(s()), "internal_note": s()
+    }))
+}
+
+pub(crate) fn chat_schema() -> Value {
+    obj(json!({
+        "reply": s(), "visitor_name": s(), "visitor_email": s(), "visitor_phone": s(),
+        "wants_human": {"type": "boolean"}
     }))
 }
 

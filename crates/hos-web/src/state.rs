@@ -93,6 +93,8 @@ pub struct Limits {
     pub og: RateLimiter,
     /// Page-view beacons (`POST /hit`, per IP).
     pub hit: RateLimiter,
+    /// Website chat messages (`POST /chat/send`, per IP).
+    pub chat: RateLimiter,
 }
 
 impl Default for Limits {
@@ -122,6 +124,7 @@ impl Default for Limits {
             vm_console: RateLimiter::new(RateLimit::new(12, Duration::from_secs(300))),
             og: RateLimiter::new(RateLimit::new(60, Duration::from_secs(60))),
             hit: RateLimiter::new(RateLimit::new(120, Duration::from_secs(600))),
+            chat: RateLimiter::new(RateLimit::new(20, Duration::from_secs(600))),
         }
     }
 }

@@ -84,6 +84,11 @@ pub struct SiteTags {
     pub verify_bing: String,
     /// Yandex Webmaster verification code.
     pub verify_yandex: String,
+    /// The website chat assistant is on (`crate::visitor_chat`).
+    pub chat: bool,
+    /// Its name and first message.
+    pub chat_name: String,
+    pub chat_greeting: String,
 }
 
 struct Entry {
@@ -183,6 +188,14 @@ pub async fn tags(state: &AppState, tenant: &TenantContext) -> Arc<SiteTags> {
         out.verify_google = code(VERIFY_GOOGLE_KEY);
         out.verify_bing = code(VERIFY_BING_KEY);
         out.verify_yandex = code(VERIFY_YANDEX_KEY);
+    }
+    if let Ok(Some(v)) =
+        platform::get_setting(&state.pool, tenant.id, crate::visitor_chat::SETTINGS_KEY).await
+        && let Ok(c) = serde_json::from_value::<crate::visitor_chat::ChatSettings>(v)
+    {
+        out.chat = c.enabled;
+        out.chat_name = c.name;
+        out.chat_greeting = c.greeting;
     }
     let tags = Arc::new(out);
     let mut w = cache().write().unwrap_or_else(|e| e.into_inner());

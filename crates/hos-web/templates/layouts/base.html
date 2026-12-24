@@ -45,6 +45,11 @@
     cookies in the banner the loader shows. -#}
 <script src="{{ asset("js/gtm.js") }}" data-id="{{ id }}" data-text="{{ t("traffic.consent.text") }}" data-accept="{{ t("traffic.consent.accept") }}" data-decline="{{ t("traffic.consent.decline") }}" data-policy="{{ cookie_policy() }}" data-policy-label="{{ t("traffic.consent.policy") }}" defer></script>
 {%- endif %}
+{%- if chat_widget() %}
+{#- Website chat assistant (crate::visitor_chat): visitors who are not signed in. -#}
+<link rel="stylesheet" href="{{ asset("css/chat.css") }}">
+<script src="{{ asset("js/chat.js") }}" data-name="{{ chat_name() }}" data-greeting="{{ chat_greeting() }}" data-open="{{ t("chat.widget.open") }}" data-close="{{ t("chat.widget.close") }}" data-placeholder="{{ t("chat.widget.placeholder") }}" data-send="{{ t("chat.widget.send") }}" data-typing="{{ t("chat.widget.typing") }}" data-notice="{{ t("chat.widget.notice") }}" data-error="{{ t("chat.widget.error") }}" data-busy="{{ t("chat.widget.busy") }}" data-limit="{{ t("chat.widget.rate_limited") }}" defer></script>
+{%- endif %}
 {%- block head %}{% endblock %}
 </head>
 <body class="{{ body_class }}">

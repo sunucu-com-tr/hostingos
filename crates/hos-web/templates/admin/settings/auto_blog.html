@@ -51,6 +51,7 @@
     </form>
     {%- endif %}
     {% endcall %}
+    {%- if !status.ai_configured %}
     {% call ui::card(t("admin_settings.auto_blog.key_title")) %}
     <ol class="traffic-steps">
       <li>{{ t("admin_settings.auto_blog.key_step1") }}</li>
@@ -59,6 +60,7 @@
     </ol>
     <p class="small muted">{{ t("admin_settings.auto_blog.key_note") }}</p>
     {% endcall %}
+    {%- endif %}
   </div>
 </div>
 {% endblock %}

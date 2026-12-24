@@ -330,7 +330,9 @@
     "service_delete": "Deleted a service record",
     "settings_auto_blog": "Changed the automatic blog settings",
     "settings_auto_blog_run": "Started an automatic blog post manually",
-    "settings_support_bot": "Changed the support bot settings"
+    "settings_support_bot": "Changed the support bot settings",
+    "settings_chat": "Changed the chat assistant settings",
+    "chat_delete": "Deleted a chat conversation"
   },
   "billing": {
     "attempt_awaiting_transfer": "Awaiting transfer",

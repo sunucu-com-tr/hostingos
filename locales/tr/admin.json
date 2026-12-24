@@ -330,7 +330,9 @@
     "service_delete": "Hizmet kaydını sildi",
     "settings_auto_blog": "Otomatik blog ayarlarını değiştirdi",
     "settings_auto_blog_run": "Otomatik blog yazısını elle başlattı",
-    "settings_support_bot": "Destek botu ayarlarını değiştirdi"
+    "settings_support_bot": "Destek botu ayarlarını değiştirdi",
+    "settings_chat": "Sohbet asistanı ayarlarını değiştirdi",
+    "chat_delete": "Sohbet yazışmasını sildi"
   },
   "billing": {
     "attempt_awaiting_transfer": "Havale bekleniyor",

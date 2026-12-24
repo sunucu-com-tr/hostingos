@@ -1,0 +1,47 @@
+{% extends "admin/layout.html" %}
+{% block admin_head %}<link rel="stylesheet" href="{{ asset("css/biz.css") }}"><link rel="stylesheet" href="{{ asset("css/chat.css") }}">{% endblock %}
+{% import "components/ui.html" as ui %}
+{% block content %}
+<div class="page-head">
+  <div><h1>{{ ctx.title }}</h1><p>{{ datetime(s.created_at) }}</p></div>
+  {%- if can("support.manage") %}
+  <div class="page-head__actions">
+    <form method="post" action="{{ url("/admin/support/chats/" ~ s.id ~ "/delete") }}" data-confirm="{{ t("chat.admin.delete_confirm") }}">
+      {% call ui::csrf() %}{% endcall %}
+      <button class="btn btn--soft" type="submit">{{ icon("trash") }}{{ t("admin.common.delete") }}</button>
+    </form>
+  </div>
+  {%- endif %}
+</div>
+<div class="admin-grid admin-grid--side mt-4">
+  <div class="stack">
+    {% call ui::card(t("chat.admin.transcript")) %}
+    <div class="chatlog">
+      {%- for (m, html) in messages %}
+      <div class="chatlog__row chatlog__row--{{ m.role }}">
+        <div class="chatlog__meta">{% if m.role == "bot" %}{{ t("chat.admin.role_bot") }}{% else %}{{ t("chat.admin.role_visitor") }}{% endif %} · {{ datetime(m.created_at) }}</div>
+        {%- if m.role == "bot" %}
+        <div class="chat__msg chat__msg--bot">{{ html|safe }}</div>
+        {%- else %}
+        <div class="chat__msg chat__msg--me">{{ m.body }}</div>
+        {%- endif %}
+      </div>
+      {%- endfor %}
+    </div>
+    {% endcall %}
+  </div>
+  <div class="stack">
+    {% call ui::card(t("chat.admin.visitor")) %}
+    <dl class="kv">
+      <dt>{{ t("chat.admin.name") }}</dt><dd>{% if s.visitor_name.is_empty() %}—{% else %}{{ s.visitor_name }}{% endif %}</dd>
+      <dt>{{ t("chat.admin.email") }}</dt><dd>{% if s.visitor_email.is_empty() %}—{% else %}<a href="mailto:{{ s.visitor_email }}">{{ s.visitor_email }}</a>{% endif %}</dd>
+      <dt>{{ t("chat.admin.phone") }}</dt><dd>{% if s.visitor_phone.is_empty() %}—{% else %}{{ s.visitor_phone }}{% endif %}</dd>
+      <dt>{{ t("chat.admin.wants_human") }}</dt><dd>{% if s.wants_human %}{{ t("common.yes") }}{% else %}{{ t("common.no") }}{% endif %}</dd>
+      <dt>{{ t("chat.admin.page") }}</dt><dd class="biz-break">{{ s.first_page }}</dd>
+      <dt>{{ t("chat.admin.ip") }}</dt><dd>{% match s.ip %}{% when Some(ip) %}{{ ip }}{% when None %}—{% endmatch %}</dd>
+      <dt>{{ t("chat.admin.browser") }}</dt><dd class="biz-break small muted">{{ s.user_agent }}</dd>
+    </dl>
+    {% endcall %}
+  </div>
+</div>
+{% endblock %}

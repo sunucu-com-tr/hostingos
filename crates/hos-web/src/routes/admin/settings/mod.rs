@@ -24,6 +24,7 @@ pub mod appearance;
 pub mod auto_blog;
 pub mod automation;
 pub mod backup;
+pub mod chat;
 pub mod domains;
 pub mod einvoice;
 pub mod email;
@@ -80,6 +81,7 @@ pub(super) fn routes() -> Router<AppState> {
         .merge(backup::routes())
         .merge(auto_blog::routes())
         .merge(support_bot::routes())
+        .merge(chat::routes())
 }
 
 // ---------------------------------------------------------------------------
@@ -135,6 +137,7 @@ pub(crate) fn tabs(ctx: &PageCtx) -> Vec<NavItem> {
             "admin_settings.tabs.support_bot",
             "/admin/settings/support-bot".into(),
         ),
+        ("admin_settings.tabs.chat", "/admin/settings/chat".into()),
     ];
     // Single-company mode: every host is the company; there are no
     // domains to add or verify, and the database is the company's own to

@@ -1,0 +1,33 @@
+{% extends "admin/layout.html" %}
+{% block admin_head %}<link rel="stylesheet" href="{{ asset("css/biz.css") }}">{% endblock %}
+{% import "components/ui.html" as ui %}
+{% block content %}
+<div class="page-head">
+  <div><h1>{{ ctx.title }}</h1><p>{{ t("chat.admin.lead") }}</p></div>
+  {%- if can("settings.manage") %}
+  <div class="page-head__actions"><a class="btn btn--ghost" href="{{ url("/admin/settings/chat") }}">{{ icon("settings") }}{{ t("chat.admin.settings") }}</a></div>
+  {%- endif %}
+</div>
+{%- if !enabled %}
+{% call ui::alert("info", t("chat.admin.disabled_note")) %}{% endcall %}
+{%- endif %}
+<nav class="tabs" aria-label="{{ t("common.a11y.tabs") }}">
+  <a href="{{ url("/admin/support/chats") }}"{% if !all %} aria-current="page"{% endif %}>{{ t("chat.admin.show_leads") }}</a>
+  <a href="{{ url("/admin/support/chats?show=all") }}"{% if all %} aria-current="page"{% endif %}>{{ t("chat.admin.show_all") }}</a>
+</nav>
+<div class="mt-4">
+{%- if rows.is_empty() %}
+{% call ui::empty("message-circle", t("chat.admin.empty_title"), t("chat.admin.empty_text")) %}{% endcall %}
+{%- else %}
+<div class="table-wrap"><table class="table table--dense table--stack">
+  <thead><tr><th scope="col">{{ t("chat.admin.col_last") }}</th><th scope="col">{{ t("chat.admin.col_visitor") }}</th><th scope="col">{{ t("chat.admin.col_first") }}</th><th scope="col" class="num">{{ t("chat.admin.col_messages") }}</th></tr></thead>
+  <tbody>{% for r in rows %}<tr>
+    <td data-label="{{ t("chat.admin.col_last") }}" class="nowrap">{{ datetime(r.session.last_message_at) }}</td>
+    <td data-label="{{ t("chat.admin.col_visitor") }}" class="biz-break"><a class="row-link" href="{{ url("/admin/support/chats/" ~ r.session.id) }}">{{ who(r.session) }}</a>{% if r.session.seen_at.is_none() && (r.session.wants_human || r.session.has_contact()) %} {{ badge(t("chat.admin.new"), "warning") }}{% endif %}{% if r.session.wants_human %}<span class="sub">{{ t("chat.admin.wants_human") }}</span>{% endif %}</td>
+    <td data-label="{{ t("chat.admin.col_first") }}">{{ r.first_message }}</td>
+    <td data-label="{{ t("chat.admin.col_messages") }}" class="num">{{ r.messages }}</td>
+  </tr>{% endfor %}</tbody>
+</table></div>
+{%- endif %}
+</div>
+{% endblock %}

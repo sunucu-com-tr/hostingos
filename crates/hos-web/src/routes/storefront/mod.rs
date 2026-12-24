@@ -21,6 +21,7 @@ pub mod blocks;
 pub mod blog;
 pub mod bundles;
 pub mod catalog;
+pub mod chat;
 pub mod contact;
 pub mod domains;
 pub mod downloads;
@@ -114,6 +115,8 @@ pub fn router(_state: &AppState) -> Router<AppState> {
         .route("/announcements", get(blog::announcements))
         .route("/announcements/{slug}", get(blog::announcement))
         .route("/contact", get(contact::form).post(contact::submit))
+        .route("/chat/state", get(chat::state))
+        .route("/chat/send", post(chat::send))
         .route("/sitemap.xml", get(files::sitemap))
         .route("/sitemaps/{file}", get(files::sitemap_part))
         .route("/robots.txt", get(files::robots))

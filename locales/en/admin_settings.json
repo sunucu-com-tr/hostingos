@@ -15,7 +15,8 @@
     "appearance": "Appearance",
     "backup": "Backup",
     "auto_blog": "Automatic blog",
-    "support_bot": "Support bot"
+    "support_bot": "Support bot",
+    "chat": "Chat assistant"
   },
   "errors": {
     "range": "Enter a whole number between {min} and {max}.",
@@ -796,7 +797,7 @@
     "restore_2": "Stored integration passwords are protected with the server's encryption key (HOS_SECRET_KEY) and stay encrypted in the backup. Keep that key separately, in a safe place; without it those passwords cannot be opened."
   },
   "auto_blog": {
-    "lead": "At the hours you pick, one blog post is written with your own AI account and published on the blog. The cost is charged to the account that owns the API key you entered.",
+    "lead": "At the times you choose a blog post is written with your company's AI integration and published on the blog. Usage is charged to the account behind that integration.",
     "no_ai": "No AI integration is configured. Add your Anthropic (Claude) API key on the Integrations page first.",
     "open_integrations": "Open integrations",
     "schedule_title": "Writing schedule",

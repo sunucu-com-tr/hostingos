@@ -1315,3 +1315,252 @@ async fn support_bot_answers_when_sure_and_leaves_a_note_otherwise() {
     assert!(page.body.contains("Çalışma saatleri"), "{}", page.body);
     app.cleanup().await;
 }
+
+// ---------------------------------------------------------------------------
+// Website chat assistant
+// ---------------------------------------------------------------------------
+
+/// A JSON call of the chat widget with the jar's cookies; stores new ones.
+async fn chat_call(
+    app: &mut TestApp,
+    method: Method,
+    path: &str,
+    body: Option<serde_json::Value>,
+    csrf: &str,
+) -> (StatusCode, serde_json::Value) {
+    let cookie = app
+        .cookies
+        .iter()
+        .map(|(k, v)| format!("{k}={v}"))
+        .collect::<Vec<_>>()
+        .join("; ");
+    let mut b = Request::builder()
+        .method(method)
+        .uri(path)
+        .header("host", app.host.clone())
+        .header("user-agent", "Mozilla/5.0 (Macintosh) Firefox/140.0")
+        .header("x-csrf-token", csrf);
+    if !cookie.is_empty() {
+        b = b.header("cookie", cookie);
+    }
+    let body = match body {
+        Some(v) => {
+            b = b.header("content-type", "application/json");
+            Body::from(v.to_string())
+        }
+        None => Body::empty(),
+    };
+    let res = app
+        .router
+        .clone()
+        .oneshot(b.body(body).unwrap())
+        .await
+        .unwrap();
+    for value in res.headers().get_all(http::header::SET_COOKIE) {
+        let raw = value.to_str().unwrap_or_default();
+        if let Some((name, val)) = raw.split(';').next().unwrap_or_default().split_once('=') {
+            app.cookies
+                .insert(name.trim().to_owned(), val.trim().to_owned());
+        }
+    }
+    let status = res.status();
+    let bytes = axum::body::to_bytes(res.into_body(), 1024 * 1024)
+        .await
+        .unwrap();
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(serde_json::Value::Null),
+    )
+}
+
+/// Polls `/chat/state` until the answer is there.
+async fn chat_settled(app: &mut TestApp) -> serde_json::Value {
+    for _ in 0..100 {
+        let (status, v) = chat_call(app, Method::GET, "/chat/state", None, "").await;
+        assert_eq!(status, StatusCode::OK, "{v}");
+        if v["pending"] == json!(false) {
+            return v;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("the chat answer never arrived");
+}
+
+#[tokio::test]
+async fn chat_assistant_answers_visitors_keeps_the_conversation_and_never_invents_prices() {
+    let Some(mut app) = TestApp::new().await else {
+        return;
+    };
+    let csrf = staff(&mut app, "admin").await;
+    let page = app.get("/admin/settings/chat").await;
+    assert_eq!(page.status, StatusCode::OK, "{}", page.body);
+
+    let server = MockServer::start().await;
+    let answer = |reply: &str, email: &str, wants_human: bool| {
+        let out = json!({
+            "reply": reply, "visitor_name": "", "visitor_email": email, "visitor_phone": "",
+            "wants_human": wants_human
+        });
+        ResponseTemplate::new(200).set_body_json(json!({
+            "id": "chatcmpl-test", "model": "test-model",
+            "choices": [{"index": 0, "message": {"role": "assistant", "content": out.to_string()}, "finish_reason": "stop"}],
+            "usage": {"prompt_tokens": 300, "completion_tokens": 80}
+        }))
+    };
+    // First answer: fine, with the e-mail address the visitor wrote and one
+    // the visitor did not write would be dropped. Afterwards: an invented price.
+    Mock::given(method("POST"))
+        .and(path("/v1/chat/completions"))
+        .respond_with(answer(
+            "Merhaba, ekibimiz size **bugün** dönecek.",
+            "ali@example.com",
+            true,
+        ))
+        .up_to_n_times(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/v1/chat/completions"))
+        .respond_with(answer("Bu sunucu aylık 12.345,67 TL.", "", false))
+        .mount(&server)
+        .await;
+    app.state
+        .billing
+        .registry()
+        .save_integration(
+            app.tenant_id,
+            &SaveIntegration {
+                id: None,
+                category: IntegrationCategory::Ai,
+                kind: "openai_compatible".into(),
+                name: "Sahte AI".into(),
+                config: json!({"base_url": format!("{}/v1", server.uri()), "model": "test-model", "max_retries": 0}),
+                secrets: Some(json!({})),
+                is_active: true,
+                sort_order: 0,
+            },
+        )
+        .await
+        .expect("ai integration");
+
+    // Off: no widget, no endpoint.
+    app.cookies.clear();
+    let home = app.get("/").await;
+    assert!(!home.body.contains("js/chat.js"));
+    let (status, _) = chat_call(
+        &mut app,
+        Method::POST,
+        "/chat/send",
+        Some(json!({"text": "Merhaba"})),
+        &home.csrf(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    let csrf = {
+        let _ = csrf;
+        staff(&mut app, "admin").await
+    };
+    let r = post(
+        &mut app,
+        "/admin/settings/chat",
+        &csrf,
+        &[
+            ("enabled", "1"),
+            ("name", "Satış Asistanı"),
+            ("greeting", "Merhaba, nasıl yardımcı olabilirim?"),
+            ("ask_contact", "1"),
+            ("knowledge", "Çalışma saatleri hafta içi 09:00-18:00."),
+            ("daily_limit", "50"),
+            ("retention_days", "30"),
+            ("model", ""),
+        ],
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.body);
+    // Staff do not get the widget.
+    let home = app.get("/").await;
+    assert!(!home.body.contains("js/chat.js"));
+
+    // A visitor does.
+    app.cookies.clear();
+    let home = app.get("/").await;
+    assert!(home.body.contains("js/chat.js"), "{}", home.body);
+    assert!(home.body.contains("data-name=\"Satış Asistanı\""));
+    let token = home.csrf();
+
+    // Without the page's CSRF token nothing is stored.
+    let (status, _) = chat_call(
+        &mut app,
+        Method::POST,
+        "/chat/send",
+        Some(json!({"text": "Merhaba"})),
+        "wrong",
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    let (status, v) = chat_call(
+        &mut app,
+        Method::POST,
+        "/chat/send",
+        Some(json!({"text": "Teklif istiyorum, e-postam ali@example.com", "page": "/", "lang": "tr"})),
+        &token,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    assert!(app.cookies.contains_key("hos_chat"));
+    let v = chat_settled(&mut app).await;
+    let msgs = v["messages"].as_array().unwrap();
+    assert_eq!(msgs.len(), 2, "{v}");
+    assert_eq!(msgs[0]["role"], "visitor");
+    assert!(
+        msgs[1]["html"]
+            .as_str()
+            .unwrap()
+            .contains("<strong>bugün</strong>")
+    );
+
+    // An answer with a price that is in no source is never shown.
+    let (status, v) = chat_call(
+        &mut app,
+        Method::POST,
+        "/chat/send",
+        Some(json!({"text": "Fiyatı nedir?", "page": "/", "lang": "tr"})),
+        &token,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    let v = chat_settled(&mut app).await;
+    let msgs = v["messages"].as_array().unwrap();
+    assert_eq!(msgs.len(), 4, "{v}");
+    let last = msgs[3]["html"].as_str().unwrap();
+    assert!(!last.contains("12.345"), "{last}");
+    assert!(last.contains("/contact"), "{last}");
+
+    // Another browser cannot read the conversation.
+    let mine = app.cookies.get("hos_chat").cloned().unwrap();
+    let id = mine.split('.').next().unwrap().to_owned();
+    app.cookies
+        .insert("hos_chat".into(), format!("{id}.guessed-token"));
+    let (_, v) = chat_call(&mut app, Method::GET, "/chat/state", None, "").await;
+    assert_eq!(v["messages"].as_array().unwrap().len(), 0);
+
+    // The staff see it, with the contact details, and were told about it.
+    staff(&mut app, "admin").await;
+    let list = app.get("/admin/support/chats").await;
+    assert_eq!(list.status, StatusCode::OK, "{}", list.body);
+    assert!(list.body.contains("ali@example.com"), "{}", list.body);
+    let one = app.get(&format!("/admin/support/chats/{id}")).await;
+    assert_eq!(one.status, StatusCode::OK, "{}", one.body);
+    assert!(one.body.contains("Teklif istiyorum"));
+    let notified: i64 = sqlx::query_scalar(
+        "select count(*) from notifications where tenant_id = $1 and kind = 'chat.lead'",
+    )
+    .bind(app.tenant_id)
+    .fetch_one(app.pool())
+    .await
+    .unwrap();
+    assert!(notified >= 1);
+    app.cleanup().await;
+}

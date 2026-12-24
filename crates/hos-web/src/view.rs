@@ -716,6 +716,23 @@ impl PageCtx {
         self.tags.measure && self.on_storefront() && !self.is_staff()
     }
 
+    /// The chat assistant's widget is on this page: a storefront page of a
+    /// company whose assistant is on, opened by a visitor who is not signed
+    /// in.
+    pub fn chat_widget(&self) -> bool {
+        self.tags.chat && self.on_storefront() && !self.logged_in()
+    }
+
+    /// The assistant's name and first message.
+    pub fn chat_name(&self) -> &str {
+        &self.tags.chat_name
+    }
+
+    /// See [`Self::chat_name`].
+    pub fn chat_greeting(&self) -> &str {
+        &self.tags.chat_greeting
+    }
+
     /// Google Tag Manager / GA4 ID to load on this page. Staff are left out
     /// so their visits do not reach Google Analytics either.
     pub fn google_tag(&self) -> Option<&str> {

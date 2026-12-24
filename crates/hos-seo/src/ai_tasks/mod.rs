@@ -1182,6 +1182,142 @@ impl AiTasks {
         )
         .await
     }
+
+    /// The website chat assistant's answer to a visitor's latest message.
+    ///
+    /// `knowledge` is everything the assistant may use: the catalogue, the
+    /// company's notes, knowledge-base excerpts (their `url`s and the
+    /// addresses in `ctx` are the only links allowed in the answer). Prices
+    /// that are not in those sources are refused, and contact details that
+    /// the visitor did not write are dropped.
+    pub async fn visitor_chat(
+        &self,
+        thread: &[ChatTurn],
+        knowledge: &[KbSnippet],
+        ctx: &ChatContext,
+        locale: Locale,
+    ) -> Result<TaskOutput<ChatAnswer>, AiTaskError> {
+        if !thread
+            .last()
+            .is_some_and(|m| m.visitor && !m.body.trim().is_empty())
+        {
+            return Err(AiTaskError::InvalidInput(
+                "the conversation does not end with a visitor message".into(),
+            ));
+        }
+        let fence = Fence::new();
+        let thread_text = thread
+            .iter()
+            .map(|m| {
+                format!(
+                    "[{}]\n{}",
+                    if m.visitor { "VISITOR" } else { "ASSISTANT" },
+                    m.body.trim()
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        let visitor_text = thread
+            .iter()
+            .filter(|m| m.visitor)
+            .map(|m| m.body.as_str())
+            .collect::<Vec<_>>()
+            .join("\n");
+        let kb_text = knowledge
+            .iter()
+            .map(|k| {
+                format!(
+                    "### {}\nURL: {}\n{}",
+                    text::normalize_ws(&k.title),
+                    k.url.trim(),
+                    k.content.trim()
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        let ctx_text = [
+            format!("- Company: {}", text::normalize_ws(&ctx.company)),
+            format!("- Your name: {}", text::normalize_ws(&ctx.assistant_name)),
+            format!("- Contact page: {}", ctx.contact_url.trim()),
+            format!("- Customer login: {}", ctx.login_url.trim()),
+            format!(
+                "- Page the visitor is on: {}",
+                text::normalize_ws(&ctx.page)
+            ),
+            format!(
+                "- Asking for contact details: {}",
+                if ctx.ask_contact {
+                    "allowed"
+                } else {
+                    "not allowed; point to the contact page"
+                }
+            ),
+        ]
+        .join("\n");
+        let user = format!(
+            "Answer the visitor's latest message.\n\nContext:\n{}\n\nWhat you know (catalogue, company notes, knowledge base):\n{}\n\nConversation (oldest first):\n{}",
+            fence.wrap("context", &ctx_text),
+            fence.wrap(
+                "knowledge",
+                if kb_text.is_empty() {
+                    "(none)"
+                } else {
+                    &kb_text
+                }
+            ),
+            fence.wrap("conversation", &thread_text),
+        );
+        // Links the answer may carry: the sources' own addresses and any
+        // address written inside them.
+        let mut allowed: Vec<String> = knowledge.iter().map(|k| k.url.trim().to_owned()).collect();
+        allowed.push(ctx.contact_url.trim().to_owned());
+        allowed.push(ctx.login_url.trim().to_owned());
+        let sources = [kb_text.as_str(), ctx_text.as_str(), thread_text.as_str()];
+        self.run(
+            Spec {
+                system: prompts::system(prompts::CHAT, locale),
+                user,
+                schema: chat_schema(),
+                effort: AiEffort::Low,
+            },
+            |a: &mut ChatAnswer| {
+                a.reply = a.reply.trim().to_owned();
+                non_empty(&a.reply, "reply")?;
+                let bad: Vec<String> = markdown_links(&a.reply)
+                    .into_iter()
+                    .filter(|l| !allowed.contains(l) && !kb_text.contains(l.as_str()))
+                    .collect();
+                if !bad.is_empty() {
+                    return Err(format!(
+                        "these links are not in the supplied material and must be removed: {}",
+                        bad.join(", ")
+                    ));
+                }
+                guard_amounts(&a.reply, &sources)?;
+                // Only what the visitor really wrote counts as contact data.
+                let said = |v: &str| {
+                    let v = v.trim();
+                    !v.is_empty() && visitor_text.to_lowercase().contains(&v.to_lowercase())
+                };
+                a.visitor_name = text::normalize_ws(&a.visitor_name);
+                a.visitor_email = a.visitor_email.trim().to_lowercase();
+                a.visitor_phone = text::normalize_ws(&a.visitor_phone);
+                if !said(&a.visitor_name) {
+                    a.visitor_name.clear();
+                }
+                if !said(&a.visitor_email) {
+                    a.visitor_email.clear();
+                }
+                let digits = |v: &str| v.chars().filter(char::is_ascii_digit).collect::<String>();
+                let d = digits(&a.visitor_phone);
+                if d.len() < 7 || !digits(&visitor_text).contains(&d) {
+                    a.visitor_phone.clear();
+                }
+                Ok(())
+            },
+        )
+        .await
+    }
 }
 
 fn map_output<A, B>(o: TaskOutput<A>, f: impl FnOnce(A) -> B) -> TaskOutput<B> {

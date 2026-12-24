@@ -56,6 +56,7 @@ pub mod billing_support;
 pub mod bundles;
 pub mod carts;
 pub mod catalog;
+pub mod chat;
 pub mod clients;
 pub mod content;
 pub mod demo;

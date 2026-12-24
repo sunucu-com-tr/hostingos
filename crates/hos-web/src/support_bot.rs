@@ -139,11 +139,21 @@ pub async fn save_settings(
 pub async fn run(state: AppState, signal: ShutdownSignal) {
     let mut tick = tokio::time::interval(INTERVAL);
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut ticks = 0u32;
     loop {
         tokio::select! {
             () = signal.clone().wait() => break,
             _ = tick.tick() => {}
         }
+        // Hourly: website chat conversations past their retention period.
+        if ticks.is_multiple_of(60) {
+            match crate::visitor_chat::prune(&state).await {
+                Ok(n) if n > 0 => tracing::info!(deleted = n, "old chat conversations deleted"),
+                Ok(_) => {}
+                Err(e) => tracing::warn!(error = %e, "chat conversation cleanup failed"),
+            }
+        }
+        ticks = ticks.wrapping_add(1);
         match pass(&state).await {
             Ok(n) if n > 0 => tracing::info!(handled = n, "support bot pass"),
             Ok(_) => {}
@@ -202,7 +212,7 @@ async fn recipient(
 }
 
 /// Knowledge-base articles matching the subject and the last message.
-async fn kb_snippets(
+pub(crate) async fn kb_snippets(
     state: &AppState,
     tenant: &Tenant,
     origin: &str,

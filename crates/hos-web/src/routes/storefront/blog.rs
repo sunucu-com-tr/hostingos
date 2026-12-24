@@ -486,6 +486,7 @@ pub(super) async fn announcement(
             id: Some(format!("{url}#article")),
             headline: a.title.clone(),
             description: Some(lead.clone()),
+            images: vec![ctx.theme.share_image_url(&ctx.origin, &path)],
             url: Some(url),
             date_published: Some(published),
             date_modified: Some(a.updated_at),

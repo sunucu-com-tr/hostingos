@@ -1,0 +1,44 @@
+{% extends "admin/layout.html" %}
+{% import "components/ui.html" as ui %}
+{% block admin_head %}<link rel="stylesheet" href="{{ asset("css/admin_settings.css") }}">{% endblock %}
+{% block content %}
+{% include "admin/settings/_head.html" %}
+<p class="muted">{{ t("chat.settings.lead") }}</p>
+{%- if !ai_configured %}
+{% call ui::alert("warning", t("chat.settings.no_ai")) %}{% endcall %}
+{%- endif %}
+<div class="admin-grid admin-grid--side mt-4">
+  <div class="stack">
+    {% call ui::card(t("chat.settings.title")) %}
+    <form class="stack" method="post" action="{{ url("/admin/settings/chat") }}">
+      {% call ui::csrf() %}{% endcall %}
+      {% call ui::checkbox("enabled", t("chat.settings.enabled"), settings.enabled) %}{% endcall %}
+      {% call ui::field("name", t("chat.settings.name"), settings.name, hint=t("chat.settings.name_hint"), required=true) %}{% endcall %}
+      {% call ui::textarea("greeting", t("chat.settings.greeting"), settings.greeting, hint=t("chat.settings.greeting_hint"), rows=3) %}{% endcall %}
+      {% call ui::checkbox("ask_contact", t("chat.settings.ask_contact"), settings.ask_contact) %}{% endcall %}
+      {% call ui::textarea("knowledge", t("chat.settings.knowledge"), settings.knowledge, hint=tv("chat.settings.knowledge_hint", "max", max_knowledge), rows=20) %}{% endcall %}
+      {% call ui::field("daily_limit", t("chat.settings.daily_limit"), settings.daily_limit, hint=t("chat.settings.daily_limit_hint"), kind="number") %}{% endcall %}
+      {% call ui::field("retention_days", t("chat.settings.retention_days"), settings.retention_days, hint=t("chat.settings.retention_days_hint"), kind="number") %}{% endcall %}
+      {% call ui::field("model", t("chat.settings.model"), settings.model, hint=t("chat.settings.model_hint")) %}{% endcall %}
+      <div class="form-actions"><button class="btn btn--primary" type="submit">{{ t("common.actions.save") }}</button></div>
+    </form>
+    {% endcall %}
+  </div>
+  <div class="stack">
+    {% call ui::card(t("chat.settings.stats_title")) %}
+    <dl class="kv">
+      <dt>{{ t("chat.settings.today") }}</dt><dd>{{ today }} / {{ settings.daily_limit }}</dd>
+    </dl>
+    <p><a class="btn btn--ghost btn--sm" href="{{ url("/admin/support/chats") }}">{{ t("chat.admin.title") }}</a></p>
+    {% endcall %}
+    {% call ui::card(t("chat.settings.how_title")) %}
+    <ol class="traffic-steps">
+      <li>{{ t("chat.settings.how1") }}</li>
+      <li>{{ t("chat.settings.how2") }}</li>
+      <li>{{ t("chat.settings.how3") }}</li>
+      <li>{{ t("chat.settings.how4") }}</li>
+    </ol>
+    {% endcall %}
+  </div>
+</div>
+{% endblock %}

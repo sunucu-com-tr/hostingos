@@ -194,6 +194,12 @@ pub const MENU: &[MenuSectionDef] = &[
                 Some(Permission::SUPPORT_MANAGE),
             ),
             item(
+                "chat.menu",
+                "/admin/support/chats",
+                "message-circle",
+                Some(Permission::SUPPORT_VIEW),
+            ),
+            item(
                 "admin.menu.kb",
                 "/admin/support/kb",
                 "book",
