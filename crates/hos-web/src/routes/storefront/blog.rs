@@ -247,6 +247,10 @@ pub(super) async fn post(
         .map(|t| (t.locale, format!("/blog/{}", t.slug)))
         .collect(),
     );
+    // FAQ markup for the questions of the body's FAQ section.
+    if let Some(faq) = super::catalog::faq_node(&url, markdown::faq_section(&p.body)) {
+        page = page.node(&faq);
+    }
     seo::apply(&mut ctx, page).await?;
     let crumbs = vec![
         Crumb::link(ctx.t("common.nav.home"), ctx.url("/")),
@@ -508,6 +512,10 @@ pub(super) async fn announcement(
         .map(|t| (t.locale, format!("/announcements/{}", t.slug)))
         .collect(),
     );
+    // FAQ markup for the questions of the body's FAQ section.
+    if let Some(faq) = super::catalog::faq_node(&url, markdown::faq_section(&a.body)) {
+        page = page.node(&faq);
+    }
     seo::apply(&mut ctx, page).await?;
     let crumbs = vec![
         Crumb::link(ctx.t("common.nav.home"), ctx.url("/")),

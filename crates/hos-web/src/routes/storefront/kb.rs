@@ -262,6 +262,11 @@ pub(super) async fn category(
     } else {
         markdown::render(&intro)
     };
+    // FAQ markup for the questions of the intro's FAQ section.
+    let faq = super::catalog::faq_node(
+        &format!("{}{}", ctx.origin, ctx.url(&path)),
+        markdown::faq_section(&intro),
+    );
     let page = SeoPage::new(name.clone(), path)
         .description(description.clone())
         .kind(WebPageKind::CollectionPage)
@@ -271,6 +276,10 @@ pub(super) async fn category(
             cat.id.into_uuid(),
         ))
         .crumb(ctx.t("storefront.kb.title"), "/kb");
+    let page = match &faq {
+        Some(f) => page.node(f),
+        None => page,
+    };
     seo::apply(&mut ctx, page).await?;
     let crumbs = vec![
         Crumb::link(ctx.t("common.nav.home"), ctx.url("/")),

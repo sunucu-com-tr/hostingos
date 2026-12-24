@@ -246,6 +246,55 @@ pub fn plain_text(md: &str) -> String {
     out.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// Questions and plain-text answers of a Markdown document's FAQ section:
+/// the `###` headings (with the text under each) that follow an `##`
+/// heading naming an FAQ ("Sık sorulan sorular", "Frequently asked
+/// questions", "SSS", "FAQ"). Empty when the document has no such section.
+pub fn faq_section(md: &str) -> Vec<(String, String)> {
+    fn names_faq(heading: &str) -> bool {
+        let h = heading.trim().to_lowercase();
+        h.contains("sorulan sorular") || h.contains("frequently asked") || h == "sss" || h == "faq"
+    }
+    fn flush(question: &mut Option<String>, answer: &mut String, out: &mut Vec<(String, String)>) {
+        if let Some(q) = question.take() {
+            let a = plain_text(answer);
+            if !q.is_empty() && !a.is_empty() {
+                out.push((q, a));
+            }
+        }
+        answer.clear();
+    }
+    let mut out = Vec::new();
+    let mut in_faq = false;
+    let mut in_code = false;
+    let mut question: Option<String> = None;
+    let mut answer = String::new();
+    for line in md.lines() {
+        let t = line.trim_start();
+        if t.starts_with("```") {
+            in_code = !in_code;
+        }
+        if !in_code {
+            if let Some(h) = t.strip_prefix("## ") {
+                flush(&mut question, &mut answer, &mut out);
+                in_faq = names_faq(h);
+                continue;
+            }
+            if in_faq && let Some(q) = t.strip_prefix("### ") {
+                flush(&mut question, &mut answer, &mut out);
+                question = Some(plain_text(q));
+                continue;
+            }
+        }
+        if in_faq && question.is_some() {
+            answer.push_str(line);
+            answer.push('\n');
+        }
+    }
+    flush(&mut question, &mut answer, &mut out);
+    out
+}
+
 /// Text of the items of the first ordered list (HowTo steps).
 pub fn ordered_steps(md: &str) -> Vec<String> {
     let mut steps = Vec::new();
@@ -356,5 +405,25 @@ mod tests {
         assert_eq!(plain_text("## A\n\nB *c*"), "A B c");
         assert_eq!(slugify("Nameserver'lar & DNS"), "nameserver-lar-dns");
         assert_eq!(reading_minutes("a b c"), 1);
+    }
+
+    #[test]
+    fn faq_section_reads_questions_under_the_faq_heading() {
+        let md = "Giriş.\n\n## Kurulum\n\n### Adım\n\nMetin.\n\n## Sık sorulan sorular\n\n### Lisans gerekir mi?\n\nEvet. **Ücretlidir.**\n\n### `upcp` ne zaman?\n\nGerektiğinde.\n\n## İlgili\n\n### Başka\n\nMetin.";
+        assert_eq!(
+            faq_section(md),
+            vec![
+                (
+                    "Lisans gerekir mi?".to_owned(),
+                    "Evet. Ücretlidir.".to_owned()
+                ),
+                ("upcp ne zaman?".to_owned(), "Gerektiğinde.".to_owned()),
+            ]
+        );
+        assert!(faq_section("## Kurulum\n\n### Soru?\n\nYanıt.").is_empty());
+        assert_eq!(
+            faq_section("## Frequently asked questions\n\n### Is it free?\n\nYes."),
+            vec![("Is it free?".to_owned(), "Yes.".to_owned())]
+        );
     }
 }
