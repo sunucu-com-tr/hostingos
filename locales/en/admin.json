@@ -325,7 +325,8 @@
     "settings_backup_connect_start": "Started the Google Drive connection",
     "settings_backup_connect": "Connected Google Drive for backups",
     "settings_backup_disconnect": "Removed the Google Drive backup connection",
-    "settings_backup_run": "Started a database backup by hand"
+    "settings_backup_run": "Started a database backup by hand",
+    "client_password_reset_sent": "Sent a password reset link to the customer"
   },
   "billing": {
     "attempt_awaiting_transfer": "Awaiting transfer",
@@ -636,7 +637,11 @@
     "delete_block_services": "{count} service(s) are still open (terminate or cancel them first).",
     "delete_block_domains": "{count} domain(s) are still registered or in progress.",
     "delete_block_edocs": "{count} invoice(s) have an e-Invoice / e-Archive document; those are legal records.",
-    "delete_blocked_hint": "Instead of deleting, you can set the status to “Closed”: the records stay and the client cannot sign in."
+    "delete_blocked_hint": "Instead of deleting, you can set the status to “Closed”: the records stay and the client cannot sign in.",
+    "reset_send": "Send password reset link",
+    "reset_confirm": "Send a password reset link to {email}? The customer chooses the new password.",
+    "reset_sent": "Password reset link sent.",
+    "reset_inactive": "This login is not active; no link was sent."
   },
   "common": {
     "activate": "Activate",

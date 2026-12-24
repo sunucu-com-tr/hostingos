@@ -115,6 +115,30 @@ async fn paid_invoice_gets_exactly_one_document() {
     assert_eq!(doc.status, "pending");
     assert_eq!(env.pending_payloads("einvoice_process").await.len(), 1);
 
+    // While that job waits, queueing again adds nothing; once it is over,
+    // the same document can be queued again (status polling, another try).
+    let mut conn = env.pool.acquire().await.unwrap();
+    env.billing
+        .einvoice_enqueue(&mut conn, env.tenant, doc.id, EInvoiceAction::Submit)
+        .await
+        .unwrap();
+    assert_eq!(env.pending_payloads("einvoice_process").await.len(), 1);
+    sqlx::query(
+        "update jobs set status = 'completed', completed_at = now()
+          where tenant_id = $1 and kind = 'einvoice_process'",
+    )
+    .bind(env.tenant)
+    .execute(&env.pool)
+    .await
+    .unwrap();
+    assert_eq!(env.pending_payloads("einvoice_process").await.len(), 0);
+    env.billing
+        .einvoice_enqueue(&mut conn, env.tenant, doc.id, EInvoiceAction::Submit)
+        .await
+        .unwrap();
+    drop(conn);
+    assert_eq!(env.pending_payloads("einvoice_process").await.len(), 1);
+
     // Job delivered twice (and the hook / sweep running again).
     process(&env, &doc, EInvoiceAction::Submit, false)
         .await

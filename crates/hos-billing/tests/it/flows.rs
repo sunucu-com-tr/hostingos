@@ -1158,6 +1158,17 @@ async fn upgrade_is_prorated_and_applied_after_payment() {
         .await;
     let svc = service(&env, svc_id).await;
     let starter = svc.product_id;
+    // Not offered yet: the customer is refused, staff may still move it.
+    let refused = env
+        .billing
+        .quote_plan_change(t, svc_id, Some(svc.client_id), bigger)
+        .await
+        .unwrap_err();
+    assert!(refused.to_string().contains("not offered"), "{refused}");
+    env.billing
+        .quote_plan_change(t, svc_id, None, bigger)
+        .await
+        .expect("staff may change to any product");
     sqlx::query(
         "update products set upgrade_product_ids = array[$2] where tenant_id = $1 and id = $3",
     )

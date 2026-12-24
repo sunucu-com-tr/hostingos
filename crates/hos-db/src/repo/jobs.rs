@@ -169,6 +169,20 @@ impl Enqueued {
     }
 }
 
+/// Frees `key` from jobs that are over (completed, failed, cancelled) so
+/// the same work can be queued again; a job still waiting or running keeps
+/// it. For keys that mean "at most one live job", not "once ever".
+pub async fn release_finished_key(db: impl PgExecutor<'_>, key: &str) -> DbResult<u64> {
+    Ok(sqlx::query(
+        "update jobs set dedupe_key = null
+          where dedupe_key = $1 and status in ('completed', 'failed', 'cancelled')",
+    )
+    .bind(key)
+    .execute(db)
+    .await?
+    .rows_affected())
+}
+
 /// Enqueues a job; with a dedupe key, an existing job with that key wins.
 pub async fn enqueue(db: impl PgExecutor<'_>, job: &NewJob) -> DbResult<Enqueued> {
     let (id, created): (JobId, bool) = sqlx::query_as(

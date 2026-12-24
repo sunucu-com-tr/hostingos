@@ -325,7 +325,8 @@
     "settings_backup_connect_start": "Google Drive bağlantısını başlattı",
     "settings_backup_connect": "Yedekleme için Google Drive bağladı",
     "settings_backup_disconnect": "Yedekleme Google Drive bağlantısını kaldırdı",
-    "settings_backup_run": "Veritabanı yedeğini elle başlattı"
+    "settings_backup_run": "Veritabanı yedeğini elle başlattı",
+    "client_password_reset_sent": "Müşteriye parola sıfırlama bağlantısı gönderdi"
   },
   "billing": {
     "attempt_awaiting_transfer": "Havale bekleniyor",
@@ -636,7 +637,11 @@
     "delete_block_services": "{count} hizmeti hâlâ açık (önce sonlandırın ya da iptal edin).",
     "delete_block_domains": "{count} alan adı hâlâ kayıtlı ya da işlemde.",
     "delete_block_edocs": "{count} faturası için e-Fatura / e-Arşiv belgesi kesilmiş; bunlar yasal kayıttır.",
-    "delete_blocked_hint": "Müşteriyi silmek yerine durumunu “Kapalı” yapabilirsiniz; kayıtlar kalır, müşteri giriş yapamaz."
+    "delete_blocked_hint": "Müşteriyi silmek yerine durumunu “Kapalı” yapabilirsiniz; kayıtlar kalır, müşteri giriş yapamaz.",
+    "reset_send": "Parola sıfırlama bağlantısı gönder",
+    "reset_confirm": "{email} adresine parola sıfırlama bağlantısı gönderilsin mi? Müşteri yeni parolasını kendisi belirler.",
+    "reset_sent": "Parola sıfırlama bağlantısı gönderildi.",
+    "reset_inactive": "Bu giriş hesabı etkin değil; bağlantı gönderilmedi."
   },
   "common": {
     "activate": "Etkinleştir",

@@ -94,7 +94,10 @@
       {%- if l.user.email_verified_at.is_none() %} <span class="sub">{{ t("admin.clients.email_unverified") }}</span>
       {%- if can("clients.manage") %}
       <form class="inline-form" method="post" action="{{ url(base ~ "/logins/" ~ l.user.id ~ "/verify-email") }}" data-confirm="{{ t("admin.clients.mark_verified_confirm") }}">{% call ui::csrf() %}{% endcall %}<button class="btn btn--ghost btn--sm" type="submit">{{ icon("check") }}{{ t("admin.clients.mark_verified") }}</button></form>
-      {%- endif %}{% endif %}</span>{{ sbadge(l.user.status.as_str()) }}</li>{% endfor %}</ul>
+      {%- endif %}{% endif %}
+      {%- if can("clients.manage") %}
+      <form class="inline-form" method="post" action="{{ url(base ~ "/logins/" ~ l.user.id ~ "/password-reset") }}" data-confirm="{{ tv("admin.clients.reset_confirm", "email", l.user.email) }}">{% call ui::csrf() %}{% endcall %}<button class="btn btn--ghost btn--sm" type="submit">{{ icon("key") }}{{ t("admin.clients.reset_send") }}</button></form>
+      {%- endif %}</span>{{ sbadge(l.user.status.as_str()) }}</li>{% endfor %}</ul>
     {%- endif %}
     {%- if can("clients.manage") %}
     <form class="inline-form mt-4" method="post" action="{{ url(base ~ "/logins") }}">

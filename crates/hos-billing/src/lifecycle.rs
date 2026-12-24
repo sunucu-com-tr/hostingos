@@ -796,8 +796,14 @@ impl Billing {
             .authorize_service(tenant_id, service_id, client_id)
             .await?;
         let mut conn = self.pool().acquire().await?;
-        self.quote_plan_change_on(&mut conn, tenant_id, &svc, to_product_id)
-            .await
+        self.quote_plan_change_on(
+            &mut conn,
+            tenant_id,
+            &svc,
+            to_product_id,
+            client_id.is_none(),
+        )
+        .await
     }
 
     /// [`Billing::quote_plan_change`] for a loaded (ideally locked) service.
@@ -807,6 +813,7 @@ impl Billing {
         tenant_id: TenantId,
         svc: &ServiceRow,
         to_product_id: ProductId,
+        by_staff: bool,
     ) -> BillingResult<PlanChangeQuote> {
         let service_id = svc.id;
         if svc.status != ServiceStatus::Active {
@@ -818,7 +825,10 @@ impl Billing {
         let product = catalog::get_product(&mut *conn, tenant_id, svc.product_id)
             .await?
             .ok_or_else(|| CoreError::not_found("product", svc.product_id))?;
-        if to_product_id == svc.product_id || !product.upgrade_product_ids.contains(&to_product_id)
+        // Customers move only along the offered paths; staff may move a
+        // service to any other product.
+        if to_product_id == svc.product_id
+            || (!by_staff && !product.upgrade_product_ids.contains(&to_product_id))
         {
             return Err(CoreError::validation("this plan change is not offered"));
         }
@@ -1003,7 +1013,7 @@ impl Billing {
             .await?;
         }
         let q = self
-            .quote_plan_change_on(&mut tx, tenant_id, &svc, to_product_id)
+            .quote_plan_change_on(&mut tx, tenant_id, &svc, to_product_id, client_id.is_none())
             .await?;
         let client = clients::get_client(&mut *tx, tenant_id, svc.client_id)
             .await?

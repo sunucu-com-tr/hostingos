@@ -73,6 +73,10 @@ pub(super) fn routes() -> Router<AppState> {
             "/admin/clients/{id}/logins/{user}/verify-email",
             post(mark_login_verified),
         )
+        .route(
+            "/admin/clients/{id}/logins/{user}/password-reset",
+            post(send_login_reset),
+        )
         .route("/admin/clients/{id}/{tab}", get(show_tab))
 }
 
@@ -1344,6 +1348,38 @@ async fn mark_login_verified(
         .await?;
     }
     Ok(done(&ctx, &back, "admin.clients.email_marked_verified"))
+}
+
+/// Mails a password reset link to one login of the client. Staff never see
+/// or choose the password.
+async fn send_login_reset(
+    State(state): State<AppState>,
+    tenant: Tenant,
+    RequirePermission { .. }: RequirePermission<perm::ClientsManage>,
+    au: Audit,
+    Path((id, user_id)): Path<(Uuid, Uuid)>,
+    ctx: PageCtx,
+) -> AppResult<Response> {
+    let c = load(&state, &tenant, id.into()).await?;
+    let back = format!("/admin/clients/{}", c.id);
+    let login = arepo::client_logins(&state.pool, tenant.id, c.id)
+        .await?
+        .into_iter()
+        .find(|l| l.user.id == UserId::from(user_id))
+        .ok_or(AppError::NotFound)?;
+    if login.user.status != hos_db::enums::AccountStatus::Active {
+        return Ok(failed(&ctx, &back, ctx.t("admin.clients.reset_inactive")));
+    }
+    crate::routes::auth::password::send_reset_link(&state, &tenant, &ctx, &login.user, None)
+        .await?;
+    au.log(
+        &state,
+        "client.password_reset_sent",
+        Some(("client", c.id.into())),
+        json!({"user": login.user.id, "email": login.user.email}),
+    )
+    .await?;
+    Ok(done(&ctx, &back, "admin.clients.reset_sent"))
 }
 
 async fn send_email(

@@ -493,6 +493,30 @@ async fn without_mail_nobody_is_promised_an_email() {
     .await
     .unwrap();
     assert_eq!(audited, 1);
+
+    // Staff can mail a reset link; they never set or see the password.
+    let reset = format!("/admin/clients/{cid}/logins/{}/password-reset", user.id);
+    let page = app.get(&format!("/admin/clients/{cid}")).await;
+    assert!(page.body.contains(&reset));
+    let r = post(&mut app, &reset, &csrf, &[]).await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.body);
+    let (tokens, audited): (i64, i64) = sqlx::query_as(
+        "select (select count(*) from password_resets where tenant_id = $1 and user_id = $2),
+                (select count(*) from audit_log where tenant_id = $1
+                  and action = 'client.password_reset_sent')",
+    )
+    .bind(app.tenant_id)
+    .bind(user.id)
+    .fetch_one(app.pool())
+    .await
+    .unwrap();
+    assert_eq!((tokens, audited), (1, 1));
+    let other = format!(
+        "/admin/clients/{cid}/logins/{}/password-reset",
+        uuid::Uuid::now_v7()
+    );
+    let r = post(&mut app, &other, &csrf, &[]).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
     app.cleanup().await;
 }
 

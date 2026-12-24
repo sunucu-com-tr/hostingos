@@ -485,6 +485,9 @@ impl Billing {
                 .as_str()
                 .unwrap_or("x")
         );
+        // One live job per document and action: a finished job must not keep
+        // later checks (status polling, another attempt) from being queued.
+        hos_db::repo::jobs::release_finished_key(&mut *conn, &key).await?;
         jobs::enqueue(
             conn,
             JobRequest::new(
