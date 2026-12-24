@@ -513,7 +513,10 @@ pub(super) async fn announcement(
         .collect(),
     );
     // FAQ markup for the questions of the body's FAQ section.
-    if let Some(faq) = super::catalog::faq_node(&url, markdown::faq_section(&a.body)) {
+    if let Some(faq) = super::catalog::faq_node(
+        &format!("{}{}", ctx.origin, ctx.url(&path)),
+        markdown::faq_section(&a.body),
+    ) {
         page = page.node(&faq);
     }
     seo::apply(&mut ctx, page).await?;
