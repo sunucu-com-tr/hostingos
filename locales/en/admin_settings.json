@@ -14,7 +14,8 @@
     "registration": "Registration",
     "appearance": "Appearance",
     "backup": "Backup",
-    "auto_blog": "Automatic blog"
+    "auto_blog": "Automatic blog",
+    "support_bot": "Support bot"
   },
   "errors": {
     "range": "Enter a whole number between {min} and {max}.",
@@ -833,5 +834,33 @@
     "key_step2": "Create a new key under API Keys.",
     "key_step3": "Save the key in this panel under Integrations → AI → Anthropic.",
     "key_note": "A claude.ai plan (Pro, Max) does not cover API use; the API is billed separately. The key is stored encrypted and is not shown again."
+  },
+  "support_bot": {
+    "lead": "The support bot answers customers' ticket messages with your AI integration. It takes its answer from the company notes below, the knowledge-base articles and the customer's list of services.",
+    "no_ai": "No AI integration is configured; the bot cannot work.",
+    "settings_title": "Bot settings",
+    "mode": "Mode",
+    "mode_off": "Off",
+    "mode_draft": "Draft: leaves its answer as a note only staff can see",
+    "mode_auto": "Automatic: sends the answer when it is sure",
+    "mode_hint": "Even in automatic mode it sends nothing on matters that need a human decision (refunds, account changes, outages) or when it is unsure; it leaves its draft as a staff note. It looks at messages that arrive after it was switched on.",
+    "send_on_medium": "Send on medium confidence too (off = only on high confidence)",
+    "name": "Bot name",
+    "name_hint": "The customer sees this name under the reply.",
+    "name_required": "The bot name cannot be empty.",
+    "signature": "Line under replies",
+    "signature_hint": "Added to the end of every reply the bot sends. We recommend saying that the reply is automatic.",
+    "knowledge": "Company notes (the bot's training)",
+    "knowledge_hint": "Write in plain text everything the bot should know: working hours, payment methods, set-up times, answers to frequent questions, which matters it must leave to the team. It puts no figure or link in a reply that is not written here or in the knowledge base. At most {max} characters.",
+    "saved": "The support bot settings were saved.",
+    "stats_title": "Last 30 days",
+    "replied": "Replies sent to customers",
+    "drafted": "Drafts left for staff",
+    "failed": "No answer produced",
+    "how_title": "How does it work?",
+    "how1": "A customer opens a ticket or replies (panel, e-mail or contact form).",
+    "how2": "Within a minute the bot reads the message, your notes and the matching knowledge-base articles.",
+    "how3": "When it is sure it sends the reply and the ticket becomes \"Answered\"; the customer gets an e-mail.",
+    "how4": "When it is unsure or a human decision is needed it adds its draft to the ticket as a staff note; the ticket waits for you."
   }
 }

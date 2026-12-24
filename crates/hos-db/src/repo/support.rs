@@ -974,3 +974,97 @@ mod tests {
         assert_eq!(n.len(), 10);
     }
 }
+
+// ---------------------------------------------------------------------------
+// Support bot
+// ---------------------------------------------------------------------------
+
+/// A customer message the support bot has not looked at yet.
+#[derive(Debug, Clone, PartialEq, Eq, FromRow)]
+pub struct BotCandidate {
+    pub tenant_id: TenantId,
+    pub ticket_id: TicketId,
+    pub message_id: TicketMessageId,
+}
+
+/// The newest customer message of every ticket that waits for staff, in the
+/// companies whose bot is on (`support.bot` → `mode` = `draft` | `auto`):
+/// written after the bot was switched on (`since`), at most two days old and
+/// not handled before. Oldest first.
+pub async fn bot_candidates(db: impl PgExecutor<'_>, limit: i64) -> DbResult<Vec<BotCandidate>> {
+    Ok(sqlx::query_as::<_, BotCandidate>(
+        "select t.tenant_id, t.id as ticket_id, m.id as message_id
+         from tickets t
+         join tenant_settings s on s.tenant_id = t.tenant_id and s.key = 'support.bot'
+              and s.value->>'mode' in ('draft', 'auto')
+         join lateral (
+              select id, created_at from ticket_messages
+              where tenant_id = t.tenant_id and ticket_id = t.id
+                and author_kind in ('client', 'guest') and not is_internal
+              order by created_at desc limit 1) m on true
+         where t.last_reply_by in ('client', 'guest')
+           and t.status in ('open', 'customer_reply')
+           and m.created_at > now() - interval '2 days'
+           and m.created_at >= coalesce(nullif(s.value->>'since', '')::timestamptz, now())
+           and not exists (select 1 from ticket_bot_runs r where r.message_id = m.id)
+         order by m.created_at
+         limit $1",
+    )
+    .bind(limit)
+    .fetch_all(db)
+    .await?)
+}
+
+/// Claims a message for the bot; `false` when it was claimed before.
+pub async fn claim_bot_run(
+    db: impl PgExecutor<'_>,
+    tenant_id: TenantId,
+    ticket_id: TicketId,
+    message_id: TicketMessageId,
+) -> DbResult<bool> {
+    let res = sqlx::query(
+        "insert into ticket_bot_runs (message_id, tenant_id, ticket_id) values ($1, $2, $3)
+         on conflict (message_id) do nothing",
+    )
+    .bind(message_id)
+    .bind(tenant_id)
+    .bind(ticket_id)
+    .execute(db)
+    .await?;
+    Ok(res.rows_affected() == 1)
+}
+
+/// Stores what the bot did with a claimed message.
+pub async fn finish_bot_run(
+    db: impl PgExecutor<'_>,
+    message_id: TicketMessageId,
+    outcome: &str,
+    detail: &str,
+) -> DbResult<()> {
+    sqlx::query(
+        "update ticket_bot_runs set outcome = $2, detail = left($3, 600) where message_id = $1",
+    )
+    .bind(message_id)
+    .bind(outcome)
+    .bind(detail)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// Bot outcomes of the last `days` days: `(outcome, count)`.
+pub async fn bot_run_counts(
+    db: impl PgExecutor<'_>,
+    tenant_id: TenantId,
+    days: i32,
+) -> DbResult<Vec<(String, i64)>> {
+    Ok(sqlx::query_as(
+        "select outcome, count(*) from ticket_bot_runs
+         where tenant_id = $1 and created_at > now() - make_interval(days => $2)
+         group by outcome order by outcome",
+    )
+    .bind(tenant_id)
+    .bind(days)
+    .fetch_all(db)
+    .await?)
+}

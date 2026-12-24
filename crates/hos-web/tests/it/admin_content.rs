@@ -1192,3 +1192,126 @@ async fn automatic_blog_writes_the_next_topic_with_the_companys_ai() {
     assert_eq!(idle["ran"], json!(false));
     app.cleanup().await;
 }
+
+// ---------------------------------------------------------------------------
+// Support bot
+// ---------------------------------------------------------------------------
+
+#[tokio::test]
+async fn support_bot_answers_when_sure_and_leaves_a_note_otherwise() {
+    use hos_web::support_bot::{self, BotMode, BotSettings};
+    let Some(mut app) = TestApp::new().await else {
+        return;
+    };
+    let csrf = staff(&mut app, "admin").await;
+    let page = app.get("/admin/settings/support-bot").await;
+    assert_eq!(page.status, StatusCode::OK, "{}", page.body);
+
+    // First answer: sure. Second: needs a human.
+    let server = MockServer::start().await;
+    let answer = |reply: &str, confidence: &str, needs_human: bool| {
+        let out = json!({
+            "reply": reply, "confidence": confidence, "needs_human": needs_human,
+            "used_kb_urls": [], "internal_note": "Not"
+        });
+        ResponseTemplate::new(200).set_body_json(json!({
+            "id": "chatcmpl-test", "model": "test-model",
+            "choices": [{"index": 0, "message": {"role": "assistant", "content": out.to_string()}, "finish_reason": "stop"}],
+            "usage": {"prompt_tokens": 300, "completion_tokens": 80}
+        }))
+    };
+    Mock::given(method("POST"))
+        .and(path("/v1/chat/completions"))
+        .respond_with(answer(
+            "Merhaba, alan adınızın yönlendirmesini panelden kontrol edebilirsiniz.",
+            "high",
+            false,
+        ))
+        .up_to_n_times(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/v1/chat/completions"))
+        .respond_with(answer("İade talebinizi ekibimize ilettim.", "high", true))
+        .mount(&server)
+        .await;
+    app.state
+        .billing
+        .registry()
+        .save_integration(
+            app.tenant_id,
+            &SaveIntegration {
+                id: None,
+                category: IntegrationCategory::Ai,
+                kind: "openai_compatible".into(),
+                name: "Sahte AI".into(),
+                config: json!({"base_url": format!("{}/v1", server.uri()), "model": "test-model", "max_retries": 0}),
+                secrets: Some(json!({})),
+                is_active: true,
+                sort_order: 0,
+            },
+        )
+        .await
+        .expect("ai integration");
+
+    // A ticket that was waiting before the bot was switched on is not touched.
+    let old = ticket(&app, None, "Eski talep").await;
+    let r = post(
+        &mut app,
+        "/admin/settings/support-bot",
+        &csrf,
+        &[
+            ("mode", "auto"),
+            ("name", "Destek Asistanı"),
+            ("signature", "Otomatik yanıt."),
+            ("knowledge", "Çalışma saatleri hafta içi 09:00-18:00."),
+        ],
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.body);
+    let cfg: BotSettings = support_bot::settings(&app.state, app.tenant_id)
+        .await
+        .unwrap();
+    assert_eq!(cfg.mode, BotMode::Auto);
+    assert!(!cfg.since.is_empty());
+    assert_eq!(support_bot::pass(&app.state).await.unwrap(), 0);
+
+    let sure = ticket(&app, None, "Alan adı yönlendirme").await;
+    assert_eq!(support_bot::pass(&app.state).await.unwrap(), 1);
+    let msgs = support::ticket_messages(app.pool(), app.tenant_id, sure.id, true)
+        .await
+        .unwrap();
+    let reply = msgs.last().unwrap();
+    assert_eq!(reply.author_kind, AuthorKind::Staff);
+    assert!(!reply.is_internal);
+    assert!(reply.body.contains("yönlendirmesini") && reply.body.ends_with("Otomatik yanıt."));
+    assert_eq!(reply.author_name, "Destek Asistanı");
+    // Handled once: nothing more to do.
+    assert_eq!(support_bot::pass(&app.state).await.unwrap(), 0);
+
+    let human = ticket(&app, None, "İade istiyorum").await;
+    assert_eq!(support_bot::pass(&app.state).await.unwrap(), 1);
+    let msgs = support::ticket_messages(app.pool(), app.tenant_id, human.id, true)
+        .await
+        .unwrap();
+    let note = msgs.last().unwrap();
+    assert!(note.is_internal, "a human decision is never sent");
+    assert!(note.body.contains("müşteriye gönderilmedi"));
+    let after = support::get_ticket(app.pool(), app.tenant_id, human.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_ne!(
+        after.last_reply_by,
+        AuthorKind::Staff,
+        "still waits for staff"
+    );
+
+    let old_msgs = support::ticket_messages(app.pool(), app.tenant_id, old.id, true)
+        .await
+        .unwrap();
+    assert_eq!(old_msgs.len(), 1);
+    let page = app.get("/admin/settings/support-bot").await;
+    assert!(page.body.contains("Çalışma saatleri"), "{}", page.body);
+    app.cleanup().await;
+}

@@ -329,7 +329,8 @@
     "client_password_reset_sent": "Sent a password reset link to the customer",
     "service_delete": "Deleted a service record",
     "settings_auto_blog": "Changed the automatic blog settings",
-    "settings_auto_blog_run": "Started an automatic blog post manually"
+    "settings_auto_blog_run": "Started an automatic blog post manually",
+    "settings_support_bot": "Changed the support bot settings"
   },
   "billing": {
     "attempt_awaiting_transfer": "Awaiting transfer",

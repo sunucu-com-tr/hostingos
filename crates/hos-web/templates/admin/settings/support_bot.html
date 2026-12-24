@@ -1,0 +1,50 @@
+{% extends "admin/layout.html" %}
+{% import "components/ui.html" as ui %}
+{% block admin_head %}<link rel="stylesheet" href="{{ asset("css/admin_settings.css") }}">{% endblock %}
+{% block content %}
+{% include "admin/settings/_head.html" %}
+<p class="muted">{{ t("admin_settings.support_bot.lead") }}</p>
+{%- if !ai_configured %}
+{% call ui::alert("warning", t("admin_settings.support_bot.no_ai")) %}{% endcall %}
+{%- endif %}
+<div class="admin-grid admin-grid--side mt-4">
+  <div class="stack">
+    {% call ui::card(t("admin_settings.support_bot.settings_title")) %}
+    <form class="stack" method="post" action="{{ url("/admin/settings/support-bot") }}">
+      {% call ui::csrf() %}{% endcall %}
+      <div class="field">
+        <label for="f-mode">{{ t("admin_settings.support_bot.mode") }}</label>
+        <select class="select" id="f-mode" name="mode">
+          <option value="off"{% if mode == "off" %} selected{% endif %}>{{ t("admin_settings.support_bot.mode_off") }}</option>
+          <option value="draft"{% if mode == "draft" %} selected{% endif %}>{{ t("admin_settings.support_bot.mode_draft") }}</option>
+          <option value="auto"{% if mode == "auto" %} selected{% endif %}>{{ t("admin_settings.support_bot.mode_auto") }}</option>
+        </select>
+        <p class="hint">{{ t("admin_settings.support_bot.mode_hint") }}</p>
+      </div>
+      {% call ui::checkbox("send_on_medium", t("admin_settings.support_bot.send_on_medium"), settings.send_on_medium) %}{% endcall %}
+      {% call ui::field("name", t("admin_settings.support_bot.name"), settings.name, hint=t("admin_settings.support_bot.name_hint"), required=true) %}{% endcall %}
+      {% call ui::textarea("signature", t("admin_settings.support_bot.signature"), settings.signature, hint=t("admin_settings.support_bot.signature_hint"), rows=3) %}{% endcall %}
+      {% call ui::textarea("knowledge", t("admin_settings.support_bot.knowledge"), settings.knowledge, hint=tv("admin_settings.support_bot.knowledge_hint", "max", max_knowledge), rows=22) %}{% endcall %}
+      <div class="form-actions"><button class="btn btn--primary" type="submit">{{ t("common.actions.save") }}</button></div>
+    </form>
+    {% endcall %}
+  </div>
+  <div class="stack">
+    {% call ui::card(t("admin_settings.support_bot.stats_title")) %}
+    <dl class="kv">
+      <dt>{{ t("admin_settings.support_bot.replied") }}</dt><dd>{{ replied }}</dd>
+      <dt>{{ t("admin_settings.support_bot.drafted") }}</dt><dd>{{ drafted }}</dd>
+      <dt>{{ t("admin_settings.support_bot.failed") }}</dt><dd>{{ failed }}</dd>
+    </dl>
+    {% endcall %}
+    {% call ui::card(t("admin_settings.support_bot.how_title")) %}
+    <ol class="traffic-steps">
+      <li>{{ t("admin_settings.support_bot.how1") }}</li>
+      <li>{{ t("admin_settings.support_bot.how2") }}</li>
+      <li>{{ t("admin_settings.support_bot.how3") }}</li>
+      <li>{{ t("admin_settings.support_bot.how4") }}</li>
+    </ol>
+    {% endcall %}
+  </div>
+</div>
+{% endblock %}

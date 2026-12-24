@@ -29,6 +29,7 @@ pub mod einvoice;
 pub mod email;
 pub mod general;
 pub mod security;
+pub mod support_bot;
 
 use std::collections::BTreeMap;
 
@@ -78,6 +79,7 @@ pub(super) fn routes() -> Router<AppState> {
         .merge(einvoice::routes())
         .merge(backup::routes())
         .merge(auto_blog::routes())
+        .merge(support_bot::routes())
 }
 
 // ---------------------------------------------------------------------------
@@ -128,6 +130,10 @@ pub(crate) fn tabs(ctx: &PageCtx) -> Vec<NavItem> {
         (
             "admin_settings.tabs.auto_blog",
             "/admin/settings/auto-blog".into(),
+        ),
+        (
+            "admin_settings.tabs.support_bot",
+            "/admin/settings/support-bot".into(),
         ),
     ];
     // Single-company mode: every host is the company; there are no

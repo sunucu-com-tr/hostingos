@@ -133,6 +133,11 @@ pub fn spawn(
     }
     if options.maintenance {
         handles.push(tokio::spawn(maintenance(state.clone(), signal.clone())));
+        // Answers waiting customer messages where the support bot is on.
+        handles.push(tokio::spawn(crate::support_bot::run(
+            state.clone(),
+            signal.clone(),
+        )));
         // Daily update check + `current`-link watch (docs/UPDATES.md).
         handles.push(crate::routes::platform::updates::runtime::spawn_background(
             state, signal,

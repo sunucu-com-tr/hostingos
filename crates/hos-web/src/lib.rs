@@ -55,6 +55,7 @@ pub mod seo;
 pub mod server;
 pub mod session;
 pub mod state;
+pub mod support_bot;
 pub mod tenant;
 pub mod theme;
 pub mod traffic;

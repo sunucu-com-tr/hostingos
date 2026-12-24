@@ -315,8 +315,13 @@ impl Billing {
                 (
                     None,
                     format!(
-                        "Pick one new, specific and practical subject yourself that a prospective \
-                         customer of these services would search for: {}. It must not repeat any \
+                        "Pick one new, specific and practical subject yourself for the blog of a hosting \
+                         and data-centre company. Rotate between: servers and operating systems \
+                         (Linux, Windows), security, cloud and infrastructure, business software \
+                         on servers, and running AI models on your own or rented servers (GPU, \
+                         memory, privacy). Do not report news or version announcements you cannot \
+                         verify; write lasting guides. Where it fits, relate it to these services: \
+                         {}. It must not repeat any \
                          of these existing posts: {}.",
                         services.join(", "),
                         if taken.is_empty() {

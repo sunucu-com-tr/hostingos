@@ -14,7 +14,8 @@
     "registration": "Kayıt",
     "appearance": "Görünüm",
     "backup": "Yedekleme",
-    "auto_blog": "Otomatik blog"
+    "auto_blog": "Otomatik blog",
+    "support_bot": "Destek botu"
   },
   "errors": {
     "range": "{min} ile {max} arasında bir tam sayı girin.",
@@ -833,5 +834,33 @@
     "key_step2": "API Keys bölümünden yeni bir anahtar oluşturun.",
     "key_step3": "Bu panelde Entegrasyonlar → Yapay zekâ → Anthropic altında anahtarı kaydedin.",
     "key_note": "claude.ai üyeliği (Pro, Max) API kullanımını kapsamaz; API ayrı ücretlendirilir. Anahtar şifreli saklanır ve bir daha gösterilmez."
+  },
+  "support_bot": {
+    "lead": "Destek botu, müşteriden gelen talep iletilerini yapay zekâ entegrasyonunuzla yanıtlar. Yanıtını aşağıdaki şirket notlarından, bilgi bankası yazılarından ve müşterinin hizmet listesinden çıkarır.",
+    "no_ai": "Yapay zekâ entegrasyonu tanımlı değil; bot çalışamaz.",
+    "settings_title": "Bot ayarları",
+    "mode": "Çalışma biçimi",
+    "mode_off": "Kapalı",
+    "mode_draft": "Taslak: yanıtı yalnız personelin gördüğü not olarak bırakır",
+    "mode_auto": "Otomatik: emin olduğu yanıtı müşteriye gönderir",
+    "mode_hint": "Otomatik kipte bile iade, hesap değişikliği, kesinti gibi insan kararı gereken ya da emin olmadığı konularda yanıt göndermez; taslağını personel notu olarak bırakır. Bot açıldıktan sonra gelen iletilere bakar.",
+    "send_on_medium": "Orta düzeyde emin olduğunda da gönder (kapalıysa yalnız yüksek güvenle gönderir)",
+    "name": "Botun adı",
+    "name_hint": "Müşteri yanıtın altında bu adı görür.",
+    "name_required": "Botun adı boş olamaz.",
+    "signature": "Yanıt altı notu",
+    "signature_hint": "Botun gönderdiği her yanıtın sonuna eklenir. Yanıtın otomatik olduğunu belirtmenizi öneririz.",
+    "knowledge": "Şirket notları (botun eğitimi)",
+    "knowledge_hint": "Botun bilmesi gereken her şeyi düz yazıyla yazın: çalışma saatleri, ödeme yöntemleri, kurulum süreleri, sık sorulan soruların yanıtları, hangi konularda yanıt vermeyip ekibe bırakacağı. Burada ve bilgi bankasında yazmayan rakamı ya da bağlantıyı yanıtına koymaz. En çok {max} karakter.",
+    "saved": "Destek botu ayarları kaydedildi.",
+    "stats_title": "Son 30 gün",
+    "replied": "Müşteriye gönderilen yanıt",
+    "drafted": "Personele bırakılan taslak",
+    "failed": "Yanıt üretilemeyen",
+    "how_title": "Nasıl çalışır?",
+    "how1": "Müşteri talep açar ya da yanıt yazar (panel, e-posta ya da iletişim formu).",
+    "how2": "Bot bir dakika içinde iletiyi, notlarınızı ve ilgili bilgi bankası yazılarını okur.",
+    "how3": "Emin ise yanıtı gönderir ve talep \"Yanıtlandı\" olur; müşteriye e-posta gider.",
+    "how4": "Emin değilse ya da insan kararı gerekiyorsa taslağını talebe personel notu olarak ekler; talep sizde bekler."
   }
 }
