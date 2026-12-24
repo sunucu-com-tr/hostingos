@@ -21,8 +21,8 @@
 //! the tenant / storefront / security caches are dropped.
 
 pub mod appearance;
-pub mod automation;
 pub mod auto_blog;
+pub mod automation;
 pub mod backup;
 pub mod domains;
 pub mod einvoice;

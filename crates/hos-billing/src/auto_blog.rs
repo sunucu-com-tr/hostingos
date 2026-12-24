@@ -383,9 +383,8 @@ impl Billing {
             slug = format!("{base}-{n}");
         }
 
-        let category = category.or_else(|| {
-            Some(settings.category.trim().to_owned()).filter(|c| !c.is_empty())
-        });
+        let category = category
+            .or_else(|| Some(settings.category.trim().to_owned()).filter(|c| !c.is_empty()));
         let row = content::create_blog_post(
             pool,
             tenant_id,

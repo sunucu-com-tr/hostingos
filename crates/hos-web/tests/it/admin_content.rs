@@ -1088,11 +1088,19 @@ async fn automatic_blog_writes_the_next_topic_with_the_companys_ai() {
         ("words", "900"),
         ("category", "Genel"),
         ("audience", ""),
-        ("topics", "Güvenlik | SSL sertifikası nedir?\nYedekleme neden önemlidir?"),
+        (
+            "topics",
+            "Güvenlik | SSL sertifikası nedir?\nYedekleme neden önemlidir?",
+        ),
     ];
     let r = post(&mut app, "/admin/settings/auto-blog", &csrf, &form).await;
     assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.body);
-    let status = app.state.billing.auto_blog_status(app.tenant_id).await.unwrap();
+    let status = app
+        .state
+        .billing
+        .auto_blog_status(app.tenant_id)
+        .await
+        .unwrap();
     assert!(!status.settings.enabled && !status.ai_configured);
 
     let server = MockServer::start().await;
@@ -1138,7 +1146,12 @@ async fn automatic_blog_writes_the_next_topic_with_the_companys_ai() {
 
     let r = post(&mut app, "/admin/settings/auto-blog", &csrf, &form).await;
     assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.body);
-    let status = app.state.billing.auto_blog_status(app.tenant_id).await.unwrap();
+    let status = app
+        .state
+        .billing
+        .auto_blog_status(app.tenant_id)
+        .await
+        .unwrap();
     assert!(status.settings.enabled);
     assert_eq!(status.settings.times, vec!["09:30", "16:30"]);
     assert_eq!(status.settings.topics.len(), 2);
@@ -1152,14 +1165,23 @@ async fn automatic_blog_writes_the_next_topic_with_the_companys_ai() {
     assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.body);
     let ran = app.state.billing.auto_blog(app.tenant_id).await.unwrap();
     assert_eq!(ran["ok"], json!(true), "{ran}");
-    let status = app.state.billing.auto_blog_status(app.tenant_id).await.unwrap();
+    let status = app
+        .state
+        .billing
+        .auto_blog_status(app.tenant_id)
+        .await
+        .unwrap();
     assert!(status.state.ok, "{}", status.state.message);
     assert_eq!(status.state.slug, "ssl-sertifikasi-nedir");
     assert_eq!(status.settings.topics, vec!["Yedekleme neden önemlidir?"]);
     app.state.store_chrome.invalidate_all();
     let shown = app.get("/blog/ssl-sertifikasi-nedir").await;
     assert_eq!(shown.status, StatusCode::OK, "{}", shown.body);
-    assert!(shown.body.contains("SSL sertifikası nedir ve neden gereklidir?"));
+    assert!(
+        shown
+            .body
+            .contains("SSL sertifikası nedir ve neden gereklidir?")
+    );
     assert!(shown.body.contains("Sık sorulan sorular"));
     let page = app.get("/admin/settings/auto-blog").await;
     assert!(page.body.contains("ssl-sertifikasi-nedir"), "{}", page.body);

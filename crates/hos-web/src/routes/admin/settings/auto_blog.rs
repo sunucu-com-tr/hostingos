@@ -95,12 +95,14 @@ async fn save(
         ));
     };
     let enabled = form.flag("enabled");
-    if enabled && !state.billing.auto_blog_status(tenant.id).await?.ai_configured {
-        return Ok(failed(
-            &ctx,
-            BACK,
-            ctx.t("admin_settings.auto_blog.no_ai"),
-        ));
+    if enabled
+        && !state
+            .billing
+            .auto_blog_status(tenant.id)
+            .await?
+            .ai_configured
+    {
+        return Ok(failed(&ctx, BACK, ctx.t("admin_settings.auto_blog.no_ai")));
     }
     let settings = AutoBlogSettings {
         enabled,
