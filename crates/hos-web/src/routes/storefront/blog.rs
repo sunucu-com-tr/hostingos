@@ -476,6 +476,10 @@ pub(super) async fn announcement(
     });
     let mut page = SeoPage::new(a.title.clone(), path.clone())
         .description(lead.clone())
+        .target(SeoTarget::Entity(
+            SeoEntityType::Announcement,
+            a.id.into_uuid(),
+        ))
         .crumb(ctx.t("storefront.announcements.title"), "/announcements")
         .node(&Article {
             kind: ArticleKind::NewsArticle,

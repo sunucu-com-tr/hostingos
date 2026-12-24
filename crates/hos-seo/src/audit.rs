@@ -1022,6 +1022,21 @@ mod tests {
     }
 
     #[test]
+    fn linked_logo_is_not_an_empty_anchor() {
+        let html = GOOD.replace(
+            r#"<a href="/">Acme</a>"#,
+            r#"<a href="/"><img src="/logo.svg" alt="Acme"></a><a href="/sepet" aria-label="Sepet"><svg></svg></a>"#,
+        );
+        let page = AuditPage {
+            url: "https://acme.example/wordpress-hosting".into(),
+            html,
+            keywords: vec![],
+        };
+        let r = audit_page(&page, &AuditOptions::default());
+        assert!(!ids(&r).contains(&"link_empty_anchor"), "{:?}", ids(&r));
+    }
+
+    #[test]
     fn good_page_is_clean() {
         let page = AuditPage {
             url: "https://acme.example/wordpress-hosting".into(),

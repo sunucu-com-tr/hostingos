@@ -152,13 +152,13 @@ pub async fn organization(ctx: &PageCtx, tenant: &TenantContext) -> AppResult<Or
     let mut org = Organization::new(tenant.display_name(), format!("{origin}/"));
     org.kind = OrganizationKind::Organization;
     org.id = Some(format!("{origin}/#organization"));
-    org.logo = Some(
-        tenant
-            .branding
-            .logo_url
-            .clone()
-            .unwrap_or_else(|| format!("{origin}{}", ctx.asset("img/logo.svg"))),
-    );
+    // Schema.org wants an absolute URL; an uploaded logo is stored as a
+    // site-relative path.
+    org.logo = Some(match tenant.branding.logo_url.as_deref() {
+        Some(u) if u.starts_with('/') && !u.starts_with("//") => format!("{origin}{u}"),
+        Some(u) => u.to_owned(),
+        None => format!("{origin}{}", ctx.asset("img/logo.svg")),
+    });
     if let Some(r) = row {
         org.legal_name = r.legal_name.clone();
         org.email = r.contact_email.clone();

@@ -774,6 +774,41 @@ async fn service_suspend_and_unsuspend_with_mock_panel() {
     assert_eq!(status(&app).await, ServiceStatus::Active);
     let page = app.get(&base).await;
     assert_eq!(page.status, StatusCode::OK);
+
+    // A live service is not deleted; once terminated its record can go.
+    assert!(!page.body.contains(&format!("{base}/delete")));
+    let r = post(&mut app, &format!("{base}/delete"), &csrf, &[]).await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER);
+    assert_eq!(status(&app).await, ServiceStatus::Active);
+    let r = post(
+        &mut app,
+        &format!("{base}/command"),
+        &csrf,
+        &[("action", "terminate")],
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER);
+    w.run_tenant_until_idle(app.tenant_id, 20).await.unwrap();
+    assert_eq!(status(&app).await, ServiceStatus::Terminated);
+    let page = app.get(&base).await;
+    assert!(page.body.contains(&format!("{base}/delete")));
+    let r = post(&mut app, &format!("{base}/delete"), &csrf, &[]).await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER);
+    assert_eq!(r.location(), format!("/admin/clients/{}/services", c.id));
+    assert!(
+        services::get_service(app.pool(), app.tenant_id, svc.id)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    let audited: i64 = sqlx::query_scalar(
+        "select count(*) from audit_log where tenant_id = $1 and action = 'service.delete'",
+    )
+    .bind(app.tenant_id)
+    .fetch_one(app.pool())
+    .await
+    .unwrap();
+    assert_eq!(audited, 1);
     app.cleanup().await;
 }
 

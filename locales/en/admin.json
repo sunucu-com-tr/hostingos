@@ -326,7 +326,8 @@
     "settings_backup_connect": "Connected Google Drive for backups",
     "settings_backup_disconnect": "Removed the Google Drive backup connection",
     "settings_backup_run": "Started a database backup by hand",
-    "client_password_reset_sent": "Sent a password reset link to the customer"
+    "client_password_reset_sent": "Sent a password reset link to the customer",
+    "service_delete": "Deleted a service record"
   },
   "billing": {
     "attempt_awaiting_transfer": "Awaiting transfer",
@@ -1377,7 +1378,11 @@
     "secret_key": "Secret key",
     "storage_keys_renew": "Renew S3 keys",
     "storage_keys_confirm": "A new key pair will be created; the client's old keys stop working at once. Continue?",
-    "storage_keys_renewed": "New S3 keys were created."
+    "storage_keys_renewed": "New S3 keys were created.",
+    "delete": "Delete service",
+    "delete_confirm": "The service record will be deleted permanently. Its invoices are kept; cancel any unpaid invoice separately. Continue?",
+    "deleted": "Service deleted.",
+    "delete_live": "An active or suspended service cannot be deleted; terminate it first."
   },
   "shell": {
     "account_menu": "Account menu",

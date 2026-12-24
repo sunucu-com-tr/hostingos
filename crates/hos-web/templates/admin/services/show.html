@@ -13,6 +13,7 @@
     {%- if s.status.as_str() == "active" %}<button type="button" class="btn btn--soft" data-dialog-open="dlg-suspend">{{ icon("minus") }}{{ t("admin.services.suspend") }}</button>{% endif %}
     {%- if s.status.as_str() == "suspended" %}<form method="post" action="{{ url("/admin/services/" ~ s.id ~ "/command") }}">{% call ui::csrf() %}{% endcall %}<input type="hidden" name="action" value="unsuspend"><button class="btn btn--primary" type="submit">{{ icon("zap") }}{{ t("admin.services.unsuspend") }}</button></form>{% endif %}
     {%- if s.status.as_str() == "active" || s.status.as_str() == "suspended" %}<form method="post" action="{{ url("/admin/services/" ~ s.id ~ "/command") }}" data-confirm="{{ t("admin.services.terminate_confirm") }}">{% call ui::csrf() %}{% endcall %}<input type="hidden" name="action" value="terminate"><button class="btn btn--danger" type="submit">{{ icon("x") }}{{ t("admin.services.terminate") }}</button></form>{% endif %}
+    {%- if s.status.as_str() != "active" && s.status.as_str() != "suspended" && s.status.as_str() != "provisioning" %}<form method="post" action="{{ url("/admin/services/" ~ s.id ~ "/delete") }}" data-confirm="{{ t("admin.services.delete_confirm") }}">{% call ui::csrf() %}{% endcall %}<button class="btn btn--danger" type="submit">{{ icon("x") }}{{ t("admin.services.delete") }}</button></form>{% endif %}
     {%- endif %}
   </div>
 </div>

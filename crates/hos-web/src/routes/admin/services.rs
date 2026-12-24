@@ -43,6 +43,7 @@ pub(super) fn routes() -> Router<AppState> {
         .route("/admin/services/{id}/password", post(change_password))
         .route("/admin/services/{id}/storage-keys", post(storage_keys))
         .route("/admin/services/{id}/upgrade", post(upgrade))
+        .route("/admin/services/{id}/delete", post(delete))
         .route("/admin/services/{id}/vm", get(vm_panel))
         .route("/admin/services/{id}/vm/power", post(vm_power))
         .route("/admin/services/{id}/vm/console", post(vm_console))
@@ -578,6 +579,41 @@ async fn storage_keys(
         .await?;
     }
     common::outcome(&ctx, &back, result, "admin.services.storage_keys_renewed")
+}
+
+/// Removes the record of a service that is not live. Invoices stay.
+async fn delete(
+    State(state): State<AppState>,
+    tenant: Tenant,
+    RequirePermission { .. }: RequirePermission<perm::ServicesManage>,
+    au: Audit,
+    Path(id): Path<Uuid>,
+    ctx: PageCtx,
+) -> AppResult<Response> {
+    let s = load(&state, &tenant, id).await?;
+    let back = format!("/admin/services/{}", s.id);
+    if !services::delete_service(&state.pool, tenant.id, s.id).await? {
+        return Ok(failed(&ctx, &back, ctx.t("admin.services.delete_live")));
+    }
+    au.log(
+        &state,
+        "service.delete",
+        Some(("client", s.client_id.into())),
+        json!({
+            "service": s.id,
+            "product": s.product_id,
+            "domain": s.domain,
+            "status": s.status.as_str(),
+            "recurring_amount": s.recurring_amount,
+            "currency": s.currency,
+        }),
+    )
+    .await?;
+    Ok(done(
+        &ctx,
+        &format!("/admin/clients/{}/services", s.client_id),
+        "admin.services.deleted",
+    ))
 }
 
 async fn upgrade(

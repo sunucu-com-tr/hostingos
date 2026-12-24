@@ -354,6 +354,27 @@ pub async fn request_cancellation(
     Ok(res.rows_affected() == 1)
 }
 
+/// Deletes a service that is not live (anything but active, suspended or
+/// being provisioned): its events, addons and VM records go with it, while
+/// invoices and orders stay and merely lose their link. `false` when the
+/// service is live or does not exist.
+pub async fn delete_service(
+    db: impl PgExecutor<'_>,
+    tenant_id: TenantId,
+    id: ServiceId,
+) -> DbResult<bool> {
+    let res = sqlx::query(
+        "delete from services
+          where tenant_id = $1 and id = $2
+            and status not in ('active', 'suspended', 'provisioning')",
+    )
+    .bind(tenant_id)
+    .bind(id)
+    .execute(db)
+    .await?;
+    Ok(res.rows_affected() == 1)
+}
+
 /// Updates staff notes / suspension override / recurring amount.
 /// `base_recurring_amount` is the price in the base currency the
 /// `recurring_amount` was derived from (`None` keeps a fixed price in the

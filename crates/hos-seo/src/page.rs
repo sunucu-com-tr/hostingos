@@ -396,7 +396,7 @@ pub(crate) fn analyze(html: &str) -> PageFacts {
         })
         .map(|a| Link {
             href: a.value().attr("href").unwrap_or("").trim().to_owned(),
-            text: text::normalize_ws(&a.text().collect::<String>()),
+            text: link_text(&a),
             rel: a.value().attr("rel").unwrap_or("").to_ascii_lowercase(),
         })
         .collect();
@@ -437,6 +437,30 @@ pub(crate) fn analyze(html: &str) -> PageFacts {
                 })
         });
     f
+}
+
+/// A link's accessible name: its text, else its `aria-label` / `title`, else
+/// the `alt` of an image inside it (a linked logo is not an empty anchor).
+fn link_text(a: &ElementRef) -> String {
+    let t = text::normalize_ws(&a.text().collect::<String>());
+    if !t.is_empty() {
+        return t;
+    }
+    for attr in ["aria-label", "title"] {
+        if let Some(v) = a.value().attr(attr) {
+            let v = text::normalize_ws(v);
+            if !v.is_empty() {
+                return v;
+            }
+        }
+    }
+    a.descendants()
+        .filter_map(ElementRef::wrap)
+        .filter(|e| e.value().name() == "img")
+        .filter_map(|e| e.value().attr("alt"))
+        .map(text::normalize_ws)
+        .find(|v| !v.is_empty())
+        .unwrap_or_default()
 }
 
 #[cfg(test)]

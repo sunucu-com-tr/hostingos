@@ -326,7 +326,8 @@
     "settings_backup_connect": "Yedekleme için Google Drive bağladı",
     "settings_backup_disconnect": "Yedekleme Google Drive bağlantısını kaldırdı",
     "settings_backup_run": "Veritabanı yedeğini elle başlattı",
-    "client_password_reset_sent": "Müşteriye parola sıfırlama bağlantısı gönderdi"
+    "client_password_reset_sent": "Müşteriye parola sıfırlama bağlantısı gönderdi",
+    "service_delete": "Hizmet kaydını sildi"
   },
   "billing": {
     "attempt_awaiting_transfer": "Havale bekleniyor",
@@ -1377,7 +1378,11 @@
     "secret_key": "Gizli anahtar",
     "storage_keys_renew": "S3 anahtarlarını yenile",
     "storage_keys_confirm": "Yeni bir anahtar çifti üretilecek; müşterinin eski anahtarları hemen geçersiz olacak. Devam edilsin mi?",
-    "storage_keys_renewed": "Yeni S3 anahtarları üretildi."
+    "storage_keys_renewed": "Yeni S3 anahtarları üretildi.",
+    "delete": "Hizmeti sil",
+    "delete_confirm": "Hizmet kaydı kalıcı olarak silinecek. Hizmete ait faturalar silinmez; ödenmemiş fatura varsa ayrıca iptal edin. Devam edilsin mi?",
+    "deleted": "Hizmet silindi.",
+    "delete_live": "Etkin ya da askıdaki hizmet silinemez; önce sonlandırın."
   },
   "shell": {
     "account_menu": "Hesap menüsü",

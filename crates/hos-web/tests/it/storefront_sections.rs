@@ -209,7 +209,7 @@ async fn empty_sections_are_unlinked_noindexed_and_return_with_content() {
 
     // Content arrives: a Turkish post, an announcement, a priced TLD.
     blog_post(&app, Locale::Tr, "ilk-yazi").await;
-    content::create_announcement(
+    let notice = content::create_announcement(
         app.pool(),
         app.tenant_id,
         "bakim-duyurusu",
@@ -263,6 +263,30 @@ async fn empty_sections_are_unlinked_noindexed_and_return_with_content() {
     }
     assert!(!has_loc(&locs, "/en/blog"), "no English posts");
     assert!(app.get("/llms.txt").await.body.contains("/domains"));
+
+    // An announcement marked noindex says so on its own page and leaves the
+    // sitemap.
+    let shown = app.get("/announcements/bakim-duyurusu").await;
+    assert_eq!(shown.status, StatusCode::OK);
+    assert!(!noindex(&shown), "indexable by default");
+    hos_db::repo::seo::upsert_seo_meta(
+        app.pool(),
+        app.tenant_id,
+        &hos_db::repo::seo::SeoTarget::Entity(
+            hos_db::enums::SeoEntityType::Announcement,
+            notice.id.into_uuid(),
+        ),
+        Locale::Tr,
+        &hos_db::repo::seo::SeoMetaInput {
+            noindex: true,
+            ..Default::default()
+        },
+    )
+    .await
+    .expect("seo meta");
+    assert!(noindex(&app.get("/announcements/bakim-duyurusu").await));
+    let locs = sitemap_locs(&mut app).await;
+    assert!(!has_loc(&locs, "/announcements/bakim-duyurusu"));
     app.cleanup().await;
 }
 
