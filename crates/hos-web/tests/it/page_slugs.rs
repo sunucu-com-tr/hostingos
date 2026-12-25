@@ -177,8 +177,28 @@ async fn copy_pages_and_group_landings_are_saveable() {
     );
     assert_eq!(res.body.matches("<h1").count(), 1);
 
+    // The copy of a listing: saved under the listing's slug, shown below it.
+    let r = post(
+        &mut app,
+        "/admin/content/pages",
+        &csrf,
+        &form(
+            ("Bilgi bankası", "Knowledge base"),
+            ("kb", "kb"),
+            ("Liste altı tanıtım metni.", "Copy below the listing."),
+        ),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER, "kb copy: {}", r.body);
+    let res = app.get("/kb").await;
+    assert_eq!(res.status, StatusCode::OK);
+    assert!(
+        res.body.contains("Liste altı tanıtım metni."),
+        "kb copy merged"
+    );
+
     // Route and area slugs stay reserved.
-    for slug in ["admin", "cart", "checkout", "auth", "kb"] {
+    for slug in ["admin", "cart", "checkout", "auth", "client"] {
         let r = post(
             &mut app,
             "/admin/content/pages",
