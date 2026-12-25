@@ -700,7 +700,11 @@ impl Billing {
                  versions the steps apply to. Put a clear warning before any step that can cut \
                  access to the server or delete data. Open with a short paragraph that answers \
                  the question directly, use question-style headings where natural, and close \
-                 with a short frequently asked questions section. Never state prices, \
+                 with a short frequently asked questions section. In the first paragraphs define \
+                 the two main terms in one plain sentence each (\"X is a ... that ...\"; in \
+                 Turkish \"X, ... bir ...dir.\"), and give at least three concrete \
+                 facts you are sure about (a default port, a version with its year, a duration, \
+                 a size). Mention the company once in the text. Never state prices, \
                  guarantees or technical figures about the company.",
             ),
         ];

@@ -467,8 +467,13 @@ pub(super) async fn article(
         section: category.as_ref().map(|c| c.category.name.clone()),
         word_count: u32::try_from(text.split_whitespace().count()).ok(),
     });
-    // FAQ markup only for the questions of a visible `:::faq` block.
-    if let Some(faq) = super::catalog::faq_node(&url, blocks::faq_entries(&list)) {
+    // FAQ markup for the questions of a visible `:::faq` block, or of a
+    // plain "Frequently asked questions" section.
+    let mut faq_entries = blocks::faq_entries(&list);
+    if faq_entries.is_empty() {
+        faq_entries = markdown::faq_section(&a.body);
+    }
+    if let Some(faq) = super::catalog::faq_node(&url, faq_entries) {
         page = page.node(&faq);
     }
     let steps = markdown::ordered_steps(&steps_source);
