@@ -593,6 +593,23 @@ impl Billing {
                     written.input_tokens += t.usage.input_tokens;
                     written.output_tokens += t.usage.output_tokens;
                     let (title, body) = split_title(&t.value);
+                    // The summary shown on the listing; without it the
+                    // translated post simply has none.
+                    let excerpt = if post.excerpt.trim().is_empty() {
+                        None
+                    } else {
+                        tasks
+                            .translate(
+                                post.excerpt.trim(),
+                                ContentFormat::Text,
+                                tenant.default_locale,
+                                to,
+                            )
+                            .await
+                            .ok()
+                            .map(|e| e.value.trim().to_owned())
+                            .filter(|e| !e.is_empty())
+                    };
                     let mut translated_slug = slug.clone();
                     let mut n = 1;
                     while content::blog_slug_taken(pool, tenant_id, to, &translated_slug).await? {
@@ -611,7 +628,7 @@ impl Billing {
                             } else {
                                 title
                             },
-                            excerpt: None,
+                            excerpt,
                             body,
                             cover_image_url: None,
                             category: None,

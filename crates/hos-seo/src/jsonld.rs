@@ -1295,7 +1295,15 @@ impl Schema for Article {
             .s("url", self.url.as_deref())
             .strs("image", &self.images)
             .v("datePublished", self.date_published.as_ref().map(date_time))
-            .v("dateModified", self.date_modified.as_ref().map(date_time))
+            // A post scheduled ahead was last edited before it went live: the
+            // modification date never precedes the publication date.
+            .v(
+                "dateModified",
+                self.date_modified
+                    .map(|m| self.date_published.map_or(m, |p| m.max(p)))
+                    .as_ref()
+                    .map(date_time),
+            )
             .arr(
                 "author",
                 self.authors.iter().map(Entity::to_value).collect(),
