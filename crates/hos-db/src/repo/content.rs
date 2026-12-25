@@ -161,6 +161,24 @@ pub struct KbArticleInput {
     pub author_id: Option<UserId>,
 }
 
+/// Titles of the newest KB articles in `locale` (any status).
+pub async fn kb_article_titles(
+    db: impl PgExecutor<'_>,
+    tenant_id: TenantId,
+    locale: Locale,
+    limit: i64,
+) -> DbResult<Vec<String>> {
+    Ok(sqlx::query_scalar::<_, String>(
+        "select title from kb_articles where tenant_id = $1 and locale = $2
+         order by created_at desc limit $3",
+    )
+    .bind(tenant_id)
+    .bind(locale)
+    .bind(limit)
+    .fetch_all(db)
+    .await?)
+}
+
 /// Creates a KB article / FAQ entry.
 pub async fn create_kb_article(
     db: impl PgExecutor<'_>,

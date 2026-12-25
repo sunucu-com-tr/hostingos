@@ -26,6 +26,19 @@
       {% call ui::field("category", t("admin_settings.auto_blog.category"), status.settings.category, hint=t("admin_settings.auto_blog.category_hint")) %}{% endcall %}
       {% call ui::field("audience", t("admin_settings.auto_blog.audience"), status.settings.audience, hint=t("admin_settings.auto_blog.audience_hint")) %}{% endcall %}
       {% call ui::textarea("topics", t("admin_settings.auto_blog.topics"), topics, hint=t("admin_settings.auto_blog.topics_hint"), rows=12) %}{% endcall %}
+      {% call ui::checkbox("translate", t("admin_settings.auto_blog.translate"), status.settings.translate) %}{% endcall %}
+      <h3 class="h4">{{ t("admin_settings.auto_blog.kb_title") }}</h3>
+      <p class="muted">{{ t("admin_settings.auto_blog.kb_lead") }}</p>
+      {% call ui::checkbox("kb_enabled", t("admin_settings.auto_blog.kb_enabled"), status.settings.kb_enabled) %}{% endcall %}
+      {% call ui::field("kb_times", t("admin_settings.auto_blog.times"), kb_times, hint=tv("admin_settings.auto_blog.times_hint", "max", max_times)) %}{% endcall %}
+      <div class="field">
+        <label for="f-kb-mode">{{ t("admin_settings.auto_blog.kb_mode") }}</label>
+        <select class="select" id="f-kb-mode" name="kb_mode">
+          <option value="draft"{% if !status.settings.kb_publish %} selected{% endif %}>{{ t("admin_settings.auto_blog.mode_draft") }}</option>
+          <option value="publish"{% if status.settings.kb_publish %} selected{% endif %}>{{ t("admin_settings.auto_blog.mode_publish") }}</option>
+        </select>
+      </div>
+      {% call ui::textarea("kb_topics", t("admin_settings.auto_blog.kb_topics"), kb_topics, hint=t("admin_settings.auto_blog.kb_topics_hint"), rows=8) %}{% endcall %}
       <div class="form-actions"><button class="btn btn--primary" type="submit">{{ t("common.actions.save") }}</button></div>
     </form>
     {% endcall %}
@@ -43,11 +56,21 @@
       {%- endif %}
       <dt>{{ t("admin_settings.auto_blog.queue") }}</dt>
       <dd>{{ status.settings.topics.len() }}</dd>
+      <dt>{{ t("admin_settings.auto_blog.kb_last_run") }}</dt>
+      <dd>{% if kb_last_run.is_empty() %}{{ t("admin_settings.auto_blog.never") }}{% elif status.kb_state.ok %}{{ badge(t("admin_settings.auto_blog.ok"), "success") }} {{ kb_last_run }}{% else %}{{ badge(t("admin_settings.auto_blog.error"), "danger") }} {{ kb_last_run }} <span class="small">{{ status.kb_state.message }}</span>{% endif %}</dd>
+      {%- if status.kb_state.ok && !status.kb_state.slug.is_empty() %}
+      <dt>{{ t("admin_settings.auto_blog.kb_last_article") }}</dt>
+      <dd>{{ status.kb_state.title }} <span class="small mono">{{ status.kb_state.slug }}</span></dd>
+      {%- endif %}
     </dl>
     {%- if status.ai_configured %}
     <form method="post" action="{{ url("/admin/settings/auto-blog/run") }}" data-confirm="{{ t("admin_settings.auto_blog.run_confirm") }}">
       {% call ui::csrf() %}{% endcall %}
       <button class="btn btn--ghost btn--sm" type="submit">{{ icon("refresh") }}{{ t("admin_settings.auto_blog.run_now") }}</button>
+    </form>
+    <form method="post" action="{{ url("/admin/settings/auto-blog/run-kb") }}" data-confirm="{{ t("admin_settings.auto_blog.kb_run_confirm") }}">
+      {% call ui::csrf() %}{% endcall %}
+      <button class="btn btn--ghost btn--sm" type="submit">{{ icon("refresh") }}{{ t("admin_settings.auto_blog.kb_run_now") }}</button>
     </form>
     {%- endif %}
     {% endcall %}

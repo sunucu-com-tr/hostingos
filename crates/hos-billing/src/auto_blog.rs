@@ -1,12 +1,16 @@
-//! Automatic blog: at the hours the owner picks, one blog post is written
-//! with the company's own AI integration (its API key, its bill) and
-//! published or left as a draft.
+//! Automatic blog and knowledge base: at the hours the owner picks, one
+//! blog post (and, with its own switch and hours, one knowledge-base
+//! article) is written with the company's own AI integration (its API key,
+//! its bill) and published or left as a draft. With `translate` on, the
+//! text is also written in the other language.
 //!
 //! Settings live in `tenant_settings`:
 //!
 //! * `blog.auto` — [`AutoBlogSettings`] (switch, hours, topic queue …),
-//! * `blog.auto.state` — [`AutoBlogState`] (last slot handled, last outcome),
-//! * `blog.auto.requested` — set by "write one now", consumed by the task.
+//! * `blog.auto.state` / `kb.auto.state` — [`AutoBlogState`] (last slot
+//!   handled, last outcome),
+//! * `blog.auto.requested` / `kb.auto.requested` — set by "write one now",
+//!   consumed by the task.
 //!
 //! The `auto_blog` task runs every ten minutes and does nothing unless a
 //! slot of today has just passed. A slot is marked handled *before* the
@@ -15,13 +19,14 @@
 use chrono::{DateTime, NaiveDateTime, NaiveTime, Utc};
 use chrono_tz::Tz;
 use hos_core::CoreError;
+use hos_core::domain::Locale;
 use hos_core::ids::TenantId;
-use hos_db::enums::{ContentStatus, SeoEntityType};
+use hos_db::enums::{ContentStatus, KbArticleKind, SeoEntityType};
 use hos_db::page::Page;
-use hos_db::repo::content::{self, BlogPostInput};
+use hos_db::repo::content::{self, BlogPostInput, ContentTable, KbArticleInput};
 use hos_db::repo::seo::{self, SeoMetaInput, SeoTarget};
 use hos_db::repo::{catalog, platform};
-use hos_seo::ai_tasks::{AiTasks, BlogBrief, Fact, LinkRef};
+use hos_seo::ai_tasks::{AiTasks, BlogBrief, ContentFormat, Fact, KbBrief, LinkRef};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -31,6 +36,8 @@ use crate::{Billing, BillingResult};
 const SETTINGS_KEY: &str = "blog.auto";
 const STATE_KEY: &str = "blog.auto.state";
 const REQUESTED_KEY: &str = "blog.auto.requested";
+const KB_STATE_KEY: &str = "kb.auto.state";
+const KB_REQUESTED_KEY: &str = "kb.auto.requested";
 
 /// Most posts a day.
 pub const MAX_TIMES: usize = 6;
@@ -58,6 +65,17 @@ pub struct AutoBlogSettings {
     /// Topics to write next, first one first. A line may be
     /// `Category | Topic`. Empty = the model picks a topic itself.
     pub topics: Vec<String>,
+    /// Also write each text in the other language (same status).
+    pub translate: bool,
+    /// Write knowledge-base articles at the hours in `kb_times`.
+    pub kb_enabled: bool,
+    /// Local hours of the knowledge-base articles, `HH:MM`, sorted.
+    pub kb_times: Vec<String>,
+    /// Publish an article at once (`false` = leave a draft for review).
+    pub kb_publish: bool,
+    /// Articles to write next (`Category | Question`). Empty = the model
+    /// picks a common problem itself.
+    pub kb_topics: Vec<String>,
 }
 
 impl Default for AutoBlogSettings {
@@ -70,6 +88,11 @@ impl Default for AutoBlogSettings {
             category: String::new(),
             audience: String::new(),
             topics: Vec::new(),
+            translate: true,
+            kb_enabled: false,
+            kb_times: vec!["10:00".into(), "14:00".into(), "18:00".into()],
+            kb_publish: false,
+            kb_topics: Vec::new(),
         }
     }
 }
@@ -100,6 +123,8 @@ pub struct AutoBlogState {
 pub struct AutoBlogStatus {
     pub settings: AutoBlogSettings,
     pub state: AutoBlogState,
+    /// Last outcome of the knowledge-base writer.
+    pub kb_state: AutoBlogState,
     /// An AI integration (or the server's own key) is available.
     pub ai_configured: bool,
 }
@@ -161,6 +186,58 @@ fn split_topic(line: &str) -> (Option<String>, String) {
     }
 }
 
+/// `# Title` + body of a translated text → (title, body); no heading →
+/// empty title.
+fn split_title(text: &str) -> (String, String) {
+    let text = text.trim();
+    match text.strip_prefix("# ") {
+        Some(rest) => {
+            let (title, body) = rest.split_once('\n').unwrap_or((rest, ""));
+            (title.trim().to_owned(), body.trim().to_owned())
+        }
+        None => (String::new(), text.to_owned()),
+    }
+}
+
+fn other_locale(locale: Locale) -> Locale {
+    if locale == Locale::En {
+        Locale::Tr
+    } else {
+        Locale::En
+    }
+}
+
+/// Which text the task writes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Writer {
+    Blog,
+    Kb,
+}
+
+impl Writer {
+    fn state_key(self) -> &'static str {
+        match self {
+            Self::Blog => STATE_KEY,
+            Self::Kb => KB_STATE_KEY,
+        }
+    }
+
+    fn requested_key(self) -> &'static str {
+        match self {
+            Self::Blog => REQUESTED_KEY,
+            Self::Kb => KB_REQUESTED_KEY,
+        }
+    }
+}
+
+/// Outcome of one writer in a task run.
+#[derive(Debug, Default)]
+struct Ran {
+    ran: bool,
+    ok: bool,
+    slug: String,
+}
+
 impl Billing {
     fn local_now(&self, timezone: &str, now: DateTime<Utc>) -> NaiveDateTime {
         let tz: Tz = timezone.parse().unwrap_or(chrono_tz::UTC);
@@ -178,10 +255,15 @@ impl Billing {
             .await?
             .and_then(|v| serde_json::from_value(v).ok())
             .unwrap_or_default();
+        let kb_state = platform::get_setting(pool, tenant_id, KB_STATE_KEY)
+            .await?
+            .and_then(|v| serde_json::from_value(v).ok())
+            .unwrap_or_default();
         let ai_configured = self.registry().ai(tenant_id).await?.is_some();
         Ok(AutoBlogStatus {
             settings,
             state,
+            kb_state,
             ai_configured,
         })
     }
@@ -203,6 +285,25 @@ impl Billing {
             state.slot = slot_key(self.local_now(&tz, Utc::now()));
             platform::set_setting(pool, tenant_id, STATE_KEY, &json!(state)).await?;
         }
+        if settings.kb_enabled
+            && (!before.settings.kb_enabled || before.settings.kb_times != settings.kb_times)
+        {
+            let tz = self.tenant(tenant_id).await?.timezone;
+            let mut state = before.kb_state;
+            state.slot = slot_key(self.local_now(&tz, Utc::now()));
+            platform::set_setting(pool, tenant_id, KB_STATE_KEY, &json!(state)).await?;
+        }
+        Ok(())
+    }
+
+    /// Asks the next task run to write one knowledge-base article now.
+    pub async fn auto_kb_request(&self, tenant_id: TenantId) -> BillingResult<()> {
+        if self.registry().ai(tenant_id).await?.is_none() {
+            return Err(CoreError::Validation(
+                "no AI integration is configured".into(),
+            ));
+        }
+        platform::set_setting(self.pool(), tenant_id, KB_REQUESTED_KEY, &json!(true)).await?;
         Ok(())
     }
 
@@ -217,36 +318,60 @@ impl Billing {
         Ok(())
     }
 
-    /// The `auto_blog` task: writes one post when a slot is due (or one was
-    /// asked for). A failure is stored in the state and reported to the
-    /// staff; it is not an error of the task.
+    /// The `auto_blog` task: writes one post and one knowledge-base article
+    /// when their slot is due (or one was asked for). A failure is stored
+    /// in the state and reported to the staff; it is not an error of the
+    /// task.
     pub async fn auto_blog(&self, tenant_id: TenantId) -> BillingResult<Value> {
+        let blog = self.auto_run(tenant_id, Writer::Blog).await?;
+        let kb = self.auto_run(tenant_id, Writer::Kb).await?;
+        Ok(json!({
+            "ran": blog.ran || kb.ran,
+            "ok": blog.ok,
+            "slug": blog.slug,
+            "kb": {"ran": kb.ran, "ok": kb.ok, "slug": kb.slug},
+        }))
+    }
+
+    async fn auto_run(&self, tenant_id: TenantId, writer: Writer) -> BillingResult<Ran> {
         let pool = self.pool();
+        // Read again for each writer: the one before may have used a topic.
         let status = self.auto_blog_status(tenant_id).await?;
-        let requested = platform::delete_setting(pool, tenant_id, REQUESTED_KEY).await?;
+        let requested = platform::delete_setting(pool, tenant_id, writer.requested_key()).await?;
         let tenant = self.tenant(tenant_id).await?;
         let now = Utc::now();
-        let slot = if status.settings.enabled {
-            due_slot(
+        let (enabled, times, last) = match writer {
+            Writer::Blog => (
+                status.settings.enabled,
                 &status.settings.times,
-                self.local_now(&tenant.timezone, now),
-                &status.state.slot,
-            )
+                &status.state,
+            ),
+            Writer::Kb => (
+                status.settings.kb_enabled,
+                &status.settings.kb_times,
+                &status.kb_state,
+            ),
+        };
+        let slot = if enabled {
+            due_slot(times, self.local_now(&tenant.timezone, now), &last.slot)
         } else {
             None
         };
         if slot.is_none() && !requested {
-            return Ok(json!({"ran": false}));
+            return Ok(Ran::default());
         }
         // The slot is spent whatever happens next.
         let mut state = AutoBlogState {
-            slot: slot.unwrap_or_else(|| status.state.slot.clone()),
+            slot: slot.unwrap_or_else(|| last.slot.clone()),
             at: now.to_rfc3339(),
             ..AutoBlogState::default()
         };
-        platform::set_setting(pool, tenant_id, STATE_KEY, &json!(state)).await?;
+        platform::set_setting(pool, tenant_id, writer.state_key(), &json!(state)).await?;
 
-        let outcome = self.auto_blog_write(tenant_id, &status.settings).await;
+        let outcome = match writer {
+            Writer::Blog => self.auto_blog_write(tenant_id, &status.settings).await,
+            Writer::Kb => self.auto_kb_write(tenant_id, &status.settings).await,
+        };
         match &outcome {
             Ok(w) => {
                 state.ok = true;
@@ -258,25 +383,36 @@ impl Billing {
             }
             Err(e) => state.message = e.to_string().chars().take(400).collect(),
         }
-        platform::set_setting(pool, tenant_id, STATE_KEY, &json!(state)).await?;
+        platform::set_setting(pool, tenant_id, writer.state_key(), &json!(state)).await?;
         if let Err(e) = &outcome {
-            tracing::warn!(%tenant_id, error = %e, "automatic blog post failed");
+            tracing::warn!(%tenant_id, ?writer, error = %e, "automatic writing failed");
+            let text = match writer {
+                Writer::Blog => StaffText::new(
+                    "Otomatik blog yazısı yazılamadı",
+                    "The automatic blog post could not be written",
+                ),
+                Writer::Kb => StaffText::new(
+                    "Otomatik bilgi bankası makalesi yazılamadı",
+                    "The automatic knowledge-base article could not be written",
+                ),
+            };
             let mut conn = pool.acquire().await?;
             self.notify_staff(
                 &mut conn,
                 tenant_id,
                 "auto_blog.failed",
-                &StaffText::new(
-                    "Otomatik blog yazısı yazılamadı",
-                    "The automatic blog post could not be written",
-                ),
+                &text,
                 Some(&StaffText::same(state.message.clone())),
                 Some("/admin/settings/auto-blog"),
                 &json!({}),
             )
             .await?;
         }
-        Ok(json!({"ran": true, "ok": state.ok, "slug": state.slug}))
+        Ok(Ran {
+            ran: true,
+            ok: state.ok,
+            slug: state.slug,
+        })
     }
 
     async fn auto_blog_write(
@@ -369,7 +505,8 @@ impl Billing {
             links,
             ..BlogBrief::default()
         };
-        let out = AiTasks::new(provider)
+        let tasks = AiTasks::new(provider);
+        let out = tasks
             .generate_blog_post(&brief, None, tenant.default_locale)
             .await
             .map_err(|e| CoreError::Validation(e.to_string()))?;
@@ -411,7 +548,7 @@ impl Billing {
                 published_at: settings.publish.then(Utc::now),
                 reading_minutes: None,
                 author_id: None,
-                author_name: Some(brand),
+                author_name: Some(brand.clone()),
             },
         )
         .await?;
@@ -434,13 +571,304 @@ impl Billing {
             next.topics.remove(0);
             platform::set_setting(pool, tenant_id, SETTINGS_KEY, &json!(next)).await?;
         }
-        Ok(Written {
-            title: post.title,
-            slug,
+        let mut written = Written {
+            title: post.title.clone(),
+            slug: slug.clone(),
             model: out.model,
             input_tokens: out.usage.input_tokens,
             output_tokens: out.usage.output_tokens,
-        })
+        };
+        // The other language: a failed translation leaves the post as it is.
+        if settings.translate {
+            let to = other_locale(tenant.default_locale);
+            let source = format!("# {}\n\n{}", post.title, post.body_markdown);
+            match tasks
+                .translate(&source, ContentFormat::Markdown, tenant.default_locale, to)
+                .await
+            {
+                Ok(t) => {
+                    written.input_tokens += t.usage.input_tokens;
+                    written.output_tokens += t.usage.output_tokens;
+                    let (title, body) = split_title(&t.value);
+                    let mut translated_slug = slug.clone();
+                    let mut n = 1;
+                    while content::blog_slug_taken(pool, tenant_id, to, &translated_slug).await? {
+                        n += 1;
+                        translated_slug = format!("{slug}-{n}");
+                    }
+                    content::create_blog_post(
+                        pool,
+                        tenant_id,
+                        &BlogPostInput {
+                            slug: translated_slug,
+                            locale: to,
+                            translation_group_id: Some(row.translation_group_id),
+                            title: if title.is_empty() {
+                                post.title.clone()
+                            } else {
+                                title
+                            },
+                            excerpt: None,
+                            body,
+                            cover_image_url: None,
+                            category: None,
+                            tags: Vec::new(),
+                            status: if settings.publish {
+                                ContentStatus::Published
+                            } else {
+                                ContentStatus::Draft
+                            },
+                            published_at: settings.publish.then(Utc::now),
+                            reading_minutes: None,
+                            author_id: None,
+                            author_name: Some(brand),
+                        },
+                    )
+                    .await?;
+                }
+                Err(e) => {
+                    tracing::warn!(%tenant_id, error = %e, "automatic blog translation failed");
+                }
+            }
+        }
+        Ok(written)
+    }
+
+    async fn auto_kb_write(
+        &self,
+        tenant_id: TenantId,
+        settings: &AutoBlogSettings,
+    ) -> BillingResult<Written> {
+        let pool = self.pool();
+        let Some((_, provider)) = self.registry().ai(tenant_id).await? else {
+            return Err(CoreError::Validation(
+                "no AI integration is configured".into(),
+            ));
+        };
+        let tenant = self.tenant(tenant_id).await?;
+        let locale = tenant.default_locale;
+        let brand = tenant.display_name().to_owned();
+        let origin = self.tenant_url(tenant_id).await?;
+        let origin = origin.trim_end_matches('/');
+        let categories = content::kb_categories(pool, tenant_id, locale).await?;
+        let taken = content::kb_article_titles(pool, tenant_id, locale, 300).await?;
+
+        // The category: the one the topic line names, else the visible one
+        // with the fewest articles (so the sections grow evenly).
+        let queued = settings.kb_topics.first().map(|l| split_topic(l));
+        let named = queued
+            .as_ref()
+            .and_then(|(c, _)| c.as_deref())
+            .and_then(|name| {
+                categories
+                    .iter()
+                    .find(|c| c.category.name.to_lowercase() == name.to_lowercase())
+            });
+        let category = named
+            .or_else(|| {
+                categories
+                    .iter()
+                    .filter(|c| c.article_count > 0)
+                    .min_by_key(|c| c.article_count)
+            })
+            .or_else(|| categories.first());
+        let category_id = category.map(|c| c.category.id);
+        let area = category.map(|c| c.category.name.clone());
+        let question = match &queued {
+            Some((_, t)) => t.clone(),
+            None => format!(
+                "Pick one specific problem or task yourself that people often search for and \
+                 that server and hosting customers run into{} (an error and its fix, a setup, \
+                 a configuration or a security step), and write its step-by-step solution. It \
+                 must not repeat any of these existing articles: {}.",
+                area.as_deref()
+                    .map(|a| format!(" in the area \"{a}\""))
+                    .unwrap_or_default(),
+                if taken.is_empty() {
+                    "(none yet)".to_owned()
+                } else {
+                    taken.join("; ")
+                }
+            ),
+        };
+        let facts = vec![
+            Fact::new("Company", brand.clone()),
+            Fact::new("Website", origin.to_owned()),
+            Fact::new(
+                "Rules",
+                "Use only commands, paths and menu names you are sure about, and name the \
+                 versions the steps apply to. Put a clear warning before any step that can cut \
+                 access to the server or delete data. Open with a short paragraph that answers \
+                 the question directly, use question-style headings where natural, and close \
+                 with a short frequently asked questions section. Never state prices, \
+                 guarantees or technical figures about the company.",
+            ),
+        ];
+        let brief = KbBrief {
+            question,
+            product: area,
+            facts,
+            notes: None,
+            links: vec![LinkRef {
+                title: "Contact".into(),
+                url: format!("{origin}/contact"),
+            }],
+        };
+        let tasks = AiTasks::new(provider);
+        let out = tasks
+            .generate_kb_article(&brief, locale)
+            .await
+            .map_err(|e| CoreError::Validation(e.to_string()))?;
+        let post = out.value;
+
+        // A slug already taken gets a numeric suffix.
+        let base = if post.slug.trim().is_empty() {
+            format!("makale-{}", Utc::now().format("%Y%m%d-%H%M"))
+        } else {
+            post.slug.clone()
+        };
+        let mut slug = base.clone();
+        let mut n = 1;
+        while content::content_by_slug(
+            pool,
+            tenant_id,
+            ContentTable::KbArticles,
+            locale,
+            &slug,
+            None,
+        )
+        .await?
+        .is_some()
+        {
+            n += 1;
+            slug = format!("{base}-{n}");
+        }
+
+        let description = post.meta.description.trim().to_owned();
+        let excerpt = if description.is_empty() {
+            post.summary.chars().take(300).collect::<String>()
+        } else {
+            description.clone()
+        };
+        let row = content::create_kb_article(
+            pool,
+            tenant_id,
+            &KbArticleInput {
+                category_id,
+                kind: KbArticleKind::Article,
+                slug: slug.clone(),
+                locale,
+                translation_group_id: None,
+                title: post.title.clone(),
+                excerpt: Some(excerpt).filter(|e| !e.trim().is_empty()),
+                body: post.body_markdown.clone(),
+                status: if settings.kb_publish {
+                    ContentStatus::Published
+                } else {
+                    ContentStatus::Draft
+                },
+                published_at: settings.kb_publish.then(Utc::now),
+                tags: Vec::new(),
+                is_featured: false,
+                sort_order: 0,
+                author_id: None,
+            },
+        )
+        .await?;
+        if !description.is_empty() {
+            // The brand goes into the title only while it stays short.
+            let title = format!("{} | {brand}", post.meta.title.trim());
+            seo::upsert_seo_meta(
+                pool,
+                tenant_id,
+                &SeoTarget::Entity(SeoEntityType::KbArticle, row.id.into_uuid()),
+                locale,
+                &SeoMetaInput {
+                    title: Some(title)
+                        .filter(|t| !post.meta.title.trim().is_empty() && t.chars().count() <= 60),
+                    description: Some(description),
+                    ..SeoMetaInput::default()
+                },
+            )
+            .await?;
+        }
+        // The topic is used up only once its article exists.
+        if queued.is_some() {
+            let mut next = settings.clone();
+            next.kb_topics.remove(0);
+            platform::set_setting(pool, tenant_id, SETTINGS_KEY, &json!(next)).await?;
+        }
+        let mut written = Written {
+            title: post.title.clone(),
+            slug: slug.clone(),
+            model: out.model,
+            input_tokens: out.usage.input_tokens,
+            output_tokens: out.usage.output_tokens,
+        };
+        // The other language: a failed translation leaves the article as it is.
+        if settings.translate {
+            let to = other_locale(locale);
+            let source = format!("# {}\n\n{}", post.title, post.body_markdown);
+            match tasks
+                .translate(&source, ContentFormat::Markdown, locale, to)
+                .await
+            {
+                Ok(t) => {
+                    written.input_tokens += t.usage.input_tokens;
+                    written.output_tokens += t.usage.output_tokens;
+                    let (title, body) = split_title(&t.value);
+                    let mut translated_slug = slug.clone();
+                    let mut n = 1;
+                    while content::content_by_slug(
+                        pool,
+                        tenant_id,
+                        ContentTable::KbArticles,
+                        to,
+                        &translated_slug,
+                        None,
+                    )
+                    .await?
+                    .is_some()
+                    {
+                        n += 1;
+                        translated_slug = format!("{slug}-{n}");
+                    }
+                    content::create_kb_article(
+                        pool,
+                        tenant_id,
+                        &KbArticleInput {
+                            category_id,
+                            kind: KbArticleKind::Article,
+                            slug: translated_slug,
+                            locale: to,
+                            translation_group_id: Some(row.translation_group_id),
+                            title: if title.is_empty() {
+                                post.title.clone()
+                            } else {
+                                title
+                            },
+                            excerpt: None,
+                            body,
+                            status: if settings.kb_publish {
+                                ContentStatus::Published
+                            } else {
+                                ContentStatus::Draft
+                            },
+                            published_at: settings.kb_publish.then(Utc::now),
+                            tags: Vec::new(),
+                            is_featured: false,
+                            sort_order: 0,
+                            author_id: None,
+                        },
+                    )
+                    .await?;
+                }
+                Err(e) => {
+                    tracing::warn!(%tenant_id, error = %e, "automatic article translation failed");
+                }
+            }
+        }
+        Ok(written)
     }
 }
 
@@ -505,5 +933,27 @@ mod tests {
         );
         assert_eq!(split_topic("SSL nedir?"), (None, "SSL nedir?".into()));
         assert_eq!(parse_topics("  a  b \n\n c "), vec!["a b", "c"]);
+    }
+
+    #[test]
+    fn a_translation_is_split_into_title_and_body() {
+        assert_eq!(
+            split_title("# What is SSL?\n\nIt encrypts.\n\n## More"),
+            ("What is SSL?".into(), "It encrypts.\n\n## More".into())
+        );
+        assert_eq!(
+            split_title("Body only."),
+            (String::new(), "Body only.".into())
+        );
+        assert_eq!(other_locale(Locale::Tr), Locale::En);
+        assert_eq!(other_locale(Locale::En), Locale::Tr);
+    }
+
+    #[test]
+    fn stored_settings_without_the_new_fields_still_load() {
+        let s: AutoBlogSettings =
+            serde_json::from_value(json!({"enabled": true, "times": ["09:30"]})).unwrap();
+        assert!(s.enabled && s.translate && !s.kb_enabled && !s.kb_publish);
+        assert_eq!(s.kb_times.len(), 3);
     }
 }
