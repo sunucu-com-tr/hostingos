@@ -1,5 +1,6 @@
 {% extends "layouts/storefront.html" %}
 {% import "components/ui.html" as ui %}
+{% import "components/blocks.html" as blk %}
 {% block content %}
 <section class="page-hero">
   <div class="container page-hero__inner">
@@ -47,4 +48,5 @@
     <p class="muted">{{ t("storefront.kb.not_found_help") }} <a href="{{ url("/contact") }}">{{ t("storefront.nav.contact") }}</a></p>
   </div>
 </section>
+{% call blk::render(blocks) %}{% endcall %}
 {% endblock %}

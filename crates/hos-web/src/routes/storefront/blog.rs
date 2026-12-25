@@ -77,8 +77,31 @@ struct IndexPage {
     tag: String,
     feed_href: String,
     kind: &'static str,
+    blocks: Vec<super::blocks::Block>,
 }
 crate::page!(IndexPage);
+
+/// Editable copy below a listing: the blocks of the published CMS page
+/// `slug` and its last edit (`first` — only the first, unfiltered page
+/// carries it).
+async fn listing_copy(
+    state: &AppState,
+    tenant: &Tenant,
+    ctx: &PageCtx,
+    slug: &str,
+    first: bool,
+) -> AppResult<(Vec<super::blocks::Block>, Option<DateTime<Utc>>)> {
+    if !first {
+        return Ok((Vec::new(), None));
+    }
+    let copy = super::landing::load(state, tenant, ctx, slug).await?;
+    Ok((
+        copy.as_ref()
+            .map(super::landing::Landing::body)
+            .unwrap_or_default(),
+        copy.map(|c| c.page.updated_at),
+    ))
+}
 
 /// hreflang of a listing (`/blog`, `/announcements`): only the languages in
 /// which it has published items — an empty listing is not indexed, so no
@@ -123,6 +146,14 @@ pub(super) async fn index(
         Some(t) => ctx.tv("storefront.blog.tagged", "tag", t),
         None => ctx.t("storefront.blog.title"),
     };
+    let (blocks, copy_modified) = listing_copy(
+        &state,
+        &tenant,
+        &ctx,
+        "blog",
+        tag.is_none() && query.page <= 1,
+    )
+    .await?;
     let mut page = SeoPage::new(heading.clone(), "/blog")
         .description(ctx.t("storefront.blog.lead"))
         .kind(WebPageKind::CollectionPage)
@@ -130,8 +161,15 @@ pub(super) async fn index(
             paged
                 .items
                 .iter()
-                .map(|p| p.published_at.unwrap_or(p.created_at).max(p.updated_at)),
+                .map(|p| p.published_at.unwrap_or(p.created_at).max(p.updated_at))
+                .chain(copy_modified),
         );
+    if let Some(faq) = super::catalog::faq_node(
+        &format!("{}{}", ctx.origin, ctx.url("/blog")),
+        super::blocks::faq_entries(&blocks),
+    ) {
+        page = page.node(&faq);
+    }
     section_alternates(&state, &tenant, &mut page, content::Section::Blog, "/blog").await?;
     // Tag / page>1 listings are thin duplicates and an empty blog has
     // nothing to show: keep them out of the index.
@@ -146,6 +184,7 @@ pub(super) async fn index(
         pager,
         tag: tag.unwrap_or_default(),
         kind: "blog",
+        blocks,
     })
 }
 
@@ -429,6 +468,8 @@ pub(super) async fn announcements(
         })
         .collect();
     let heading = ctx.t("storefront.announcements.title");
+    let (blocks, copy_modified) =
+        listing_copy(&state, &tenant, &ctx, "announcements", query.page <= 1).await?;
     let mut page = SeoPage::new(heading.clone(), "/announcements")
         .description(ctx.t("storefront.announcements.lead"))
         .kind(WebPageKind::CollectionPage)
@@ -436,8 +477,15 @@ pub(super) async fn announcements(
             paged
                 .items
                 .iter()
-                .map(|a| a.published_at.unwrap_or(a.created_at).max(a.updated_at)),
+                .map(|a| a.published_at.unwrap_or(a.created_at).max(a.updated_at))
+                .chain(copy_modified),
         );
+    if let Some(faq) = super::catalog::faq_node(
+        &format!("{}{}", ctx.origin, ctx.url("/announcements")),
+        super::blocks::faq_entries(&blocks),
+    ) {
+        page = page.node(&faq);
+    }
     section_alternates(
         &state,
         &tenant,
@@ -457,6 +505,7 @@ pub(super) async fn announcements(
         pager,
         tag: String::new(),
         kind: "announcements",
+        blocks,
     })
 }
 

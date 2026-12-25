@@ -1,5 +1,6 @@
 {% extends "layouts/storefront.html" %}
 {% import "components/ui.html" as ui %}
+{% import "components/blocks.html" as blk %}
 {% block head %}
 {%- if !feed_href.is_empty() %}
 <link rel="alternate" type="application/atom+xml" title="{{ site_name }} — {{ t("storefront.blog.title") }}" href="{{ feed_href }}">
@@ -43,4 +44,5 @@
     {%- endif %}
   </div>
 </section>
+{% call blk::render(blocks) %}{% endcall %}
 {% endblock %}

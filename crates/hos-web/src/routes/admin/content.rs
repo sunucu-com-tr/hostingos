@@ -165,10 +165,13 @@ impl Kind {
 
 /// Slugs a CMS page may not use (storefront and area routes). Not in the
 /// list by design: the copy slugs of routes (`home`, `domains`, `contact`,
-/// `status` / `durum`, `whois`: `storefront::landing::RESERVED`, the page
-/// holds that route's copy) and product group slugs (the page is the
-/// group's landing).
-const RESERVED_PAGE_SLUGS: &[&str] = crate::routes::storefront::ROUTE_SEGMENTS;
+/// `status` / `durum`, `whois`, `kb`, `blog`, `announcements`:
+/// `storefront::landing::RESERVED`, the page holds that route's copy) and
+/// product group slugs (the page is the group's landing).
+fn reserved_page_slug(slug: &str) -> bool {
+    crate::routes::storefront::ROUTE_SEGMENTS.contains(&slug)
+        && crate::routes::storefront::landing::reserved_route(slug).is_none()
+}
 
 /// URL slug: lowercase ASCII letters / digits separated by single hyphens.
 pub fn valid_slug(s: &str) -> bool {
@@ -511,7 +514,7 @@ async fn slug_taken(
     }
     // A page may share its slug with a route's copy (`contact` …) or a
     // product group (its landing): the storefront merges them into one URL.
-    Ok(kind == Kind::Page && RESERVED_PAGE_SLUGS.contains(&slug))
+    Ok(kind == Kind::Page && reserved_page_slug(slug))
 }
 
 // ---------------------------------------------------------------------------
@@ -1693,10 +1696,10 @@ mod tests {
     #[test]
     fn copy_slugs_are_not_reserved() {
         for (slug, _) in crate::routes::storefront::landing::RESERVED {
-            assert!(!RESERVED_PAGE_SLUGS.contains(slug), "{slug}");
+            assert!(!reserved_page_slug(slug), "{slug}");
         }
-        for slug in ["admin", "cart", "checkout", "client", "auth", "kb", "blog"] {
-            assert!(RESERVED_PAGE_SLUGS.contains(&slug), "{slug}");
+        for slug in ["admin", "cart", "checkout", "client", "auth", "assets"] {
+            assert!(reserved_page_slug(slug), "{slug}");
         }
     }
 

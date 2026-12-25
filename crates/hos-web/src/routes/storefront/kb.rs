@@ -71,6 +71,7 @@ struct IndexPage {
     categories: Vec<CategoryCard>,
     popular: Vec<ArticleLink>,
     faqs: Vec<(String, String)>,
+    blocks: Vec<Block>,
 }
 crate::page!(IndexPage);
 
@@ -135,21 +136,27 @@ pub(super) async fn index(
         .iter()
         .map(|a| (a.title.clone(), markdown::render(&a.body)))
         .collect();
+    // Editable copy below the listing: the published CMS page `kb`.
+    let copy = super::landing::load(&state, &tenant, &ctx, "kb").await?;
+    let copy_blocks = copy
+        .as_ref()
+        .map(super::landing::Landing::body)
+        .unwrap_or_default();
+    modified.extend(copy.as_ref().map(|c| c.page.updated_at));
     let mut page = SeoPage::new(ctx.t("storefront.kb.title"), "/kb")
         .description(ctx.t("storefront.kb.lead"))
         .kind(WebPageKind::CollectionPage)
         .modified(modified);
-    if !faq_rows.is_empty() {
-        page = page.node(&hos_seo::jsonld::FaqPage {
-            id: Some(format!("{}{}#faq", ctx.origin, ctx.url("/kb"))),
-            url: Some(format!("{}{}", ctx.origin, ctx.url("/kb"))),
-            entries: faq_rows
-                .iter()
-                .map(|a| {
-                    hos_seo::jsonld::FaqEntry::new(a.title.clone(), markdown::plain_text(&a.body))
-                })
-                .collect(),
-        });
+    // One FAQ node: the FAQ entries and the copy's visible `:::faq` blocks.
+    let mut faq_entries: Vec<(String, String)> = faq_rows
+        .iter()
+        .map(|a| (a.title.clone(), markdown::plain_text(&a.body)))
+        .collect();
+    faq_entries.extend(blocks::faq_entries(&copy_blocks));
+    if let Some(faq) =
+        super::catalog::faq_node(&format!("{}{}", ctx.origin, ctx.url("/kb")), faq_entries)
+    {
+        page = page.node(&faq);
     }
     seo::apply(&mut ctx, page).await?;
     render(&IndexPage {
@@ -157,6 +164,7 @@ pub(super) async fn index(
         categories,
         popular,
         faqs,
+        blocks: copy_blocks,
     })
 }
 

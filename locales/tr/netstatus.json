@@ -103,7 +103,7 @@
   },
   "public": {
     "title": "Hizmet durumu",
-    "lead": "Altyapımızın anlık durumu, süren kesintiler ve planlı bakımlar.",
+    "lead": "Altyapımızın anlık durumu, süren kesintiler ve planlı bakımlar bu sayfada yayımlanır; son 14 günün olay geçmişi de burada yer alır.",
     "description": "Hizmetlerin anlık çalışma durumu, süren kesintiler, planlı bakım çalışmaları ve son 14 günün olay geçmişi tek bir sayfada.",
     "level": {
       "ok": "Tüm sistemler çalışıyor",

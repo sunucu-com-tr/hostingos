@@ -10,6 +10,7 @@
 //! | `contact` | `/contact` — next to the form |
 //! | `status`, `durum` | `/status` — below the live network status |
 //! | `whois` | `/whois` — title, lead and blocks below the lookup form |
+//! | `kb`, `blog`, `announcements` | the listing — blocks below the list (first page) |
 //! | `<group slug>` | `/<group slug>` — title, intro and blocks of the category landing |
 //!
 //! [`RESERVED`] slugs never render on their own: `/{slug}` redirects to the
@@ -37,6 +38,10 @@ pub const RESERVED: &[(&str, &str)] = &[
     ("durum", "/status"),
     // Copy of the RDAP lookup (`/whois`, see `super::domains::whois`).
     ("whois", "/whois"),
+    // Copy below the listings (`super::kb::index`, `super::blog`).
+    ("kb", "/kb"),
+    ("blog", "/blog"),
+    ("announcements", "/announcements"),
 ];
 
 /// Route of a reserved slug.
