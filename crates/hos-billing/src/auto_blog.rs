@@ -494,7 +494,10 @@ impl Billing {
             "Rules",
             "Never state prices, discounts, guarantees or technical figures about the company \
              that are not listed here; link to the service page instead. Close with a short \
-             frequently asked questions section.",
+             frequently asked questions section. Write the excerpt as one full sentence of 16 \
+             to 30 words. Define the two main terms in a sentence each, shaped as \"X is a \
+             ...\" (in Turkish \"X, ... bir ...dir.\"), and give at least three concrete \
+             facts with a number, a unit or a year.",
         ));
         let brief = BlogBrief {
             topic,
