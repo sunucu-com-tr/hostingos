@@ -35,7 +35,7 @@ use crate::checkout::billing_snapshot;
 use crate::jobs::{self, JobKind, PollVmTaskPayload, ServicePayload, VmTaskPurpose};
 use crate::notify::StaffText;
 use crate::pricing::{self, Proration, QuoteItem, QuoteRequest};
-use crate::provisioning::{RunContext, module_settings};
+use crate::provisioning::{RunContext, guest_username, module_settings};
 use crate::secrets;
 use crate::settings::BillingSettings;
 use crate::{Billing, BillingResult};
@@ -1786,6 +1786,7 @@ impl Billing {
                     &secrets::service_password_aad(tenant_id, service_id),
                 )?),
                 external_id: replaced.then(|| res.vm.id.clone()),
+                username: guest_username(&res.extra),
                 ..Default::default()
             },
         )

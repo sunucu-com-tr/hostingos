@@ -950,13 +950,14 @@ impl VmwareProvider {
     }
 
     /// Hardware, network, disk and guest customization of a powered-off VM.
+    /// Returns whether the guest is Windows.
     async fn configure(
         &self,
         vm: &str,
         spec: &VmSpec,
         cloned: bool,
         warnings: &mut Vec<String>,
-    ) -> Result<(), IntegrationError> {
+    ) -> Result<bool, IntegrationError> {
         if cloned {
             self.rest(
                 Method::PATCH,
@@ -1028,8 +1029,15 @@ impl VmwareProvider {
                 ));
             }
         }
+        // cloud-init and Linux prep do nothing in a Windows guest: one
+        // integration can offer templates of both.
+        let windows = is_windows(&info);
+        let mode = match self.settings.customization {
+            Customization::CloudInit | Customization::Linux if windows => Customization::Windows,
+            mode => mode,
+        };
         let custom = customization_spec(
-            self.settings.customization,
+            mode,
             &GuestSettings {
                 name: &spec.name,
                 hostname: if spec.hostname.trim().is_empty() {
@@ -1054,7 +1062,7 @@ impl VmwareProvider {
             )
             .await?;
         }
-        Ok(())
+        Ok(windows)
     }
 
     async fn delete_quietly(&self, vm: &str) {
@@ -1081,17 +1089,20 @@ impl VmwareProvider {
         let (vm, cloned) = self.deploy(spec, name).await?;
         let mut warnings = Vec::new();
         let configured = async {
-            self.configure(&vm, spec, cloned, &mut warnings).await?;
+            let windows = self.configure(&vm, spec, cloned, &mut warnings).await?;
             if spec.start_after_create {
                 self.power_op(&vm, false, "start").await?;
             }
-            Ok::<_, IntegrationError>(())
+            Ok::<_, IntegrationError>(windows)
         }
         .await;
-        if let Err(err) = configured {
-            self.delete_quietly(&vm).await;
-            return Err(err);
-        }
+        let windows = match configured {
+            Ok(windows) => windows,
+            Err(err) => {
+                self.delete_quietly(&vm).await;
+                return Err(err);
+            }
+        };
         let (ipv4, ipv6) = static_ips(spec);
         Ok(VmProvisioned {
             vm: VmRef::new(vm.clone()),
@@ -1099,7 +1110,11 @@ impl VmwareProvider {
             root_password: None,
             ipv4,
             ipv6,
-            extra: json!({"moref": vm, "warnings": warnings}),
+            extra: json!({
+                "moref": vm,
+                "warnings": warnings,
+                "guest_family": if windows { "windows" } else { "linux" },
+            }),
         })
     }
 
@@ -1170,6 +1185,12 @@ fn backing_type(network: &str) -> &'static str {
     } else {
         "OPAQUE_NETWORK"
     }
+}
+
+/// Guest OS family from the VM's `guest_OS` (`WINDOWS_9_SERVER_64`, ...).
+fn is_windows(info: &Value) -> bool {
+    info.str_at("guest_OS")
+        .is_some_and(|os| os.starts_with("WIN"))
 }
 
 fn first_disk_bytes(info: &Value) -> u64 {
@@ -2049,6 +2070,14 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
+    }
+
+    #[test]
+    fn windows_guests_are_recognised() {
+        assert!(is_windows(&json!({"guest_OS": "WINDOWS_9_SERVER_64"})));
+        assert!(is_windows(&json!({"guest_OS": "WINDOWS_SERVER_2019"})));
+        assert!(!is_windows(&json!({"guest_OS": "UBUNTU_64"})));
+        assert!(!is_windows(&json!({})));
     }
 
     #[test]

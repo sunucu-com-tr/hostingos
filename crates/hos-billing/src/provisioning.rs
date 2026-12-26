@@ -199,6 +199,16 @@ pub(crate) async fn check_option_templates(
     Ok(())
 }
 
+/// Login name for the guest a driver reports it created (`guest_family` in
+/// its extra data); `None` when it does not say.
+pub(crate) fn guest_username(extra: &Value) -> Option<String> {
+    match extra.get("guest_family").and_then(Value::as_str)? {
+        "windows" => Some("Administrator".to_owned()),
+        "linux" => Some("root".to_owned()),
+        _ => None,
+    }
+}
+
 fn setting_u64(m: &Map<String, Value>, keys: &[&str]) -> Option<u64> {
     keys.iter().find_map(|k| match m.get(*k) {
         Some(Value::Number(n)) => n.as_u64(),
@@ -1348,6 +1358,7 @@ impl Billing {
         let update = ProvisioningUpdate {
             integration_id: Some(integration_id),
             external_id: Some(provisioned.vm.id.clone()),
+            username: guest_username(&provisioned.extra),
             server_hostname: provisioned.vm.node.clone(),
             dedicated_ip: primary,
             assigned_ips: Some(assigned),
