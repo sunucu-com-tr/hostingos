@@ -8,7 +8,7 @@ use hos_core::IntegrationError;
 use hos_core::integrations::VirtProvider;
 use hos_core::integrations::virt::{
     ConsoleTransport, ConsoleUpstream, FirewallDirection, FirewallProtocol, FirewallRule,
-    FirewallState, MetricsRange, PasswordResetRequest, VmRef,
+    FirewallState, MetricsRange, PasswordResetRequest, VirtFeatures, VmRef,
 };
 use hos_core::secret::SecretString;
 use hos_virt::console::{self, ConnectOptions};
@@ -764,7 +764,7 @@ async fn virtualizor_console_bandwidth_and_unsupported() {
 }
 
 #[tokio::test]
-async fn vmware_extended_operations_are_unsupported() {
+async fn vmware_supports_only_the_console_relay() {
     let p = hos_virt::build_with_policy(
         "vmware",
         &json!({"api_url": "https://vc.example.com", "username": "a@vsphere.local"}),
@@ -772,10 +772,16 @@ async fn vmware_extended_operations_are_unsupported() {
         OutboundPolicy::Unrestricted,
     )
     .unwrap();
-    assert_eq!(p.features(), Default::default());
+    // The upstream itself is covered with a mock vCenter in `vmware.rs`.
+    assert_eq!(
+        p.features(),
+        VirtFeatures {
+            console_relay: true,
+            ..Default::default()
+        }
+    );
     let vm = VmRef::new("vm-1");
     for err in [
-        p.console_upstream(&vm).await.unwrap_err(),
         p.list_backups(&vm).await.unwrap_err(),
         p.firewall(&vm).await.unwrap_err(),
         p.metrics_history(&vm, MetricsRange::Day).await.unwrap_err(),
