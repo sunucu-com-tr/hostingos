@@ -1364,7 +1364,7 @@ impl Billing {
                 external_id: provisioned.vm.id.clone(),
                 name: name.clone(),
                 hostname: Some(hostname),
-                os_template: Some(template),
+                os_template: Some(template.to_owned()),
                 cpu_cores: i32::try_from(spec.cpu_cores).ok(),
                 memory_mb: i32::try_from(spec.memory_mb).ok(),
                 disk_gb: i32::try_from(spec.disk_gb).ok(),
