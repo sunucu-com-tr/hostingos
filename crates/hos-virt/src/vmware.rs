@@ -1049,6 +1049,11 @@ impl VmwareProvider {
                 ssh_keys: &spec.ssh_keys,
                 user_data: spec.cloud_init_user_data.as_deref(),
                 network: &spec.network,
+                mac: spec.network.mac_address.as_deref().or_else(|| {
+                    first_nic
+                        .as_ref()
+                        .and_then(|nic| info.get("nics")?.get(nic)?.str_at("mac_address"))
+                }),
                 extra: &spec.extra,
             },
             warnings,
@@ -1246,6 +1251,8 @@ struct GuestSettings<'a> {
     ssh_keys: &'a [String],
     user_data: Option<&'a str>,
     network: &'a NetworkSpec,
+    /// MAC address of the first NIC.
+    mac: Option<&'a str>,
     extra: &'a Value,
 }
 
@@ -1277,9 +1284,17 @@ fn ipv6_settings(net: &NetworkSpec) -> Option<Value> {
 }
 
 /// cloud-init `network` (v2) metadata for the VMware datasource.
-fn cloudinit_network(net: &NetworkSpec) -> Value {
+fn cloudinit_network(net: &NetworkSpec, mac: Option<&str>) -> Value {
     let mut eth = Map::new();
-    eth.insert("match".into(), json!({"name": "e*"}));
+    // By MAC address where it is known: the NetworkManager renderer (RHEL
+    // family) does not resolve name globs and would leave the NIC unset.
+    eth.insert(
+        "match".into(),
+        match mac.map(str::trim).filter(|m| !m.is_empty()) {
+            Some(mac) => json!({"macaddress": mac.to_ascii_lowercase()}),
+            None => json!({"name": "e*"}),
+        },
+    );
     let mut addresses = Vec::new();
     let mut routes = Vec::new();
     match &net.ipv4 {
@@ -1357,7 +1372,7 @@ fn customization_spec(
             let metadata = json!({
                 "instance-id": format!("{}-{}", g.name, Utc::now().timestamp()),
                 "local-hostname": host,
-                "network": cloudinit_network(g.network),
+                "network": cloudinit_network(g.network, g.mac),
             });
             let mut cloud = json!({"metadata": metadata.to_string()});
             if let Some(userdata) = (CloudConfig {
@@ -2005,6 +2020,7 @@ mod tests {
             ssh_keys: &[],
             user_data: None,
             network: &n,
+            mac: Some("00:50:56:AA:BB:CC"),
             extra: &Value::Null,
         };
         let spec = customization_spec(Customization::CloudInit, &g, &mut warnings)
@@ -2044,6 +2060,7 @@ mod tests {
             ssh_keys: &[],
             user_data: None,
             network: &n,
+            mac: Some("00:50:56:AA:BB:CC"),
             extra: &Value::Null,
         };
         let linux = customization_spec(Customization::Linux, &g, &mut warnings)
@@ -2070,6 +2087,19 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
+    }
+
+    #[test]
+    fn cloudinit_nic_is_matched_by_mac_address() {
+        let n = net();
+        let find = |v: Value| v.to_string();
+        let by_mac = find(cloudinit_network(&n, Some("00:50:56:AA:BB:CC")));
+        assert!(
+            by_mac.contains(r#""match":{"macaddress":"00:50:56:aa:bb:cc"}"#),
+            "{by_mac}"
+        );
+        let by_name = find(cloudinit_network(&n, None));
+        assert!(by_name.contains(r#""match":{"name":"e*"}"#), "{by_name}");
     }
 
     #[test]
