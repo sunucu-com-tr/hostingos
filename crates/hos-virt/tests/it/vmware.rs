@@ -239,6 +239,101 @@ async fn library_deploy_full_sequence() {
     );
 }
 
+/// vCenter 7.0 (no VI/JSON): the disk size goes into the deployment, and a
+/// reinstall deploys a new VM that keeps the size, address and placement.
+#[tokio::test]
+async fn reinstall_on_vcenter_7_redeploys_with_disk_and_address() {
+    const GIB: u64 = 1024 * 1024 * 1024;
+    let server = MockServer::start().await;
+    mount_login(&server, "sess-1").await;
+    Mock::given(method("GET"))
+        .and(path("/api/content/library/item/lib-item-1"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": "lib-item-1", "type": "vm-template", "library_id": "lib-1", "name": "ubuntu"
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api/vcenter/vm-template/library-items/lib-item-1"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "disks": {"2000": {"capacity": 10 * GIB}}
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    for vm in ["vm-1", "vm-2"] {
+        Mock::given(method("GET"))
+            .and(path(format!("/api/vcenter/vm/{vm}")))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(vm_info("POWERED_OFF", 25 * GIB)),
+            )
+            .mount(&server)
+            .await;
+    }
+    Mock::given(method("POST"))
+        .and(path("/api/vcenter/vm/vm-1/power"))
+        .respond_with(ResponseTemplate::new(204))
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/api/vcenter/vm/vm-1"))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api/vcenter/vm-template/library-items/lib-item-1"))
+        .and(query_param("action", "deploy"))
+        .and(body_partial_json(json!({
+            "placement": {"host": "host-86"},
+            "disk_storage": {"datastore": "datastore-77"},
+            "hardware_customization": {"disks_to_update": {"2000": {"capacity": 25 * GIB}}}
+        })))
+        .respond_with(json_string("vm-2"))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("PATCH"))
+        .and(path("/api/vcenter/vm/vm-2/hardware/ethernet/4000"))
+        .respond_with(ResponseTemplate::new(204))
+        .mount(&server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/api/vcenter/vm/vm-2/guest/customization"))
+        .and(body_string_contains("10.213.77.10/24"))
+        .and(body_string_contains("10.213.77.1"))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api/vcenter/vm/vm-2/power"))
+        .and(query_param("action", "start"))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let network = NetworkSpec {
+        ipv4: Some(IpConfig::Static(hos_core::integrations::virt::StaticIp {
+            address: "10.213.77.10".parse().unwrap(),
+            prefix_len: 24,
+            gateway: Some("10.213.77.1".parse().unwrap()),
+        })),
+        ..NetworkSpec::default()
+    };
+    let mut request = reinstall_from("lib-item-1");
+    request.hostname = Some("web42.example.com".into());
+    request.root_password = Some(SecretString::from("Root-Pass-123"));
+    request.extra = json!({"network": network, "node": "host-86", "datastore": "datastore-77"});
+    let out = provider(&server, json!({}))
+        .reinstall(&VmRef::new("vm-1"), &request)
+        .await
+        .unwrap();
+    assert_eq!(out.vm, VmRef::new("vm-2"));
+    assert_eq!(out.extra["warnings"], json!([]));
+}
+
 #[tokio::test]
 async fn clone_failure_cleans_up_the_vm() {
     let server = MockServer::start().await;

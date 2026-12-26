@@ -925,6 +925,28 @@ pub async fn set_vm_status(
     Ok(res.rows_affected() == 1)
 }
 
+/// Points a VM record at the machine that replaced it (a reinstall that
+/// deploys a new VM changes the provider's id).
+pub async fn set_vm_external_id(
+    db: impl PgExecutor<'_>,
+    tenant_id: TenantId,
+    id: VmId,
+    node: Option<&str>,
+    external_id: &str,
+) -> DbResult<bool> {
+    let res = sqlx::query(
+        "update vms set external_id = $3, node = coalesce($4, node), last_synced_at = now(), updated_at = now()
+          where tenant_id = $1 and id = $2",
+    )
+    .bind(tenant_id)
+    .bind(id)
+    .bind(external_id)
+    .bind(node)
+    .execute(db)
+    .await?;
+    Ok(res.rows_affected() == 1)
+}
+
 /// Marks a VM deleted (provider object removed) and drops its stored
 /// credentials: the machine they opened is gone.
 pub async fn mark_vm_deleted(

@@ -1765,6 +1765,8 @@ impl VirtProvider for VmwareProvider {
                 .and_then(|m| m.u64_at("size_MiB"))
                 .unwrap_or(1024),
             disk_gb: first_disk_bytes(&info).div_ceil(GIB),
+            node: extra_str(&request.extra, "node").map(str::to_owned),
+            storage: extra_str(&request.extra, "datastore").map(str::to_owned),
             network,
             ssh_keys: request.ssh_keys.clone(),
             root_password: request.root_password.clone(),

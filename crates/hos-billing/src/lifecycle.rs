@@ -15,8 +15,8 @@ use hos_core::ids::{
 };
 use hos_core::integrations::panel::{AccountRef, SsoLogin, SsoTarget};
 use hos_core::integrations::virt::{
-    ConsoleAccess, PowerAction, SnapshotInfo, SnapshotRequest, TaskRef, VmRef, VmReinstall,
-    VmResize, VmStatus,
+    ConsoleAccess, IpConfig, NetworkSpec, PowerAction, SnapshotInfo, SnapshotRequest, StaticIp,
+    TaskRef, VmRef, VmReinstall, VmResize, VmStatus,
 };
 use hos_core::money::BillingCycle;
 use hos_core::secret::SecretString;
@@ -1636,6 +1636,79 @@ impl Billing {
         template: &str,
         ssh_keys: Vec<String>,
     ) -> BillingResult<()> {
+        // Some drivers delete the VM and deploy a new one within this call.
+        // It runs in its own task: a closed browser tab must not stop it
+        // between the two, or before the new VM's id is stored.
+        let this = self.clone();
+        let template = template.to_owned();
+        tokio::spawn(async move {
+            this.vm_reinstall_run(tenant_id, service_id, client_id, &template, ssh_keys)
+                .await
+        })
+        .await
+        .map_err(|e| CoreError::Internal(format!("VM reinstall task: {e}")))?
+    }
+
+    /// Settings a driver needs when it deploys a new VM instead of rebuilding
+    /// the existing one: the service's address and the product's placement.
+    async fn reinstall_extra(
+        &self,
+        tenant_id: TenantId,
+        svc: &ServiceRow,
+        settings: &serde_json::Map<String, Value>,
+    ) -> BillingResult<Value> {
+        let text = |key: &str| {
+            settings
+                .get(key)
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|v| !v.is_empty())
+                .map(str::to_owned)
+        };
+        let mut network = NetworkSpec {
+            bridge: text("bridge"),
+            ipv4: Some(IpConfig::Auto),
+            ..NetworkSpec::default()
+        };
+        if let Some(address) = svc.dedicated_ip {
+            let pools = services::ip_pool_usage(self.pool(), tenant_id).await?;
+            // The service's own integration first, as when it was created.
+            let pool = pools
+                .iter()
+                .filter(|p| p.pool.network.contains(&address))
+                .max_by_key(|p| p.pool.integration_id == svc.integration_id);
+            if let Some(p) = pool {
+                network.ipv4 = Some(IpConfig::Static(StaticIp {
+                    address,
+                    prefix_len: p.pool.network.prefix_len(),
+                    gateway: p.pool.gateway,
+                }));
+                network.dns_servers = p.pool.nameservers.clone();
+            }
+        }
+        let mut extra = json!({ "network": network });
+        if let Some(node) = text("node") {
+            extra["node"] = json!(node);
+        }
+        if let Some(storage) = text("storage") {
+            extra["datastore"] = json!(storage);
+        }
+        for key in ["vm_folder", "resource_pool", "cluster"] {
+            if let Some(v) = settings.get("extra").and_then(|e| e.get(key)) {
+                extra[key] = v.clone();
+            }
+        }
+        Ok(extra)
+    }
+
+    async fn vm_reinstall_run(
+        &self,
+        tenant_id: TenantId,
+        service_id: ServiceId,
+        client_id: Option<ClientId>,
+        template: &str,
+        ssh_keys: Vec<String>,
+    ) -> BillingResult<()> {
         let (svc, vm, virt) = self.vm_of(tenant_id, service_id, client_id).await?;
         if svc.status != ServiceStatus::Active {
             return Err(CoreError::Forbidden(format!(
@@ -1650,8 +1723,9 @@ impl Billing {
             Err(IntegrationError::Unsupported(_)) => Vec::new(),
             Err(e) => return Err(e.into()),
         };
-        let product_template = catalog::get_product(self.pool(), tenant_id, svc.product_id)
-            .await?
+        let product = catalog::get_product(self.pool(), tenant_id, svc.product_id).await?;
+        let product_template = product
+            .as_ref()
             .and_then(|p| configured_template(&p.module_config));
         let allowed = !template.is_empty()
             && (offered.iter().any(|t| t.id == template)
@@ -1661,6 +1735,11 @@ impl Billing {
                 "this OS template is not offered for the service",
             ));
         }
+        let settings = product
+            .as_ref()
+            .map(|p| module_settings(p, &svc))
+            .unwrap_or_default();
+        let extra = self.reinstall_extra(tenant_id, &svc, &settings).await?;
         let password = hos_panels::password::generate_password("virt");
         let res = match virt
             .reinstall(
@@ -1671,7 +1750,7 @@ impl Billing {
                     root_password: Some(password.clone()),
                     ssh_keys,
                     cloud_init_user_data: None,
-                    extra: Value::Null,
+                    extra,
                 },
             )
             .await
@@ -1683,6 +1762,18 @@ impl Billing {
                     .await);
             }
         };
+        // Stored first: every later action needs the id of the new VM.
+        let replaced = res.vm.id != vm.external_id;
+        if replaced {
+            services::set_vm_external_id(
+                self.pool(),
+                tenant_id,
+                vm.id,
+                res.vm.node.as_deref(),
+                &res.vm.id,
+            )
+            .await?;
+        }
         let pw = res.root_password.unwrap_or(password);
         services::update_provisioning(
             self.pool(),
@@ -1694,6 +1785,7 @@ impl Billing {
                     pw.expose_str(),
                     &secrets::service_password_aad(tenant_id, service_id),
                 )?),
+                external_id: replaced.then(|| res.vm.id.clone()),
                 ..Default::default()
             },
         )
