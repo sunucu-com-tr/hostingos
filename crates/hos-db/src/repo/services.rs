@@ -1076,6 +1076,37 @@ pub async fn assign_free_ip(
     .await?)
 }
 
+/// Assigns a given pool address to a service that already carries it (a
+/// provisioning run repeated after the first one failed and released it).
+/// `false`: another service holds the address.
+pub async fn claim_ip(
+    conn: &mut PgConnection,
+    tenant_id: TenantId,
+    address: IpAddr,
+    service_id: ServiceId,
+) -> DbResult<bool> {
+    sqlx::query(
+        "update ip_addresses set status = 'assigned', service_id = $3, assigned_at = now(), updated_at = now()
+          where tenant_id = $1 and address = $2 and status = 'free'",
+    )
+    .bind(tenant_id)
+    .bind(address)
+    .bind(service_id)
+    .execute(&mut *conn)
+    .await?;
+    let taken: bool = sqlx::query_scalar(
+        "select exists (select 1 from ip_addresses
+                         where tenant_id = $1 and address = $2 and status = 'assigned'
+                           and service_id is distinct from $3)",
+    )
+    .bind(tenant_id)
+    .bind(address)
+    .bind(service_id)
+    .fetch_one(&mut *conn)
+    .await?;
+    Ok(!taken)
+}
+
 /// Frees every address held by a service.
 pub async fn release_service_ips(
     db: impl PgExecutor<'_>,

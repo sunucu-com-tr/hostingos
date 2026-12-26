@@ -672,3 +672,52 @@ async fn reused_provider_ids_never_move_a_vm_record() {
     assert_eq!(vm_of(other).await.id, other_vm.id);
     env.cleanup().await;
 }
+
+/// A failed run releases the address but the service keeps it: a repeated run
+/// must take it back, and must not use it once another service holds it.
+#[tokio::test]
+async fn released_address_is_claimed_again_or_refused() {
+    let Some(env) = Env::new().await else { return };
+    let gw = env.gateway().await;
+    let virt = env.virt(false).await;
+    env.ip_pool(virt).await;
+    let (_, first) = vps(&env, gw, virt, "First", json!({})).await;
+    let (_, second) = vps(&env, gw, virt, "Second", json!({})).await;
+    let mut conn = env.pool.acquire().await.unwrap();
+    let ip: std::net::IpAddr =
+        sqlx::query_scalar("select dedicated_ip from services where id = $1")
+            .bind(first)
+            .fetch_one(&mut *conn)
+            .await
+            .unwrap();
+
+    services::release_service_ips(&mut *conn, env.tenant, first)
+        .await
+        .unwrap();
+    assert!(
+        services::claim_ip(&mut conn, env.tenant, ip, first)
+            .await
+            .unwrap()
+    );
+    // Repeating it is harmless; another service is refused.
+    assert!(
+        services::claim_ip(&mut conn, env.tenant, ip, first)
+            .await
+            .unwrap()
+    );
+    assert!(
+        !services::claim_ip(&mut conn, env.tenant, ip, second)
+            .await
+            .unwrap()
+    );
+    let holder: Option<ServiceId> = sqlx::query_scalar(
+        "select service_id from ip_addresses
+          where tenant_id = $1 and address = $2 and status = 'assigned'",
+    )
+    .bind(env.tenant)
+    .bind(ip)
+    .fetch_one(&mut *conn)
+    .await
+    .unwrap();
+    assert_eq!(holder, Some(first));
+}

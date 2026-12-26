@@ -1110,6 +1110,9 @@ impl Billing {
         };
         if let Some(ip) = svc.dedicated_ip
             && let Some(found) = to_static(ip)
+            // A failed run released it: take it back, or pick another one
+            // when it went to a different service meanwhile.
+            && services::claim_ip(&mut *conn, tenant_id, ip, svc.id).await?
         {
             return Ok(Some(found));
         }
@@ -1371,7 +1374,6 @@ impl Billing {
                 _ => None,
             },
             module_data: Some(json!({"vm_id": vm_row.id, "vm_task": provisioned.task})),
-            ..Default::default()
         };
         match provisioned.task {
             Some(task) => {
