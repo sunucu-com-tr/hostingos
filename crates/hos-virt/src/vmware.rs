@@ -44,9 +44,10 @@ use futures::future::join_all;
 use hos_core::IntegrationError;
 use hos_core::domain::IntegrationCategory;
 use hos_core::integrations::virt::{
-    ConsoleAccess, ConsoleKind, IpConfig, NetworkSpec, NodeInfo, PowerAction, SnapshotCreated,
-    SnapshotInfo, SnapshotRequest, TaskRef, TemplateInfo, VirtCapabilities, VmInfo, VmMetrics,
-    VmProvisioned, VmRef, VmReinstall, VmResize, VmSpec, VmStatus,
+    ConsoleAccess, ConsoleKind, ConsoleTransport, ConsoleUpstream, IpConfig, NetworkSpec, NodeInfo,
+    PowerAction, SnapshotCreated, SnapshotInfo, SnapshotRequest, TaskRef, TemplateInfo,
+    VirtCapabilities, VirtFeatures, VmInfo, VmMetrics, VmProvisioned, VmRef, VmReinstall, VmResize,
+    VmSpec, VmStatus,
 };
 use hos_core::integrations::{
     ConnectionInfo, FieldReader, FieldSpec, IntegrationDescriptor, SelectOption, VirtProvider,
@@ -190,6 +191,8 @@ struct Settings {
     deploy_timeout: Duration,
     task_timeout: Duration,
     task_poll: Duration,
+    /// `skip_tls_verify` (the console relay applies the same rule).
+    accept_invalid_certs: bool,
 }
 
 /// VMware vCenter provider. Build with [`VmwareProvider::from_config`] or [`crate::build`].
@@ -267,6 +270,7 @@ impl VmwareProvider {
             ),
             task_timeout: Duration::from_secs(cfg.u64_or("task_timeout_secs", 900)?.max(5)),
             task_poll: Duration::from_millis(cfg.u64_or("task_poll_ms", 2000)?.max(5)),
+            accept_invalid_certs: cfg.bool_or("skip_tls_verify", false)?,
         };
         if let Some(rel) = &settings.vijson_release
             && !rel.chars().all(|c| c.is_ascii_digit() || c == '.')
@@ -1943,7 +1947,31 @@ impl VirtProvider for VmwareProvider {
             password: None,
             port: None,
             expires_at: None,
-            extra: json!({"note": "WebMKS ticket URI (one-time, short-lived); open it with the VMware HTML console SDK."}),
+            extra: json!({"note": "WebMKS ticket URI (one-time, short-lived); open it with the VMware HTML console SDK or any noVNC client."}),
+        })
+    }
+
+    fn features(&self) -> VirtFeatures {
+        VirtFeatures {
+            console_relay: !self.settings.esxi,
+            ..VirtFeatures::default()
+        }
+    }
+
+    /// The WebMKS ticket is a websocket on the ESXi host that speaks plain
+    /// RFB 3.8 with security type "None" (the ticket in the path is the
+    /// authentication), so the relay needs nothing from VMware's SDK. The
+    /// HostingOS server must reach the hosts on port 443.
+    async fn console_upstream(&self, vm: &VmRef) -> Result<ConsoleUpstream, IntegrationError> {
+        let access = self.console(vm).await?;
+        Ok(ConsoleUpstream {
+            transport: ConsoleTransport::WebSocket,
+            url: access.url,
+            headers: Vec::new(),
+            subprotocols: vec!["binary".into()],
+            accept_invalid_certs: self.settings.accept_invalid_certs,
+            vnc_password: None,
+            expires_at: None,
         })
     }
 

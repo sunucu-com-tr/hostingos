@@ -3,7 +3,8 @@
 use hos_core::IntegrationError;
 use hos_core::integrations::VirtProvider;
 use hos_core::integrations::virt::{
-    ConsoleKind, IpConfig, NetworkSpec, PowerAction, SnapshotRequest, VmRef, VmSpec,
+    ConsoleKind, ConsoleTransport, IpConfig, NetworkSpec, PowerAction, SnapshotRequest, VmRef,
+    VmSpec,
 };
 use hos_core::secret::SecretString;
 use hos_virt::{OutboundPolicy, VmwareProvider};
@@ -530,6 +531,14 @@ async fn power_console_and_expired_session() {
     let console = p.console(&vm).await.unwrap();
     assert_eq!(console.kind, ConsoleKind::WebMks);
     assert_eq!(console.url, "wss://esx01.example.com:443/ticket/0123abcd");
+
+    // The same ticket as a relay upstream: the browser never sees it.
+    assert!(p.features().console_relay);
+    let up = p.console_upstream(&vm).await.unwrap();
+    assert_eq!(up.transport, ConsoleTransport::WebSocket);
+    assert_eq!(up.url, "wss://esx01.example.com:443/ticket/0123abcd");
+    assert_eq!(up.subprotocols, ["binary"]);
+    assert!(up.vnc_password.is_none());
 
     // Without VI/JSON there is no snapshot API.
     assert!(matches!(
