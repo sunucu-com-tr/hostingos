@@ -504,6 +504,8 @@ pub fn suggested_timeout(kind: &str) -> Duration {
         | "sync_search_console"
         | "database_backup"
         | "auto_blog"
+        // cloning a template is one long call to the hypervisor
+        | "provision_service"
         | "cleanup" => Duration::from_secs(1800),
         _ => Duration::from_secs(300),
     }

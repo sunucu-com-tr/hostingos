@@ -898,6 +898,36 @@ impl VmwareProvider {
                 "memory_update": {"memory": spec.memory_mb},
             },
         });
+        // Without VI/JSON (vCenter 7.0) a disk cannot be grown afterwards, so
+        // the size is asked for at deployment. A template that cannot be read
+        // leaves the disk as it is; `configure` then reports the size kept.
+        if self.settings.vijson_release.is_none() {
+            let wanted = spec.disk_gb.saturating_mul(GIB);
+            let info = self
+                .rest(
+                    Method::GET,
+                    &["vcenter", "vm-template", "library-items", template],
+                    &[],
+                    None,
+                )
+                .await
+                .ok();
+            let first = info
+                .as_ref()
+                .and_then(|i| i.get("disks"))
+                .and_then(Value::as_object)
+                .and_then(|d| {
+                    d.iter()
+                        .min_by_key(|(k, _)| k.parse::<u64>().unwrap_or(u64::MAX))
+                });
+            if let Some((key, disk)) = first
+                && disk.u64_at("capacity").is_some_and(|c| wanted > c)
+            {
+                let mut update = Map::new();
+                update.insert(key.clone(), json!({"capacity": wanted}));
+                body["hardware_customization"]["disks_to_update"] = Value::Object(update);
+            }
+        }
         if let Some(ds) = datastore {
             body["disk_storage"] = json!({"datastore": ds});
             body["vm_home_storage"] = json!({"datastore": ds});
