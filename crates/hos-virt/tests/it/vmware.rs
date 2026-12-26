@@ -875,3 +875,52 @@ fn vcenter_url_is_checked_against_the_outbound_policy() {
         Err(IntegrationError::Config(_))
     ));
 }
+
+#[tokio::test]
+async fn a_licensed_windows_order_needs_a_stored_key() {
+    let server = MockServer::start().await;
+    mount_login(&server, "sess-1").await;
+    Mock::given(method("GET"))
+        .and(path("/api/content/library/item/win-item"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": "win-item", "type": "vm-template", "library_id": "lib-1", "name": "windows-2025"
+        })))
+        .mount(&server)
+        .await;
+    let spec = VmSpec {
+        name: "svc-1".into(),
+        hostname: "win1.example.com".into(),
+        template: "win-item".into(),
+        cpu_cores: 2,
+        memory_mb: 4096,
+        disk_gb: 60,
+        extra: json!({"windows_license": true}),
+        ..VmSpec::default()
+    };
+    // Only another release has a key: refused before anything is deployed.
+    let build = |secrets: Value| {
+        VmwareProvider::from_config_with_policy(
+            &json!({"api_url": server.uri(), "username": USER, "vm_folder": "group-v3"}),
+            &secrets,
+            OutboundPolicy::Unrestricted,
+        )
+    };
+    let p = build(json!({
+        "password": PASSWORD, "windows_key_2022": "aaaaa-bbbbb-ccccc-ddddd-eeeee"
+    }))
+    .unwrap();
+    let err = p.create_vm(&spec).await.unwrap_err();
+    assert!(matches!(err, IntegrationError::Config(_)), "{err}");
+    let requests = server.received_requests().await.unwrap();
+    assert!(
+        !requests
+            .iter()
+            .any(|r| r.url.path().contains("vm-template")),
+        "nothing may be deployed"
+    );
+    // A mistyped key is refused when the integration is saved or built.
+    assert!(matches!(
+        build(json!({"password": PASSWORD, "windows_key_2025": "not-a-key"})),
+        Err(IntegrationError::Config(_))
+    ));
+}

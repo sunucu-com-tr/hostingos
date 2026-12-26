@@ -90,6 +90,18 @@
     "customization": {
       "label": "Guest customization"
     },
+    "windows_key_2019": {
+      "label": "Windows Server 2019 license key",
+      "help": "Volume license key written into servers ordered with the license included. The Windows release is read from the template's name (e.g. windows-2022)."
+    },
+    "windows_key_2022": {
+      "label": "Windows Server 2022 license key",
+      "help": "Volume license key written into servers ordered with the license included. The Windows release is read from the template's name (e.g. windows-2022)."
+    },
+    "windows_key_2025": {
+      "label": "Windows Server 2025 license key",
+      "help": "Volume license key written into servers ordered with the license included. The Windows release is read from the template's name (e.g. windows-2022)."
+    },
     "vijson_release": {
       "label": "VI/JSON release",
       "help": "vCenter 8.0 U1+: enables snapshots, disk growth and live metrics."

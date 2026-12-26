@@ -143,6 +143,26 @@ fn setting_str(m: &Map<String, Value>, keys: &[&str]) -> Option<String> {
 /// `module_config` and the service's configurable options alike).
 pub(crate) const TEMPLATE_KEYS: [&str; 3] = ["template", "os", "os_template"];
 
+/// Ending of a template value that also sells the operating system's license
+/// (`<template>+license`, set by staff on a priced configurable option).
+const LICENSE_SUFFIX: &str = "+license";
+
+/// Splits a template setting into the hypervisor's template id and whether
+/// the license is included.
+pub(crate) fn split_license(template: &str) -> (&str, bool) {
+    match template.strip_suffix(LICENSE_SUFFIX) {
+        Some(id) => (id.trim_end(), true),
+        None => (template, false),
+    }
+}
+
+/// Whether the service's own settings (what was ordered and is paid for)
+/// include the operating system license. A template picked at reinstall is
+/// never a source.
+pub(crate) fn license_included(settings: &Map<String, Value>) -> bool {
+    setting_str(settings, &TEMPLATE_KEYS).is_some_and(|t| split_license(&t).1)
+}
+
 /// OS templates a client can get for `product`: the template staff set in
 /// its module settings, and the values of its choice-type configurable
 /// options that set a template key ([`TEMPLATE_KEYS`]). Quantity options are
@@ -1205,7 +1225,15 @@ impl Billing {
                 )));
             }
         }
+        let (template, licensed) = split_license(&template);
         let windows = template.to_ascii_lowercase().contains("win");
+        let mut extra = settings.get("extra").cloned().unwrap_or(Value::Null);
+        if licensed {
+            if !extra.is_object() {
+                extra = json!({});
+            }
+            extra["windows_license"] = json!(true);
+        }
 
         // 1. IP + root password, persisted before the call
         let Some((mut tx, cur)) = self
@@ -1266,7 +1294,7 @@ impl Billing {
             hostname: hostname.clone(),
             node: setting_str(&settings, &["node"]),
             location: setting_str(&settings, &["location"]),
-            template: template.clone(),
+            template: template.to_owned(),
             plan: setting_str(&settings, &["plan"]),
             cpu_cores: setting_u64(&settings, &["cpu_cores", "cpu", "vcpu"])
                 .and_then(|v| u32::try_from(v).ok())
@@ -1299,7 +1327,7 @@ impl Billing {
                 .unwrap_or_default(),
             start_after_create: true,
             tags: vec![format!("tenant-{tenant_id}"), format!("service-{}", svc.id)],
-            extra: settings.get("extra").cloned().unwrap_or(Value::Null),
+            extra,
             ..VmSpec::default()
         };
         let provisioned = match virt.create_vm(&spec).await {

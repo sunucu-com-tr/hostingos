@@ -721,3 +721,34 @@ async fn released_address_is_claimed_again_or_refused() {
     .unwrap();
     assert_eq!(holder, Some(first));
 }
+
+/// `<template>+license` sells the license; the hypervisor only gets the
+/// template's own id.
+#[tokio::test]
+async fn a_licensed_template_is_created_from_its_own_id() {
+    let Some(env) = Env::new().await else { return };
+    let gw = env.gateway().await;
+    let virt = env.virt(false).await;
+    env.ip_pool(virt).await;
+    let (client, svc) = vps(
+        &env,
+        gw,
+        virt,
+        "Licensed",
+        json!({"template": "debian-12+license"}),
+    )
+    .await;
+    // The marker is no template of its own: nobody can pick it at reinstall.
+    let err = env
+        .billing
+        .vm_reinstall(
+            env.tenant,
+            svc,
+            Some(client),
+            "ubuntu-24.04+license",
+            Vec::new(),
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(err, CoreError::Validation(_)), "{err}");
+}

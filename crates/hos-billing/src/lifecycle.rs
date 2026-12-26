@@ -35,7 +35,7 @@ use crate::checkout::billing_snapshot;
 use crate::jobs::{self, JobKind, PollVmTaskPayload, ServicePayload, VmTaskPurpose};
 use crate::notify::StaffText;
 use crate::pricing::{self, Proration, QuoteItem, QuoteRequest};
-use crate::provisioning::{RunContext, guest_username, module_settings};
+use crate::provisioning::{RunContext, guest_username, license_included, module_settings};
 use crate::secrets;
 use crate::settings::BillingSettings;
 use crate::{Billing, BillingResult};
@@ -1697,6 +1697,9 @@ impl Billing {
             if let Some(v) = settings.get("extra").and_then(|e| e.get(key)) {
                 extra[key] = v.clone();
             }
+        }
+        if license_included(settings) {
+            extra["windows_license"] = json!(true);
         }
         Ok(extra)
     }

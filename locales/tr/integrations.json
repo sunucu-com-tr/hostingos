@@ -90,6 +90,18 @@
     "customization": {
       "label": "Konuk özelleştirme"
     },
+    "windows_key_2019": {
+      "label": "Windows Server 2019 lisans anahtarı",
+      "help": "Lisans dahil sipariş edilen sunuculara kurulumda yazılan toplu lisans anahtarı. Windows sürümü şablonun adından anlaşılır (ör. windows-2022)."
+    },
+    "windows_key_2022": {
+      "label": "Windows Server 2022 lisans anahtarı",
+      "help": "Lisans dahil sipariş edilen sunuculara kurulumda yazılan toplu lisans anahtarı. Windows sürümü şablonun adından anlaşılır (ör. windows-2022)."
+    },
+    "windows_key_2025": {
+      "label": "Windows Server 2025 lisans anahtarı",
+      "help": "Lisans dahil sipariş edilen sunuculara kurulumda yazılan toplu lisans anahtarı. Windows sürümü şablonun adından anlaşılır (ör. windows-2022)."
+    },
     "vijson_release": {
       "label": "VI/JSON sürümü",
       "help": "vCenter 8.0 U1+: anlık görüntüleri, disk büyütmeyi ve canlı ölçümleri etkinleştirir."

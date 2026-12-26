@@ -32,6 +32,7 @@
 //!   refused before the old VM is touched.
 //!
 //! `VmSpec.extra` keys: `vm_folder`, `resource_pool`, `cluster`, `windows_product_key`,
+//! `windows_license` (true: the stored `windows_key_<release>` is used as product key),
 //! `windows_time_zone` (index, default 85), `time_zone` (Linux tz name).
 //! `VmReinstall.extra` keys: `network` (a `NetworkSpec` object to re-apply).
 
@@ -80,6 +81,12 @@ const MAX_DEPLOY_TIMEOUT_SECS: u64 = 3600;
 const ESXI_MESSAGE: &str = "standalone ESXi hosts do not expose the vSphere Automation REST API \
      (/api); HostingOS manages VMware through vCenter Server 7.0 U2 or later — add the host to \
      a vCenter and point the integration at the vCenter";
+
+/// Windows releases a license key can be stored for (`windows_key_<year>`).
+const WINDOWS_RELEASES: [&str; 3] = ["2019", "2022", "2025"];
+
+const WINDOWS_KEY_HELP: &str = "Volume license key written into servers ordered with the license \
+     included. The release is read from the template's name (e.g. windows-2022).";
 
 /// Admin-form descriptor.
 pub fn descriptor() -> IntegrationDescriptor {
@@ -167,6 +174,18 @@ pub fn descriptor() -> IntegrationDescriptor {
             FieldSpec::number("task_poll_ms", "Task poll interval (ms)").default_value(2000),
         )
         .secret_field(FieldSpec::password("password", "Password").required())
+        .secret_field(
+            FieldSpec::password("windows_key_2019", "Windows Server 2019 license key")
+                .help(WINDOWS_KEY_HELP),
+        )
+        .secret_field(
+            FieldSpec::password("windows_key_2022", "Windows Server 2022 license key")
+                .help(WINDOWS_KEY_HELP),
+        )
+        .secret_field(
+            FieldSpec::password("windows_key_2025", "Windows Server 2025 license key")
+                .help(WINDOWS_KEY_HELP),
+        )
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -201,6 +220,8 @@ pub struct VmwareProvider {
     base: url::Url,
     username: String,
     password: SecretString,
+    /// License key per Windows release.
+    windows_keys: Vec<(&'static str, SecretString)>,
     rest_session: Mutex<Option<SecretString>>,
     vim_session: Mutex<Option<SecretString>>,
     retry: RetryPolicy,
@@ -279,12 +300,25 @@ impl VmwareProvider {
                 "config.vijson_release must look like 8.0.2.0".into(),
             ));
         }
+        let mut windows_keys = Vec::new();
+        for release in WINDOWS_RELEASES {
+            if let Some(key) = sec.opt_secret(&format!("windows_key_{release}"))? {
+                let key = key.expose_str().trim().to_ascii_uppercase();
+                if !valid_product_key(&key) {
+                    return Err(IntegrationError::Config(format!(
+                        "windows_key_{release} must look like XXXXX-XXXXX-XXXXX-XXXXX-XXXXX"
+                    )));
+                }
+                windows_keys.push((release, SecretString::from(key)));
+            }
+        }
         let base = normalize_base(cfg.url("api_url")?, &[])?;
         Ok(Self {
             http: build_client(ClientOptions::from_config(&cfg, 60, policy)?, &base)?,
             base,
             username: cfg.str("username")?.to_owned(),
             password: sec.secret("password")?,
+            windows_keys,
             rest_session: Mutex::new(None),
             vim_session: Mutex::new(None),
             retry: RetryPolicy::standard(),
@@ -799,7 +833,7 @@ impl VmwareProvider {
     /// through VI/JSON). Any other VM is a customer's machine and cloning it
     /// would copy its disks, so it is refused — as are unknown ids, with the
     /// same message.
-    async fn verify_template(&self, template: &str) -> Result<(), IntegrationError> {
+    async fn verify_template(&self, template: &str) -> Result<String, IntegrationError> {
         let refused = || {
             IntegrationError::InvalidInput(format!("{template:?} is not an available VM template"))
         };
@@ -828,7 +862,15 @@ impl VmwareProvider {
                 .get("config")
                 .and_then(|c| c.bool_at("template"))
                 .unwrap_or(false);
-            return if is_template { Ok(()) } else { Err(refused()) };
+            return if is_template {
+                Ok(summary
+                    .get("config")
+                    .and_then(|c| c.str_at("name"))
+                    .unwrap_or_default()
+                    .to_owned())
+            } else {
+                Err(refused())
+            };
         }
         let item = match self
             .rest(
@@ -851,10 +893,33 @@ impl VmwareProvider {
             .as_deref()
             .is_none_or(|lib| item.str_at("library_id") == Some(lib));
         if item.str_at("type") == Some("vm-template") && library_ok {
-            Ok(())
+            Ok(item.str_at("name").unwrap_or_default().to_owned())
         } else {
             Err(refused())
         }
+    }
+
+    /// `extra` for a deployment of the template called `name`: with
+    /// `windows_license` the stored key of its Windows release is added.
+    /// Without a key nothing is deployed: the customer paid for a license.
+    fn licensed_extra(&self, extra: &Value, name: &str) -> Result<Value, IntegrationError> {
+        let mut extra = extra.clone();
+        let licensed = extra.bool_at("windows_license").unwrap_or(false);
+        // A service with a license can still be reinstalled with Linux.
+        if !licensed || !name.to_ascii_lowercase().contains("windows") {
+            return Ok(extra);
+        }
+        let key = self
+            .windows_keys
+            .iter()
+            .find(|(release, _)| name.contains(release))
+            .ok_or_else(|| {
+                IntegrationError::Config(format!(
+                    "the license is included but no Windows license key is stored for template {name:?}"
+                ))
+            })?;
+        extra["windows_product_key"] = json!(key.1.expose_str());
+        Ok(extra)
     }
 
     /// Creates the VM (powered off) and returns its MoRef.
@@ -1197,6 +1262,14 @@ fn backing_type(network: &str) -> &'static str {
 }
 
 /// Guest OS family from the VM's `guest_OS` (`WINDOWS_9_SERVER_64`, ...).
+/// `XXXXX-XXXXX-XXXXX-XXXXX-XXXXX`.
+fn valid_product_key(key: &str) -> bool {
+    key.split('-').count() == 5
+        && key
+            .split('-')
+            .all(|g| g.len() == 5 && g.chars().all(|c| c.is_ascii_alphanumeric()))
+}
+
 fn is_windows(info: &Value) -> bool {
     info.str_at("guest_OS")
         .is_some_and(|os| os.starts_with("WIN"))
@@ -1688,13 +1761,18 @@ impl VirtProvider for VmwareProvider {
         validate_spec(spec)?;
         // Same rule as reinstall: the source must be a VM template, never
         // another (customer's) VM whose disks a clone would copy.
-        self.verify_template(spec.template.trim()).await?;
+        let template = self.verify_template(spec.template.trim()).await?;
+        let spec = VmSpec {
+            extra: self.licensed_extra(&spec.extra, &template)?,
+            ..spec.clone()
+        };
         let secrets: Vec<&str> = spec
             .root_password
             .iter()
             .map(SecretString::expose_str)
+            .chain(extra_str(&spec.extra, "windows_product_key"))
             .collect();
-        self.provision(spec)
+        self.provision(&spec)
             .await
             .map_err(|e| redact_error(e, &secrets))
     }
@@ -1778,7 +1856,8 @@ impl VirtProvider for VmwareProvider {
             _ => NetworkSpec::default(),
         };
         // Before the VM is deleted: the source must be a template.
-        self.verify_template(request.template.trim()).await?;
+        let template = self.verify_template(request.template.trim()).await?;
+        let extra = self.licensed_extra(&request.extra, &template)?;
         let info = self.vm_info_raw(&vm.id).await?;
         let running = info.str_at("power_state") == Some("POWERED_ON");
         let hostname = match request.hostname.clone().filter(|h| !h.trim().is_empty()) {
@@ -1812,13 +1891,14 @@ impl VirtProvider for VmwareProvider {
             root_password: request.root_password.clone(),
             cloud_init_user_data: request.cloud_init_user_data.clone(),
             start_after_create: true,
-            extra: request.extra.clone(),
+            extra,
             ..VmSpec::default()
         };
         let secrets: Vec<&str> = request
             .root_password
             .iter()
             .map(SecretString::expose_str)
+            .chain(extra_str(&spec.extra, "windows_product_key"))
             .collect();
         self.power_op(&vm.id, false, "stop").await?;
         self.rest(Method::DELETE, &["vcenter", "vm", &vm.id], &[], None)
@@ -2021,6 +2101,37 @@ impl VirtProvider for VmwareProvider {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_license_key_follows_the_template_release() {
+        let p = VmwareProvider::from_config_with_policy(
+            &json!({"api_url": "https://vc.example.com", "username": "a"}),
+            &json!({
+                "password": "x",
+                "windows_key_2019": "AAAAA-AAAAA-AAAAA-AAAAA-AAAAA",
+                "windows_key_2022": " bbbbb-bbbbb-bbbbb-bbbbb-bbbbb ",
+            }),
+            OutboundPolicy::Unrestricted,
+        )
+        .unwrap();
+        let licensed = json!({"windows_license": true});
+        let key = |extra: &Value, name: &str| {
+            p.licensed_extra(extra, name)
+                .map(|e| extra_str(&e, "windows_product_key").map(str::to_owned))
+        };
+        assert_eq!(
+            key(&licensed, "windows-2022").unwrap().as_deref(),
+            Some("BBBBB-BBBBB-BBBBB-BBBBB-BBBBB")
+        );
+        assert_eq!(
+            key(&licensed, "windows-2019").unwrap().as_deref(),
+            Some("AAAAA-AAAAA-AAAAA-AAAAA-AAAAA")
+        );
+        assert!(key(&licensed, "windows-2025").is_err());
+        // Not paid for, or not Windows: no key.
+        assert_eq!(key(&Value::Null, "windows-2022").unwrap(), None);
+        assert_eq!(key(&licensed, "ubuntu-24.04").unwrap(), None);
+    }
     use hos_core::integrations::virt::StaticIp;
 
     fn net() -> NetworkSpec {
