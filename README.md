@@ -93,7 +93,8 @@ maintenance mode and system status under Server in the admin panel
 content and SEO (needs an Anthropic API key).
 
 **Security.** argon2id password hashes, CSRF protection, a strict Content
-Security Policy, TOTP two-factor authentication, OAuth sign-in (Google,
+Security Policy, TOTP two-factor authentication, sign-in codes for new
+devices (SMS or e-mail), OAuth sign-in (Google,
 GitHub), rate limits, encrypted integration credentials and a guard on the
 connections the server makes to integration endpoints
 ([docs/INSTALL.md](docs/INSTALL.md#4-outbound-connections-hos_outbound_policy)).
@@ -105,6 +106,7 @@ connections the server makes to integration endpoints
 | Virtualisation | Proxmox VE, VMware vSphere (through vCenter), Virtualizor, Hetzner Cloud |
 | Object storage | Ceph Object Gateway (S3) |
 | Reverse DNS | PowerDNS Authoritative Server |
+| SMS | Netgsm (sign-in codes) |
 | Domain registrars | ResellerClub, Namecheap, OpenProvider; RDAP lookups |
 | E-mail | SMTP, Resend, Postmark, Mailgun |
 | E-invoice (Turkey) | Nilvera, Paraşüt, Uyumsoft |

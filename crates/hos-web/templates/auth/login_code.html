@@ -1,0 +1,29 @@
+{% extends "layouts/auth.html" %}
+{% import "components/ui.html" as ui %}
+{% block card %}
+<header class="auth-card__head">
+  <span class="icon-tile">{{ icon("shield") }}</span>
+  <h1>{{ t("auth.login_code.title") }}</h1>
+  <p>{% if by_sms %}{{ tv("auth.login_code.lead_sms", "address", address) }}{% else %}{{ tv("auth.login_code.lead_email", "address", address) }}{% endif %}</p>
+</header>
+<form class="form" method="post" action="{{ url("/auth/2fa") }}" novalidate>
+  {% call ui::csrf() %}{% endcall %}
+  {% call ui::field("code", t("auth.two_factor.code"), "", error=errors.get("code"), hint=t("auth.login_code.hint"), required=true, autocomplete="one-time-code", inputmode="numeric", autofocus=true) %}{% endcall %}
+  {% call ui::checkbox("trust", t("auth.login_code.trust"), trust) %}{% endcall %}
+  <button type="submit" class="btn btn--primary btn--block btn--lg">{{ icon("shield") }}{{ t("auth.two_factor.verify") }}</button>
+</form>
+<form method="post" action="{{ url("/auth/2fa/resend") }}">
+  {% call ui::csrf() %}{% endcall %}
+  <button type="submit" class="btn btn--link" name="channel" value="{% if by_sms %}sms{% else %}email{% endif %}">{{ t("auth.login_code.resend") }}</button>
+  {%- if other %}
+  <button type="submit" class="btn btn--link" name="channel" value="{% if by_sms %}email{% else %}sms{% endif %}">{% if by_sms %}{{ t("auth.login_code.use_email") }}{% else %}{{ t("auth.login_code.use_sms") }}{% endif %}</button>
+  {%- endif %}
+</form>
+{%- if add_phone %}
+<p class="small muted">{{ t("auth.login_code.add_phone") }}</p>
+{%- endif %}
+<form method="post" action="{{ url("/auth/logout") }}">
+  {% call ui::csrf() %}{% endcall %}
+  <button type="submit" class="btn btn--link">{{ t("auth.two_factor.cancel") }}</button>
+</form>
+{% endblock %}

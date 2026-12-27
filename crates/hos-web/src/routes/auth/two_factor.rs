@@ -26,7 +26,7 @@ use http::header::SET_COOKIE;
 use serde::Deserialize;
 use serde_json::json;
 
-use super::landing;
+use super::{landing, login_code};
 use crate::error::{AppError, AppResult};
 use crate::extract::{ClientIp, CurrentUser, MaybeUser, UserAgent};
 use crate::flash::{self, SetFlash};
@@ -129,12 +129,23 @@ crate::page!(ChallengePage);
 pub(super) struct CodeForm {
     #[serde(default)]
     code: String,
+    /// "Do not ask again on this device" (sign-in code only).
+    trust: Option<String>,
 }
 
 /// `GET /auth/2fa`.
-pub(super) async fn challenge_form(user: MaybeUser, mut ctx: PageCtx) -> AppResult<Response> {
-    if !user.0.as_ref().is_some_and(|s| s.mfa_pending) {
+pub(super) async fn challenge_form(
+    State(state): State<AppState>,
+    tenant: Tenant,
+    user: MaybeUser,
+    mut ctx: PageCtx,
+) -> AppResult<Response> {
+    let Some(pending) = user.0.as_ref().filter(|s| s.mfa_pending) else {
         return Ok(Redirect::to(&ctx.home_url()).into_response());
+    };
+    if let Some(account) = pending.user.as_ref().filter(|u| !u.totp_enabled) {
+        let none = FormErrors::default();
+        return login_code::page(&state, &tenant, ctx, pending, account, true, none).await;
     }
     let title = ctx.t("auth.two_factor.title");
     ctx.set_title(title);
@@ -145,12 +156,14 @@ pub(super) async fn challenge_form(user: MaybeUser, mut ctx: PageCtx) -> AppResu
 }
 
 /// `POST /auth/2fa`.
+#[allow(clippy::too_many_arguments)]
 pub(super) async fn challenge_submit(
     State(state): State<AppState>,
     tenant: Tenant,
     ip: ClientIp,
     ua: UserAgent,
     user: MaybeUser,
+    headers: http::HeaderMap,
     mut ctx: PageCtx,
     Form(form): Form<CodeForm>,
 ) -> AppResult<Response> {
@@ -163,6 +176,13 @@ pub(super) async fn challenge_submit(
         &state.limits.two_factor,
         &format!("2fa-user:{}", account.id),
     )?;
+    if !account.totp_enabled {
+        let trust = login_code::trusted(form.trust.as_deref());
+        return login_code::verify(
+            &state, &tenant, ctx, ip, &ua, &headers, &pending, &account, &form.code, trust,
+        )
+        .await;
+    }
     let title = ctx.t("auth.two_factor.title");
     ctx.set_title(title);
     let row = identity::get_totp_secret(&state.pool, tenant.id, account.id)
@@ -180,14 +200,32 @@ pub(super) async fn challenge_submit(
             &ChallengePage { ctx, errors },
         );
     }
+    complete(&state, &tenant, &ctx, ip, &ua, &pending, &account).await
+}
+
+/// Replaces a half-authenticated session with a full one after its second
+/// step and sends the user on.
+pub(super) async fn complete(
+    state: &AppState,
+    tenant: &Tenant,
+    ctx: &PageCtx,
+    ip: ClientIp,
+    ua: &UserAgent,
+    pending: &session::SessionInfo,
+    account: &UserRow,
+) -> AppResult<Response> {
     // Rotate: a fresh, fully authenticated session replaces the pending one.
+    if !identity::delete_session(&state.pool, &pending.token_hash).await? {
+        // Completed by a parallel request with the same code.
+        return Ok(Redirect::to(&ctx.url("/auth/login")).into_response());
+    }
     let next = pending
         .data
         .get("next")
         .and_then(|v| v.as_str())
         .map(str::to_owned);
     let (_, cookie) = session::start_session(
-        &state,
+        state,
         StartSession {
             owner: SessionOwner::User {
                 tenant_id: tenant.id,
@@ -202,9 +240,8 @@ pub(super) async fn challenge_submit(
         },
     )
     .await?;
-    identity::delete_session(&state.pool, &pending.token_hash).await?;
     identity::record_login_success(&state.pool, tenant.id, account.id, Some(ip.0)).await?;
-    let target = landing(&ctx, &account, next.as_deref());
+    let target = landing(ctx, account, next.as_deref());
     Ok(([(SET_COOKIE, cookie)], Redirect::to(&target)).into_response())
 }
 

@@ -9,6 +9,7 @@
 //! | `GET/POST /auth/forgot`, `GET/POST /auth/reset?token=` | [`password`] |
 //! | `GET /auth/oauth/{google,github}` (+ `/callback`), `POST …/link` | [`oauth`] |
 //! | `GET/POST /auth/2fa`, `GET/POST /auth/2fa/setup`, `POST /auth/2fa/disable` | [`two_factor`] |
+//! | `GET/POST /auth/2fa` (new device), `POST /auth/2fa/resend` | [`login_code`] |
 //! | `GET/POST /auth/invite?token=` | [`invite`] (staff invitation acceptance) |
 //!
 //! Security notes: rate limits per IP ([`crate::state::Limits`]), per-email
@@ -18,6 +19,7 @@
 
 pub mod invite;
 pub mod login;
+pub mod login_code;
 pub mod oauth;
 pub mod password;
 pub mod register;
@@ -66,6 +68,7 @@ pub fn router(_state: &AppState) -> Router<AppState> {
             "/auth/2fa/setup",
             get(two_factor::setup_form).post(two_factor::setup_confirm),
         )
+        .route("/auth/2fa/resend", post(login_code::resend))
         .route("/auth/2fa/disable", post(two_factor::disable))
         .route("/auth/invite", get(invite::form).post(invite::submit))
 }
@@ -117,6 +120,20 @@ pub struct LoginOutcome<'a> {
     pub next: Option<String>,
     /// The session being replaced (fixation defence).
     pub previous: Option<&'a SessionInfo>,
+    /// What the user proved to get here.
+    pub proof: Proof<'a>,
+}
+
+/// How a sign-in was proven, before any second step.
+#[derive(Debug, Clone, Copy)]
+pub enum Proof<'a> {
+    /// The password only; `device` is the browser's trusted-device token.
+    Password {
+        /// See [`login_code::device_token`].
+        device: Option<&'a str>,
+    },
+    /// Control of the mailbox (Google / GitHub, invitation, registration).
+    Mailbox,
 }
 
 /// Starts a **new** session after the password / OAuth step. Users with 2FA
@@ -146,8 +163,21 @@ pub async fn begin_session(
     {
         session::end_session(state, prev).await?;
     }
-    let needs_mfa = o.user.totp_enabled;
-    let (_, cookie) = session::start_session(
+    let needs_code = !o.user.totp_enabled
+        && match o.proof {
+            Proof::Password { device } => {
+                login_code::required(state, tenant, o.user, device).await?
+            }
+            Proof::Mailbox => false,
+        };
+    if needs_code && !login_code::may_send(state, o.user) {
+        return Ok(crate::flash::redirect(
+            &ctx.url("/auth/login"),
+            crate::flash::SetFlash::error(ctx.t("auth.login_code.wait")),
+        ));
+    }
+    let needs_mfa = o.user.totp_enabled || needs_code;
+    let (row, cookie) = session::start_session(
         state,
         StartSession {
             owner: SessionOwner::User {
@@ -163,6 +193,9 @@ pub async fn begin_session(
         },
     )
     .await?;
+    if needs_code {
+        login_code::send(state, tenant, ctx, o.user, row.id, ip, false).await?;
+    }
     let target = if needs_mfa {
         ctx.url("/auth/2fa")
     } else {

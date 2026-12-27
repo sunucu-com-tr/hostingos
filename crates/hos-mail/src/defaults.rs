@@ -33,6 +33,10 @@ pub mod keys {
     pub const EMAIL_VERIFICATION: &str = "email_verification";
     /// Password reset link.
     pub const PASSWORD_RESET: &str = "password_reset";
+    /// One-time code for a sign-in from a new device.
+    pub const LOGIN_CODE: &str = "login_code";
+    /// Someone signed in from a new device.
+    pub const NEW_SIGN_IN: &str = "new_sign_in";
     /// New invoice issued.
     pub const INVOICE_CREATED: &str = "invoice_created";
     /// Payment received.
@@ -63,6 +67,8 @@ pub mod keys {
         WELCOME,
         EMAIL_VERIFICATION,
         PASSWORD_RESET,
+        LOGIN_CODE,
+        NEW_SIGN_IN,
         INVOICE_CREATED,
         INVOICE_PAID,
         INVOICE_OVERDUE,
@@ -138,6 +144,15 @@ pub fn sample_context(key: &str) -> Value {
         keys::PASSWORD_RESET => json!({
             "action_url": format!("{panel}/auth/reset-password?token=pR4s7Lm1"),
             "expires_in_minutes": 60,
+            "request": {"ip": "203.0.113.7"}
+        }),
+        keys::LOGIN_CODE => json!({
+            "otp": "123456",
+            "expires_in_minutes": 5,
+            "request": {"ip": "203.0.113.7"}
+        }),
+        keys::NEW_SIGN_IN => json!({
+            "action_url": format!("{panel}/auth/forgot"),
             "request": {"ip": "203.0.113.7"}
         }),
         keys::INVOICE_CREATED => json!({"invoice": {
@@ -357,6 +372,84 @@ This link is valid for {{expires_in_minutes}} minutes and can be used only once.
 {{#if request.ip}}The request was made from IP address {{request.ip}}.
 {{/if}}
 If you did not request this, please ignore this email; your password will not change.",
+    },
+    // -------------------------------------------------------------- login_code
+    DefaultTemplate {
+        key: keys::LOGIN_CODE,
+        locale: Locale::Tr,
+        subject: "Giriş kodunuz",
+        body_html: r#"<p>Merhaba {{user.name}},</p>
+<p>{{company.name}} hesabınıza yeni bir cihazdan giriş yapılıyor. Girişi tamamlamak için bu kodu yazın:</p>
+<p style="font-size:28px;font-weight:700;letter-spacing:6px">{{otp}}</p>
+<p>Kod {{expires_in_minutes}} dakika geçerlidir. Kimseyle paylaşmayın; bizden kimse bu kodu sormaz.</p>
+{{#if request.ip}}<p>Giriş denemesi {{request.ip}} IP adresinden yapıldı.</p>{{/if}}
+<p>Bu girişi siz yapmadıysanız parolanız başkasının elinde olabilir. Hemen parolanızı değiştirin.</p>"#,
+        body_text: "Merhaba {{user.name}},
+
+{{company.name}} hesabınıza yeni bir cihazdan giriş yapılıyor. Girişi tamamlamak için bu kodu yazın:
+
+{{otp}}
+
+Kod {{expires_in_minutes}} dakika geçerlidir. Kimseyle paylaşmayın; bizden kimse bu kodu sormaz.
+{{#if request.ip}}Giriş denemesi {{request.ip}} IP adresinden yapıldı.
+{{/if}}
+Bu girişi siz yapmadıysanız parolanız başkasının elinde olabilir. Hemen parolanızı değiştirin.",
+    },
+    DefaultTemplate {
+        key: keys::LOGIN_CODE,
+        locale: Locale::En,
+        subject: "Your sign-in code",
+        body_html: r#"<p>Hi {{user.name}},</p>
+<p>Someone is signing in to your {{company.name}} account from a new device. Enter this code to finish:</p>
+<p style="font-size:28px;font-weight:700;letter-spacing:6px">{{otp}}</p>
+<p>The code is valid for {{expires_in_minutes}} minutes. Do not share it; we never ask for it.</p>
+{{#if request.ip}}<p>The attempt came from IP address {{request.ip}}.</p>{{/if}}
+<p>If this was not you, someone may know your password. Change it now.</p>"#,
+        body_text: "Hi {{user.name}},
+
+Someone is signing in to your {{company.name}} account from a new device. Enter this code to finish:
+
+{{otp}}
+
+The code is valid for {{expires_in_minutes}} minutes. Do not share it; we never ask for it.
+{{#if request.ip}}The attempt came from IP address {{request.ip}}.
+{{/if}}
+If this was not you, someone may know your password. Change it now.",
+    },
+    // ------------------------------------------------------------- new_sign_in
+    DefaultTemplate {
+        key: keys::NEW_SIGN_IN,
+        locale: Locale::Tr,
+        subject: "Hesabınıza yeni bir cihazdan giriş yapıldı",
+        body_html: r#"<p>Merhaba {{user.name}},</p>
+<p>{{company.name}} hesabınıza yeni bir cihazdan, SMS koduyla giriş yapıldı.</p>
+{{#if request.ip}}<p>IP adresi: {{request.ip}}</p>{{/if}}
+<p>Bu siz değilseniz parolanızı hemen değiştirin; bütün oturumlar kapanır.</p>
+<p><a class="hos-button" href="{{action_url}}">Parolamı değiştir</a></p>"#,
+        body_text: "Merhaba {{user.name}},
+
+{{company.name}} hesabınıza yeni bir cihazdan, SMS koduyla giriş yapıldı.
+{{#if request.ip}}IP adresi: {{request.ip}}
+{{/if}}
+Bu siz değilseniz parolanızı hemen değiştirin; bütün oturumlar kapanır:
+{{action_url}}",
+    },
+    DefaultTemplate {
+        key: keys::NEW_SIGN_IN,
+        locale: Locale::En,
+        subject: "New sign-in to your account",
+        body_html: r#"<p>Hi {{user.name}},</p>
+<p>Someone signed in to your {{company.name}} account from a new device with an SMS code.</p>
+{{#if request.ip}}<p>IP address: {{request.ip}}</p>{{/if}}
+<p>If this was not you, change your password now; that ends every session.</p>
+<p><a class="hos-button" href="{{action_url}}">Change my password</a></p>"#,
+        body_text: "Hi {{user.name}},
+
+Someone signed in to your {{company.name}} account from a new device with an SMS code.
+{{#if request.ip}}IP address: {{request.ip}}
+{{/if}}
+If this was not you, change your password now; that ends every session:
+{{action_url}}",
     },
     // ---------------------------------------------------------- invoice_created
     DefaultTemplate {

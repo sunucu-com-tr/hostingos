@@ -284,7 +284,9 @@ async fn load(
                 identity::delete_session(&state.pool, &hash).await?;
                 return Ok(None);
             }
-            let mfa_pending = user.totp_enabled && row.mfa_verified_at.is_none();
+            // Sessions without a second step are created as verified, so this
+            // covers the authenticator app and the sign-in code alike.
+            let mfa_pending = row.mfa_verified_at.is_none();
             let principal = if mfa_pending {
                 Principal::Anonymous
             } else {

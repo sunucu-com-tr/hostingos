@@ -522,6 +522,10 @@
     "uyumsoft": {
       "name": "Uyumsoft (e-Fatura / e-Arşiv)",
       "description": "Uyumsoft private integrator (SOAP web service). HostingOS builds the UBL-TR document, Uyumsoft signs and sends it. Ask Uyumsoft for a web-service user; start in the test environment and issue a few documents before switching to live."
+    },
+    "netgsm": {
+      "name": "Netgsm",
+      "description": "Sends sign-in codes by SMS to Turkish mobile numbers. Create an API sub-user with SMS permission in the Netgsm portal, allow the IP address of this server there and buy an OTP SMS package."
     }
   },
   "powerdns": {
@@ -571,6 +575,18 @@
     },
     "secret_key": {
       "label": "Admin secret key"
+    }
+  },
+  "netgsm": {
+    "username": {
+      "label": "API user name"
+    },
+    "sender": {
+      "label": "Sender name",
+      "help": "Exactly as approved in your Netgsm account."
+    },
+    "password": {
+      "label": "API password"
     }
   }
 }

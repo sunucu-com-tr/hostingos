@@ -285,6 +285,7 @@ pub(super) async fn submit(
             remember: false,
             next: safe_next(form.next.as_deref()),
             previous: user.0.as_deref(),
+            proof: super::Proof::Mailbox,
         },
     )
     .await

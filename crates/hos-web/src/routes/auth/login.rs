@@ -114,12 +114,14 @@ pub(super) async fn form(
 }
 
 /// `POST /auth/login`.
+#[allow(clippy::too_many_arguments)]
 pub(super) async fn submit(
     State(state): State<AppState>,
     tenant: Tenant,
     ip: ClientIp,
     ua: UserAgent,
     user: MaybeUser,
+    headers: http::HeaderMap,
     ctx: PageCtx,
     Form(form): Form<LoginForm>,
 ) -> AppResult<Response> {
@@ -244,6 +246,9 @@ pub(super) async fn submit(
             remember,
             next: safe_next(form.next.as_deref()),
             previous: user.0.as_deref(),
+            proof: super::Proof::Password {
+                device: super::login_code::device_token(&state, &headers).as_deref(),
+            },
         },
     )
     .await

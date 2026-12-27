@@ -559,6 +559,7 @@ pub(super) async fn callback(
             remember: false,
             next: pending.return_to.clone(),
             previous: user.0.as_deref(),
+            proof: super::Proof::Mailbox,
         },
     )
     .await?;

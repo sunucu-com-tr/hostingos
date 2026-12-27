@@ -239,6 +239,7 @@ pub(super) async fn submit(
             remember: false,
             next: None,
             previous: previous.as_deref(),
+            proof: super::Proof::Mailbox,
         },
     )
     .await

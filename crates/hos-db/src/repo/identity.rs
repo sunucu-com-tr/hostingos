@@ -679,7 +679,8 @@ pub async fn delete_session(db: impl PgExecutor<'_>, token_hash: &str) -> DbResu
     Ok(res.rows_affected() == 1)
 }
 
-/// Deletes every session of a user, optionally keeping one (password change).
+/// Deletes every session of a user, optionally keeping one (password change),
+/// and forgets the browsers that skip the sign-in code.
 pub async fn delete_user_sessions(
     db: impl PgExecutor<'_>,
     tenant_id: TenantId,
@@ -687,7 +688,10 @@ pub async fn delete_user_sessions(
     keep: Option<SessionId>,
 ) -> DbResult<u64> {
     let res = sqlx::query(
-        "delete from sessions where tenant_id = $1 and user_id = $2 and ($3::uuid is null or id <> $3)",
+        "with forgotten as (
+             delete from trusted_devices where tenant_id = $1 and user_id = $2
+         )
+         delete from sessions where tenant_id = $1 and user_id = $2 and ($3::uuid is null or id <> $3)",
     )
     .bind(tenant_id)
     .bind(user_id)
@@ -713,12 +717,178 @@ pub async fn list_user_sessions(
     .await?)
 }
 
-/// Deletes expired sessions (all tenants). Returns the number removed.
+/// Deletes expired sessions and trusted devices (all tenants). Returns the
+/// number of sessions removed.
 pub async fn purge_expired_sessions(db: impl PgExecutor<'_>) -> DbResult<u64> {
-    let res = sqlx::query("delete from sessions where expires_at <= now()")
-        .execute(db)
-        .await?;
+    let res = sqlx::query(
+        "with devices as (delete from trusted_devices where expires_at <= now())
+         delete from sessions where expires_at <= now()",
+    )
+    .execute(db)
+    .await?;
     Ok(res.rows_affected())
+}
+
+// ---------------------------------------------------------------------------
+// sign-in codes / trusted devices
+// ---------------------------------------------------------------------------
+
+/// `login_codes` row.
+#[derive(Debug, Clone, PartialEq, Eq, FromRow)]
+pub struct LoginCodeRow {
+    /// `sms` or `email`.
+    pub channel: String,
+    pub code_hash: String,
+    /// Wrong codes entered so far.
+    pub attempts: i32,
+    pub expires_at: DateTime<Utc>,
+}
+
+/// Stores the code a half-authenticated session waits for (replaces an
+/// earlier one).
+pub async fn put_login_code(
+    db: impl PgExecutor<'_>,
+    tenant_id: TenantId,
+    session_id: SessionId,
+    channel: &str,
+    code_hash: &str,
+    expires_at: DateTime<Utc>,
+) -> DbResult<()> {
+    sqlx::query(
+        "insert into login_codes (session_id, tenant_id, channel, code_hash, expires_at)
+         values ($1, $2, $3, $4, $5)
+         on conflict (session_id) do update
+             set channel = excluded.channel, code_hash = excluded.code_hash, attempts = 0,
+                 expires_at = excluded.expires_at, created_at = now()",
+    )
+    .bind(session_id)
+    .bind(tenant_id)
+    .bind(channel)
+    .bind(code_hash)
+    .bind(expires_at)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// The code of a session, also when it has expired.
+pub async fn login_code(
+    db: impl PgExecutor<'_>,
+    tenant_id: TenantId,
+    session_id: SessionId,
+) -> DbResult<Option<LoginCodeRow>> {
+    Ok(sqlx::query_as::<_, LoginCodeRow>(
+        "select * from login_codes where tenant_id = $1 and session_id = $2",
+    )
+    .bind(tenant_id)
+    .bind(session_id)
+    .fetch_optional(db)
+    .await?)
+}
+
+/// Counts one try and returns the hash to compare with; `None` when the code
+/// has expired or was tried `max_attempts` times.
+pub async fn try_login_code(
+    db: impl PgExecutor<'_>,
+    tenant_id: TenantId,
+    session_id: SessionId,
+    max_attempts: i32,
+) -> DbResult<Option<String>> {
+    Ok(sqlx::query_scalar(
+        "update login_codes set attempts = attempts + 1
+          where tenant_id = $1 and session_id = $2 and expires_at > now() and attempts < $3
+         returning code_hash",
+    )
+    .bind(tenant_id)
+    .bind(session_id)
+    .bind(max_attempts)
+    .fetch_optional(db)
+    .await?)
+}
+
+/// The number sign-in codes of a user go to: the one of the client account
+/// they own, else their own.
+pub async fn login_phone(
+    db: impl PgExecutor<'_>,
+    tenant_id: TenantId,
+    user_id: UserId,
+) -> DbResult<Option<String>> {
+    Ok(sqlx::query_scalar::<_, Option<String>>(
+        "select coalesce(
+             (select nullif(trim(c.phone), '') from client_users cu
+                join clients c on c.id = cu.client_id and c.tenant_id = cu.tenant_id
+               where cu.tenant_id = $1 and cu.user_id = $2 and cu.is_owner
+               order by c.created_at, c.id limit 1),
+             (select nullif(trim(phone), '') from users where tenant_id = $1 and id = $2))",
+    )
+    .bind(tenant_id)
+    .bind(user_id)
+    .fetch_one(db)
+    .await?)
+}
+
+/// Whether this browser already passed a code for the user (stamps its use).
+pub async fn use_trusted_device(
+    db: impl PgExecutor<'_>,
+    tenant_id: TenantId,
+    user_id: UserId,
+    token_hash: &str,
+) -> DbResult<bool> {
+    let res = sqlx::query(
+        "update trusted_devices set last_used_at = now()
+          where tenant_id = $1 and user_id = $2 and token_hash = $3 and expires_at > now()",
+    )
+    .bind(tenant_id)
+    .bind(user_id)
+    .bind(token_hash)
+    .execute(db)
+    .await?;
+    Ok(res.rows_affected() > 0)
+}
+
+/// Whether the browser is trusted by any user (then its token is kept, so
+/// one browser can hold several accounts).
+pub async fn device_token_known(
+    db: impl PgExecutor<'_>,
+    tenant_id: TenantId,
+    token_hash: &str,
+) -> DbResult<bool> {
+    Ok(sqlx::query_scalar(
+        "select exists (select 1 from trusted_devices
+                         where tenant_id = $1 and token_hash = $2 and expires_at > now())",
+    )
+    .bind(tenant_id)
+    .bind(token_hash)
+    .fetch_one(db)
+    .await?)
+}
+
+/// Remembers a browser for a user until `expires_at`.
+pub async fn trust_device(
+    db: impl PgExecutor<'_>,
+    tenant_id: TenantId,
+    user_id: UserId,
+    token_hash: &str,
+    user_agent: &str,
+    ip: Option<IpAddr>,
+    expires_at: DateTime<Utc>,
+) -> DbResult<()> {
+    sqlx::query(
+        "insert into trusted_devices (tenant_id, user_id, token_hash, user_agent, ip, expires_at)
+         values ($1, $2, $3, left($4, 512), $5, $6)
+         on conflict (user_id, token_hash) do update
+             set user_agent = excluded.user_agent, ip = excluded.ip,
+                 expires_at = excluded.expires_at, last_used_at = now()",
+    )
+    .bind(tenant_id)
+    .bind(user_id)
+    .bind(token_hash)
+    .bind(user_agent)
+    .bind(ip)
+    .bind(expires_at)
+    .execute(db)
+    .await?;
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------

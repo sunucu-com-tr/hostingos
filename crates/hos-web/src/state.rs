@@ -87,6 +87,8 @@ pub struct Limits {
     /// VM root password resets (per service; hos-billing also enforces a
     /// per-service limit in the database).
     pub vm_password: RateLimiter,
+    /// Sign-in codes sent to a user (SMS / e-mail).
+    pub login_code: RateLimiter,
     /// Console session tokens (per user).
     pub vm_console: RateLimiter,
     /// Generated share images (`/og/{key}.png`, per IP).
@@ -105,6 +107,7 @@ impl Default for Limits {
             password_reset: RateLimiter::new(presets::PASSWORD_RESET),
             two_factor: RateLimiter::new(presets::TWO_FACTOR),
             email_verification: RateLimiter::new(presets::EMAIL_VERIFICATION),
+            login_code: RateLimiter::new(RateLimit::new(5, Duration::from_secs(900))),
             oauth: RateLimiter::new(presets::OAUTH),
             contact: RateLimiter::new(RateLimit::new(3, Duration::from_secs(900))),
             domain_check: RateLimiter::new(RateLimit::new(150, Duration::from_secs(300))),

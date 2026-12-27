@@ -522,6 +522,10 @@
     "uyumsoft": {
       "name": "Uyumsoft (e-Fatura / e-Arşiv)",
       "description": "Uyumsoft özel entegratörü (web servis). Belgeyi HostingOS hazırlar, Uyumsoft imzalayıp gönderir. Uyumsoft'tan bir web servis kullanıcısı isteyin; önce test ortamında birkaç belge kesip kontrol edin, sonra canlıya geçin."
+    },
+    "netgsm": {
+      "name": "Netgsm",
+      "description": "Giriş kodlarını Türkiye cep numaralarına SMS ile gönderir. Netgsm portalında SMS yetkili bir API alt kullanıcısı açın, bu sunucunun IP adresine izin verin ve OTP SMS paketi alın."
     }
   },
   "powerdns": {
@@ -571,6 +575,18 @@
     },
     "secret_key": {
       "label": "Yönetici gizli anahtarı"
+    }
+  },
+  "netgsm": {
+    "username": {
+      "label": "API kullanıcı adı"
+    },
+    "sender": {
+      "label": "Gönderici adı",
+      "help": "Netgsm hesabınızda onaylı başlıkla birebir aynı olmalı."
+    },
+    "password": {
+      "label": "API parolası"
     }
   }
 }

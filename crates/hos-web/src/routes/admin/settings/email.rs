@@ -66,7 +66,9 @@ pub(super) fn routes() -> Router<AppState> {
 fn category(key: &str) -> EmailCategory {
     match key {
         keys::WELCOME => EmailCategory::Client,
-        keys::EMAIL_VERIFICATION | keys::PASSWORD_RESET => EmailCategory::Auth,
+        keys::EMAIL_VERIFICATION | keys::PASSWORD_RESET | keys::LOGIN_CODE | keys::NEW_SIGN_IN => {
+            EmailCategory::Auth
+        }
         keys::INVOICE_CREATED | keys::INVOICE_PAID | keys::INVOICE_OVERDUE => {
             EmailCategory::Invoice
         }

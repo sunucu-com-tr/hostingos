@@ -5,6 +5,7 @@
 //! | Module | Contents |
 //! |---|---|
 //! | [`smtp`], [`resend`], [`postmark`], [`mailgun`], [`log_mailer`] | [`Mailer`] implementations |
+//! | [`netgsm`], [`build_sms`] / [`sms_descriptors`] | text messages (`integrations.category = 'sms'`) |
 //! | [`build`] / [`descriptors`] | integration factory (`integrations.category = 'mail'`) |
 //! | [`template`] | safe `{{var}}` / `{{#if}}` engine for `email_templates` rows |
 //! | [`layout`] | tenant-branded responsive HTML frame, HTML → text |
@@ -26,7 +27,9 @@ use std::sync::Arc;
 
 use hos_core::domain::IntegrationCategory;
 use hos_core::error::IntegrationError;
-use hos_core::integrations::{FieldReader, FieldSpec, IntegrationDescriptor, Mailer, SelectOption};
+use hos_core::integrations::{
+    FieldReader, FieldSpec, IntegrationDescriptor, Mailer, SelectOption, SmsSender,
+};
 pub use hos_core::net::OutboundPolicy;
 
 mod common;
@@ -34,6 +37,7 @@ pub mod defaults;
 pub mod layout;
 pub mod log_mailer;
 pub mod mailgun;
+pub mod netgsm;
 pub mod postmark;
 pub mod resend;
 pub mod smtp;
@@ -52,7 +56,7 @@ pub use template::{
 
 /// `integrations.kind` values handled by this crate.
 pub mod kinds {
-    pub use hos_core::integrations::kinds::SMTP;
+    pub use hos_core::integrations::kinds::{NETGSM, SMTP};
     /// Resend HTTP API.
     pub const RESEND: &str = "resend";
     /// Postmark HTTP API.
@@ -173,6 +177,39 @@ pub fn build(
     secrets: &serde_json::Value,
 ) -> Result<Arc<dyn Mailer>, IntegrationError> {
     build_with_policy(kind, config, secrets, OutboundPolicy::global())
+}
+
+/// Admin form descriptors of the `sms` category.
+pub fn sms_descriptors() -> Vec<IntegrationDescriptor> {
+    vec![
+        netgsm::descriptor(),
+        IntegrationDescriptor::new(netgsm::MOCK, "Mock SMS (demo)", IntegrationCategory::Sms)
+            .description("Sends nothing. For demos and tests only."),
+    ]
+}
+
+/// Builds an SMS provider (`sms` category) from an `integrations` row under
+/// the process-wide outbound policy.
+pub fn build_sms(
+    kind: &str,
+    config: &serde_json::Value,
+    secrets: &serde_json::Value,
+) -> Result<Arc<dyn SmsSender>, IntegrationError> {
+    let descriptor = sms_descriptors()
+        .into_iter()
+        .find(|d| d.kind == kind)
+        .ok_or_else(|| {
+            IntegrationError::Config(format!("unknown sms integration kind {kind:?}"))
+        })?;
+    descriptor.validate(config, secrets)?;
+    if kind == netgsm::MOCK {
+        return Ok(Arc::new(netgsm::MockSms));
+    }
+    Ok(Arc::new(netgsm::Netgsm::from_config_with_policy(
+        config,
+        secrets,
+        OutboundPolicy::global(),
+    )?))
 }
 
 /// [`build`] with an explicit outbound policy.

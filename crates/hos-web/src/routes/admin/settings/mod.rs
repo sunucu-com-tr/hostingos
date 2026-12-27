@@ -1393,6 +1393,17 @@ const SECURITY: &[Section] = &[
         ],
     },
     Section {
+        title: "admin_settings.security.sign_in",
+        lead: "",
+        defs: &[def(
+            security::KEY_LOGIN_CODE,
+            "admin_settings.security.login_code",
+            "admin_settings.security.login_code_hint",
+            Kind::Bool,
+            "false",
+        )],
+    },
+    Section {
         title: "admin_settings.security.staff",
         lead: "",
         defs: &[def(
@@ -1462,6 +1473,14 @@ async fn security_save(
         errors.add(
             security::KEY_STAFF_2FA,
             ctx.t("admin_settings.security.enable_own_2fa_first"),
+        );
+    }
+    if values.get(security::KEY_LOGIN_CODE).is_some_and(truthy)
+        && !state.billing.registry().mail_delivers(tenant.id).await
+    {
+        errors.add(
+            security::KEY_LOGIN_CODE,
+            ctx.t("admin_settings.security.login_code_needs_mail"),
         );
     }
     if errors.any() {

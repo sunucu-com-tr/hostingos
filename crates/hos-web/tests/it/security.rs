@@ -10,9 +10,10 @@
 use crate::common::{self, Res, TestApp};
 use axum::body::Body;
 use chrono::Utc;
+use hos_billing::registry::SaveIntegration;
 use hos_core::config::OAuthAppConfig;
-use hos_core::domain::{Locale, TicketPriority, UserKind};
-use hos_core::ids::{ClientId, UserId};
+use hos_core::domain::{IntegrationCategory, Locale, TicketPriority, UserKind};
+use hos_core::ids::{ClientId, SessionId, UserId};
 use hos_core::money::Currency;
 use hos_core::secret::SecretString;
 use hos_db::enums::{AuthorKind, ImpersonatorKind, MessageSource, OAuthProvider};
@@ -20,6 +21,8 @@ use hos_db::repo::clients::{self, ClientInput};
 use hos_db::repo::identity::{self, NewUser, SessionOwner};
 use hos_db::repo::support;
 use hos_web::config::OAuthEndpoints;
+use hos_web::routes::admin::settings::security as settings_security;
+use hos_web::routes::auth::login_code;
 use http::{Method, Request, StatusCode};
 use serde_json::{Value, json};
 use tower::ServiceExt;
@@ -1364,5 +1367,237 @@ async fn etag_is_bound_to_the_session_of_the_csrf_token() {
         "another visitor must not get 304 for the first visitor's ETag"
     );
     assert_eq!(without_token(&a), without_token(&b));
+    app.cleanup().await;
+}
+
+// ---------------------------------------------------------------------------
+// sign-in codes for new devices (`security.login_code`)
+// ---------------------------------------------------------------------------
+
+async fn integration(app: &TestApp, category: IntegrationCategory, kind: &str, config: Value) {
+    app.state
+        .billing
+        .registry()
+        .save_integration(
+            app.tenant_id,
+            &SaveIntegration {
+                id: None,
+                category,
+                kind: kind.into(),
+                name: kind.into(),
+                config,
+                secrets: None,
+                is_active: true,
+                sort_order: 0,
+            },
+        )
+        .await
+        .expect("integration");
+}
+
+/// Codes on, with a mail service (nothing is delivered in tests).
+async fn codes_on(app: &TestApp) {
+    let smtp = json!({"host": "smtp.example.com", "from_email": "noreply@example.com"});
+    integration(app, IntegrationCategory::Mail, "smtp", smtp).await;
+    app.setting("security.login_code", json!(true)).await;
+    settings_security::invalidate(app.tenant_id);
+}
+
+/// `(session, channel)` of the user's waiting code; sets the code to `code`.
+async fn plant_code(app: &TestApp, user: UserId, code: &str) -> (SessionId, String) {
+    let sessions = identity::list_user_sessions(app.pool(), app.tenant_id, user)
+        .await
+        .unwrap();
+    let id = sessions
+        .iter()
+        .find(|s| s.mfa_verified_at.is_none())
+        .expect("waiting session")
+        .id;
+    let row = identity::login_code(app.pool(), app.tenant_id, id)
+        .await
+        .unwrap()
+        .expect("code");
+    identity::put_login_code(
+        app.pool(),
+        app.tenant_id,
+        id,
+        &row.channel,
+        &login_code::code_hash(id, code),
+        row.expires_at,
+    )
+    .await
+    .unwrap();
+    (id, row.channel)
+}
+
+async fn enter(app: &mut TestApp, code: &str, trust: bool) -> Res {
+    let token = csrf(app, "/auth/2fa").await;
+    let mut form = vec![("csrf_token", token.as_str()), ("code", code)];
+    if trust {
+        form.push(("trust", "1"));
+    }
+    app.post("/auth/2fa", &form).await
+}
+
+#[tokio::test]
+async fn a_new_device_needs_a_code_and_can_be_remembered() {
+    let Some(mut app) = TestApp::new().await else {
+        return;
+    };
+    let email = format!("kod-{}@example.test", app.slug);
+    let (id, _) = owner(&app, &email, true).await;
+    // Without a mail service the setting must not lock anyone out.
+    app.setting("security.login_code", json!(true)).await;
+    settings_security::invalidate(app.tenant_id);
+    assert_eq!(
+        login(&mut app, &email, PASSWORD).await.location(),
+        "/client"
+    );
+    app.cookies.clear();
+    codes_on(&app).await;
+
+    let r = login(&mut app, &email, PASSWORD).await;
+    assert_eq!(r.location(), "/auth/2fa");
+    // The password alone opens nothing.
+    let r = app.get("/client").await;
+    assert!(r.location().contains("/auth/"), "{}", r.location());
+    let page = app.get("/auth/2fa").await;
+    assert_eq!(page.status, StatusCode::OK);
+    assert!(page.body.contains("ko***@example.test"), "{}", page.body);
+
+    let (first, channel) = plant_code(&app, id, "123456").await;
+    assert_eq!(channel, "email");
+    assert_eq!(
+        enter(&mut app, "654321", true).await.status,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    let r = enter(&mut app, "123 456", true).await;
+    assert_eq!(r.location(), "/client");
+    assert_eq!(app.get("/client").await.status, StatusCode::OK);
+    assert!(
+        identity::login_code(app.pool(), app.tenant_id, first)
+            .await
+            .unwrap()
+            .is_none(),
+        "used up with its session"
+    );
+
+    // Same browser: no code. Another one, or after a password change: a code.
+    let device: Vec<_> = app
+        .cookies
+        .iter()
+        .filter(|(k, _)| k.contains("hos_device"))
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
+    assert_eq!(device.len(), 1);
+    app.cookies.clear();
+    app.cookies.extend(device.clone());
+    assert_eq!(
+        login(&mut app, &email, PASSWORD).await.location(),
+        "/client"
+    );
+    app.cookies.clear();
+    assert_eq!(
+        login(&mut app, &email, PASSWORD).await.location(),
+        "/auth/2fa"
+    );
+    identity::delete_user_sessions(app.pool(), app.tenant_id, id, None)
+        .await
+        .unwrap();
+    app.cookies.clear();
+    app.cookies.extend(device);
+    assert_eq!(
+        login(&mut app, &email, PASSWORD).await.location(),
+        "/auth/2fa"
+    );
+    app.cleanup().await;
+}
+
+#[tokio::test]
+async fn a_code_allows_five_tries_and_a_limited_number_of_messages() {
+    let Some(mut app) = TestApp::new().await else {
+        return;
+    };
+    let email = format!("deneme-{}@example.test", app.slug);
+    let (id, _) = owner(&app, &email, true).await;
+    codes_on(&app).await;
+    login(&mut app, &email, PASSWORD).await;
+    plant_code(&app, id, "123456").await;
+    for _ in 0..5 {
+        assert_eq!(
+            enter(&mut app, "000000", false).await.status,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+    }
+    assert_eq!(
+        enter(&mut app, "123456", false).await.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "the right code is dead after five wrong ones"
+    );
+    // One was sent at sign-in, four more are allowed.
+    for _ in 0..5 {
+        let token = csrf(&mut app, "/auth/2fa").await;
+        app.post(
+            "/auth/2fa/resend",
+            &[("csrf_token", token.as_str()), ("channel", "email")],
+        )
+        .await;
+    }
+    app.cookies.clear();
+    assert_eq!(
+        login(&mut app, &email, PASSWORD).await.location(),
+        "/auth/login",
+        "no further message"
+    );
+    app.cleanup().await;
+}
+
+#[tokio::test]
+async fn codes_go_by_sms_when_the_number_is_reachable() {
+    let Some(mut app) = TestApp::new().await else {
+        return;
+    };
+    let email = format!("sms-{}@example.test", app.slug);
+    let (id, client) = owner(&app, &email, true).await;
+    codes_on(&app).await;
+    integration(&app, IntegrationCategory::Sms, "mock", json!({})).await;
+    for (phone, channel, shown) in [
+        ("0532 123 45 67", "sms", "*** *** 45 67"),
+        ("0532 123 00 00", "email", "sm***@example.test"),
+        ("0212 123 45 67", "email", "sm***@example.test"),
+    ] {
+        sqlx::query("update clients set phone = $2 where id = $1")
+            .bind(client)
+            .bind(phone)
+            .execute(app.pool())
+            .await
+            .unwrap();
+        app.cookies.clear();
+        login(&mut app, &email, PASSWORD).await;
+        let page = app.get("/auth/2fa").await;
+        assert!(page.body.contains(shown), "{phone}: {}", page.body);
+        assert_eq!(plant_code(&app, id, "123456").await.1, channel, "{phone}");
+        assert_eq!(enter(&mut app, "123456", false).await.location(), "/client");
+        identity::delete_user_sessions(app.pool(), app.tenant_id, id, None)
+            .await
+            .unwrap();
+    }
+    let told: i64 = sqlx::query_scalar(
+        "select count(*) from email_log where tenant_id = $1 and template_key = 'new_sign_in'",
+    )
+    .bind(app.tenant_id)
+    .fetch_one(app.pool())
+    .await
+    .unwrap();
+    assert_eq!(told, 1, "only the SMS sign-in is reported by e-mail");
+    let leaked: i64 = sqlx::query_scalar(
+        "select count(*) from email_log where tenant_id = $1 and template_key = 'login_code'
+           and body_text !~ 'redacted'",
+    )
+    .bind(app.tenant_id)
+    .fetch_one(app.pool())
+    .await
+    .unwrap();
+    assert_eq!(leaked, 0, "codes are not readable in the e-mail log");
     app.cleanup().await;
 }

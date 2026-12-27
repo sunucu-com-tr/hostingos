@@ -50,6 +50,7 @@ pub mod gateway;
 pub mod mailer;
 pub mod panel;
 pub mod registrar;
+pub mod sms;
 pub mod storage;
 pub mod virt;
 
@@ -61,6 +62,7 @@ pub use http::HeaderMap;
 pub use mailer::Mailer;
 pub use panel::HostingPanel;
 pub use registrar::DomainRegistrar;
+pub use sms::SmsSender;
 pub use storage::ObjectStorage;
 pub use virt::VirtProvider;
 
@@ -86,6 +88,8 @@ pub mod kinds {
     pub const CEPH_RGW: &str = "ceph_rgw";
     /// PowerDNS Authoritative Server (`dns`).
     pub const POWERDNS: &str = "powerdns";
+    /// Netgsm (`sms`).
+    pub const NETGSM: &str = "netgsm";
     /// ResellerClub (`registrar`).
     pub const RESELLERCLUB: &str = "resellerclub";
     /// Namecheap (`registrar`).
@@ -673,6 +677,8 @@ pub enum AnyIntegration {
     Storage(Arc<dyn ObjectStorage>),
     /// Name server.
     Dns(Arc<dyn DnsServer>),
+    /// SMS provider.
+    Sms(Arc<dyn SmsSender>),
 }
 
 impl AnyIntegration {
@@ -688,6 +694,7 @@ impl AnyIntegration {
             Self::Einvoice(_) => IntegrationCategory::Einvoice,
             Self::Storage(_) => IntegrationCategory::Storage,
             Self::Dns(_) => IntegrationCategory::Dns,
+            Self::Sms(_) => IntegrationCategory::Sms,
         }
     }
 
@@ -703,6 +710,7 @@ impl AnyIntegration {
             Self::Einvoice(i) => i.kind(),
             Self::Storage(i) => i.kind(),
             Self::Dns(i) => i.kind(),
+            Self::Sms(i) => i.kind(),
         }
     }
 
@@ -718,6 +726,7 @@ impl AnyIntegration {
             Self::Einvoice(i) => i.test_connection().await,
             Self::Storage(i) => i.test_connection().await,
             Self::Dns(i) => i.test_connection().await,
+            Self::Sms(i) => i.test_connection().await,
         }
     }
 }

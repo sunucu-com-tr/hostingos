@@ -174,6 +174,8 @@ crate::string_enum! {
         /// Name server for reverse DNS records
         /// ([`DnsServer`](crate::integrations::dns::DnsServer)).
         Dns => "dns",
+        /// Text messages ([`SmsSender`](crate::integrations::sms::SmsSender)).
+        Sms => "sms",
     }
 }
 

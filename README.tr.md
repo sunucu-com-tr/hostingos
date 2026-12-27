@@ -101,7 +101,8 @@ ve SEO için isteğe bağlı yapay zekâ taslakları (Anthropic API anahtarı
 gerekir).
 
 **Güvenlik.** argon2id parola özetleri, CSRF koruması, sıkı Content
-Security Policy, TOTP ile iki adımlı doğrulama, OAuth ile giriş (Google,
+Security Policy, TOTP ile iki adımlı doğrulama, yeni cihazdan girişte
+kod (SMS veya e-posta), OAuth ile giriş (Google,
 GitHub), hız sınırları, şifreli saklanan entegrasyon bilgileri ve sunucunun
 entegrasyonlara açtığı bağlantılar için koruma
 ([docs/INSTALL.tr.md](docs/INSTALL.tr.md#dis-baglantilar)).
@@ -113,6 +114,7 @@ entegrasyonlara açtığı bağlantılar için koruma
 | Sanallaştırma | Proxmox VE, VMware vSphere (vCenter üzerinden), Virtualizor, Hetzner Cloud |
 | Nesne depolama | Ceph Object Gateway (S3) |
 | Ters DNS | PowerDNS Authoritative Server |
+| SMS | Netgsm (giriş kodları) |
 | Alan adı registrar'ları | ResellerClub, Namecheap, OpenProvider; RDAP sorgusu |
 | E-posta | SMTP, Resend, Postmark, Mailgun |
 | e-Fatura / e-Arşiv | Nilvera, Paraşüt, Uyumsoft |

@@ -996,7 +996,8 @@
       "registrar": "Domain registrars",
       "virt": "Virtualization",
       "storage": "Object storage (S3)",
-      "dns": "Name server (reverse DNS)"
+      "dns": "Name server (reverse DNS)",
+      "sms": "SMS"
     },
     "default": "Default",
     "default_set": "Default integration updated.",
@@ -1012,7 +1013,8 @@
       "registrar": "Domain registration, transfer, renewal and price sync.",
       "virt": "Proxmox and others: VPS provisioning, power, console, snapshots.",
       "storage": "Ceph Object Gateway: opens an S3 account per service, applies the quota, suspends and deletes it.",
-      "dns": "PowerDNS: clients change the reverse DNS (PTR) of their servers themselves; the record is removed when the address is released."
+      "dns": "PowerDNS: clients change the reverse DNS (PTR) of their servers themselves; the record is removed when the address is released.",
+      "sms": "Netgsm: sends the code for sign-ins from a new device by SMS."
     },
     "in_use": "An integration in use cannot be deleted; deactivate it.",
     "inactive": "Inactive",

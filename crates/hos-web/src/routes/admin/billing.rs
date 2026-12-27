@@ -1155,7 +1155,10 @@ async fn gateway_log(
         .filter(|i| {
             !matches!(
                 i.category,
-                IntegrationCategory::Mail | IntegrationCategory::Ai | IntegrationCategory::Oauth
+                IntegrationCategory::Mail
+                    | IntegrationCategory::Sms
+                    | IntegrationCategory::Ai
+                    | IntegrationCategory::Oauth
             )
         })
         .collect();

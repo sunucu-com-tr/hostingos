@@ -996,7 +996,8 @@
       "registrar": "Alan adı kayıt firmaları",
       "virt": "Sanallaştırma",
       "storage": "Nesne depolama (S3)",
-      "dns": "DNS sunucusu (ters DNS)"
+      "dns": "DNS sunucusu (ters DNS)",
+      "sms": "SMS"
     },
     "default": "Varsayılan",
     "default_set": "Varsayılan entegrasyon güncellendi.",
@@ -1012,7 +1013,8 @@
       "registrar": "Alan adı kaydı, transfer, yenileme ve fiyat eşitleme.",
       "virt": "Proxmox ve diğerleri: VPS kurulum, güç, konsol, anlık görüntü.",
       "storage": "Ceph Object Gateway: her hizmet için S3 hesabı açar, kota uygular, askıya alır ve siler.",
-      "dns": "PowerDNS: müşteriler sunucularının ters DNS (PTR) kaydını kendileri değiştirir; IP boşa çıkınca kayıt silinir."
+      "dns": "PowerDNS: müşteriler sunucularının ters DNS (PTR) kaydını kendileri değiştirir; IP boşa çıkınca kayıt silinir.",
+      "sms": "Netgsm: yeni cihazdan girişte doğrulama kodunu SMS ile gönderir."
     },
     "in_use": "Kullanımdaki entegrasyon silinemez; devre dışı bırakın.",
     "inactive": "Devre dışı",

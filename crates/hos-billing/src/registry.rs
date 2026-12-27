@@ -70,6 +70,7 @@ pub fn is_mock_kind(category: IntegrationCategory, kind: &str) -> bool {
         IntegrationCategory::Registrar => hos_domains::mock::KIND,
         IntegrationCategory::Einvoice => hos_einvoice::mock::KIND,
         IntegrationCategory::Storage => hos_storage::MOCK,
+        IntegrationCategory::Sms => hos_mail::netgsm::MOCK,
         _ => return false,
     };
     kind.trim().eq_ignore_ascii_case(mock)
@@ -447,6 +448,20 @@ impl IntegrationRegistry {
         }
     }
 
+    /// The SMS provider sign-in codes are sent with, if there is one.
+    pub async fn sms(
+        &self,
+        tenant_id: TenantId,
+    ) -> BillingResult<Option<Arc<dyn hos_core::integrations::SmsSender>>> {
+        let Some(id) = self.default_id(tenant_id, IntegrationCategory::Sms).await? else {
+            return Ok(None);
+        };
+        match self.get(tenant_id, id).await?.integration {
+            AnyIntegration::Sms(s) => Ok(Some(s)),
+            _ => Err(wrong_category(id, IntegrationCategory::Sms)),
+        }
+    }
+
     /// The tenant's default (else first active) integration of a category.
     pub async fn default_id(
         &self,
@@ -542,6 +557,7 @@ impl IntegrationRegistry {
         all.extend(hos_domains::dns_descriptors());
         all.extend(hos_payments::descriptors());
         all.extend(hos_mail::descriptors());
+        all.extend(hos_mail::sms_descriptors());
         all.extend(hos_seo::descriptors());
         all.extend(hos_einvoice::descriptors());
         all.extend(hos_storage::descriptors());
@@ -588,6 +604,9 @@ impl IntegrationRegistry {
             }
             IntegrationCategory::Dns => {
                 AnyIntegration::Dns(hos_domains::build_dns(kind, config, secrets)?)
+            }
+            IntegrationCategory::Sms => {
+                AnyIntegration::Sms(hos_mail::build_sms(kind, config, secrets)?)
             }
             IntegrationCategory::Oauth => {
                 return Err(IntegrationError::Config(

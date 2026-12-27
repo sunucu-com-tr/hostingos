@@ -8,6 +8,7 @@
 //! | `security.password_min_length` | 10 | minimum password length (8–64) |
 //! | `security.password_reject_common` | true | reject common / trivial passwords |
 //! | `security.staff_2fa_required` | false | staff must set up TOTP before using `/admin` |
+//! | `security.login_code` | false | a password sign-in from a new device needs a code sent by SMS / e-mail |
 //! | `security.session_idle_minutes` | — (1 h) | idle timeout of normal sessions (5–1440) |
 //! | `security.session_absolute_hours` | — (12 h) | absolute lifetime of normal sessions (1–720) |
 
@@ -30,6 +31,8 @@ pub const KEY_PASSWORD_MIN: &str = "security.password_min_length";
 pub const KEY_PASSWORD_COMMON: &str = "security.password_reject_common";
 /// `security.staff_2fa_required`.
 pub const KEY_STAFF_2FA: &str = "security.staff_2fa_required";
+/// `security.login_code`.
+pub const KEY_LOGIN_CODE: &str = "security.login_code";
 /// `security.session_idle_minutes`.
 pub const KEY_IDLE_MINUTES: &str = "security.session_idle_minutes";
 /// `security.session_absolute_hours`.
@@ -53,6 +56,8 @@ pub struct SecurityPolicy {
     pub password_reject_common: bool,
     /// Staff must have TOTP enabled.
     pub staff_2fa_required: bool,
+    /// Password sign-ins from a new device need a code.
+    pub login_code: bool,
     /// Idle timeout of normal sessions (`None`: platform default).
     pub session_idle_minutes: Option<i64>,
     /// Absolute lifetime of normal sessions (`None`: platform default).
@@ -94,6 +99,7 @@ impl SecurityPolicy {
                 .unwrap_or(10),
             password_reject_common: boolean(map, KEY_PASSWORD_COMMON, true),
             staff_2fa_required: boolean(map, KEY_STAFF_2FA, false),
+            login_code: boolean(map, KEY_LOGIN_CODE, false),
             session_idle_minutes: in_range(int(map, KEY_IDLE_MINUTES), IDLE_RANGE),
             session_absolute_hours: in_range(int(map, KEY_ABSOLUTE_HOURS), ABSOLUTE_RANGE),
         }
