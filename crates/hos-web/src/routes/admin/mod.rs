@@ -35,6 +35,7 @@ pub mod invoices;
 pub mod kb;
 pub mod mail_inbound;
 pub mod mailer;
+pub mod mailings;
 pub mod menu;
 pub mod orders;
 pub mod quotes;
@@ -81,6 +82,7 @@ pub fn router(_state: &AppState) -> Router<AppState> {
         .merge(bundles::routes())
         .merge(agreements::routes())
         .merge(downloads::routes())
+        .merge(mailings::routes())
         .merge(mail_inbound::routes())
         .merge(chats::routes())
         .merge(services::routes())

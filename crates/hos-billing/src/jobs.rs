@@ -416,6 +416,24 @@ pub async fn enqueue_send_email(
     .await
 }
 
+/// Queues sending of one message of a mailing: not before `at` and behind the
+/// other e-mails, so invoices and sign-in codes never wait for it.
+pub async fn enqueue_mailing_email(
+    conn: &mut PgConnection,
+    tenant_id: TenantId,
+    email_log_id: EmailLogId,
+    at: DateTime<Utc>,
+) -> BillingResult<Enqueued> {
+    let mut req = JobRequest::new(
+        JobKind::SendEmail,
+        Some(tenant_id),
+        &SendEmailPayload { email_log_id },
+    )
+    .at(at);
+    req.priority = Some(-5);
+    enqueue(conn, req).await
+}
+
 /// Queues polling of a hypervisor task (first poll after `delay`).
 pub async fn enqueue_poll_vm_task(
     conn: &mut PgConnection,

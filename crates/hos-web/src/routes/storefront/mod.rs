@@ -33,6 +33,7 @@ pub mod og;
 pub mod quote;
 pub mod referral;
 pub mod status;
+mod unsubscribe;
 
 use axum::Router;
 use axum::routing::{get, post};
@@ -79,6 +80,7 @@ pub const ROUTE_SEGMENTS: &[&str] = &[
     "sitemaps",
     "static",
     "tr",
+    "unsubscribe",
     "webhooks",
 ];
 
@@ -127,6 +129,10 @@ pub fn router(_state: &AppState) -> Router<AppState> {
         .route("/og/{file}", get(og::image))
         .merge(quote::routes())
         .route("/r/{code}", get(referral::visit))
+        .route(
+            "/unsubscribe/{token}",
+            get(unsubscribe::form).post(unsubscribe::submit),
+        )
         .route("/status", get(status::page))
         .route("/status/feed.xml", get(status::feed))
         .route("/status/incidents/{id}", get(status::incident))

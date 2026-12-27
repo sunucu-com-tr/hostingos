@@ -20,6 +20,7 @@ use hos_core::tenant::TenantContext;
 use hos_db::enums::EmailStatus;
 use hos_db::ids::EmailLogId;
 use hos_db::repo::mail::{self, NewEmailLog};
+use hos_db::repo::mailings;
 use hos_db::repo::webhooks::{self, WebhookEndpointRow};
 use hos_db::repo::{billing_support, clients, identity, notifications, platform, support};
 use hos_mail::layout::{self, Brand, LayoutOptions};
@@ -457,6 +458,22 @@ impl Billing {
             ..EmailMessage::default()
         };
         self.attach_invoice_pdf(tenant_id, row, &mut message).await;
+        // Campaigns carry the one-click unsubscribe headers (RFC 8058).
+        if let (Some(mailings::RELATED), Some(id), Some(client_id)) =
+            (row.related_type.as_deref(), row.related_id, row.client_id)
+            && let Some(token) =
+                mailings::campaign_token(self.pool(), tenant_id, id.into(), client_id).await?
+        {
+            let base = self.tenant_url(tenant_id).await?;
+            message.headers.push((
+                "List-Unsubscribe".into(),
+                format!("<{}>", mailings::unsubscribe_url(&base, token)),
+            ));
+            message.headers.push((
+                "List-Unsubscribe-Post".into(),
+                "List-Unsubscribe=One-Click".into(),
+            ));
+        }
         if let Some(sealed) = mail::sealed_body(self.pool(), tenant_id, row.id).await? {
             let plain = secrets::open(
                 self.secret_box(),

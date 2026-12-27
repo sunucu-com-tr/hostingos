@@ -1,0 +1,17 @@
+{% extends "layouts/storefront.html" %}
+{% import "components/ui.html" as ui %}
+{% block content %}
+<section class="page-hero">
+  <div class="container page-hero__inner">
+    <h1>{{ title }}</h1>
+    <p class="lead">{% if done %}{{ t("mailings.unsubscribe.done") }}{% else %}{{ t("mailings.unsubscribe.ask") }}{% endif %}</p>
+    {%- if !done %}
+    <form method="post" action="{{ url("/unsubscribe/" ~ token) }}">
+      {% call ui::csrf() %}{% endcall %}
+      <button class="btn btn--primary" type="submit">{{ t("mailings.unsubscribe.confirm") }}</button>
+    </form>
+    {%- endif %}
+    <p class="small muted mt-4">{{ t("mailings.unsubscribe.note") }}</p>
+  </div>
+</section>
+{% endblock %}

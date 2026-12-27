@@ -28,6 +28,7 @@ mod einvoice;
 mod fx;
 mod import;
 mod inbound_mail;
+mod mailings;
 mod mass_pay;
 mod option_prices;
 mod page_slugs;

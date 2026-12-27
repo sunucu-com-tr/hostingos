@@ -1,0 +1,86 @@
+{% extends "admin/layout.html" %}
+{% block admin_head %}<link rel="stylesheet" href="{{ asset("css/biz.css") }}">{% endblock %}
+{% import "components/ui.html" as ui %}
+{% block content %}
+<div class="page-head">
+  <div><h1>{{ ctx.title }}</h1><p>{{ t("mailings.lead") }}</p></div>
+  {%- if current.is_some() %}
+  <div class="page-head__actions"><a class="btn btn--ghost" href="{{ url("/admin/mailings") }}">{{ icon("plus") }}{{ t("mailings.new") }}</a></div>
+  {%- endif %}
+</div>
+<div class="admin-grid admin-grid--side">
+  <div class="stack">
+  {%- if let Some(c) = current %}
+  <section class="card">
+    <header class="card__head"><div><h2>{{ c.row.subject }}</h2><p class="muted small">{{ kind_label(c.row) }} · {{ audience_label(c.row) }}</p></div></header>
+    <div class="card__body">
+      <div class="prose">{{ c.preview_html|safe }}</div>
+      <hr>
+      {%- if c.row.is_draft() %}
+      <p><strong>{{ tv("mailings.recipients_n", "count", c.recipients) }}</strong> {{ tv("mailings.duration", "minutes", c.minutes) }}</p>
+      {%- if c.recipients == 0 %}
+      {% call ui::alert("warning", t("mailings.no_recipients")) %}{% endcall %}
+      {%- endif %}
+      <div class="biz-actions">
+        <form method="post" action="{{ url("/admin/mailings/" ~ c.row.id ~ "/test") }}">{% call ui::csrf() %}{% endcall %}<button class="btn btn--soft" type="submit">{{ icon("mail") }}{{ t("mailings.test") }}</button></form>
+        {%- if c.recipients > 0 %}
+        <form method="post" action="{{ url("/admin/mailings/" ~ c.row.id ~ "/send") }}" data-confirm="{{ tv("mailings.send_confirm", "count", c.recipients) }}">{% call ui::csrf() %}{% endcall %}<input type="hidden" name="expected" value="{{ c.recipients }}"><button class="btn btn--primary" type="submit">{{ icon("check") }}{{ tv("mailings.send", "count", c.recipients) }}</button></form>
+        {%- endif %}
+        <form method="post" action="{{ url("/admin/mailings/" ~ c.row.id ~ "/delete") }}" data-confirm="{{ t("mailings.delete_confirm") }}">{% call ui::csrf() %}{% endcall %}<button class="btn btn--ghost" type="submit">{{ icon("trash") }}{{ t("admin.common.delete") }}</button></form>
+      </div>
+      {%- else %}
+      <p><strong>{{ tv("mailings.recipients_n", "count", c.recipients) }}</strong></p>
+      <p>{{ tv("mailings.report_sent", "count", c.report.sent) }} · {{ tv("mailings.report_queued", "count", c.report.queued) }} · {{ tv("mailings.report_failed", "count", c.report.failed) }}</p>
+      {%- if !c.failures.is_empty() %}
+      <div class="table-wrap"><table class="table table--dense">
+        <thead><tr><th scope="col">{{ t("mailings.address") }}</th><th scope="col">{{ t("mailings.reason") }}</th></tr></thead>
+        <tbody>{% for (to, why) in c.failures %}<tr><td>{{ to }}</td><td>{{ why }}</td></tr>{% endfor %}</tbody>
+      </table></div>
+      {%- endif %}
+      {%- endif %}
+    </div>
+  </section>
+  {%- endif %}
+  {%- if rows.is_empty() %}
+  {% call ui::empty("mail", t("mailings.empty_title"), t("mailings.empty_text")) %}{% endcall %}
+  {%- else %}
+  <div class="table-wrap"><table class="table table--dense table--stack">
+    <thead><tr><th scope="col">{{ t("mailings.subject") }}</th><th scope="col">{{ t("mailings.audience_label") }}</th><th scope="col">{{ t("mailings.date") }}</th><th scope="col" class="num">{{ t("mailings.recipients") }}</th></tr></thead>
+    <tbody>{% for r in rows %}<tr>
+      <td data-label="{{ t("mailings.subject") }}"><a class="row-link" href="{{ url("/admin/mailings/" ~ r.id) }}">{{ r.subject }}</a><span class="sub">{{ kind_label(r) }}</span></td>
+      <td data-label="{{ t("mailings.audience_label") }}">{{ audience_label(r) }}</td>
+      <td data-label="{{ t("mailings.date") }}" class="nowrap">{% if let Some(s) = r.sent_at %}{{ datetime(s) }}{% else %}<span class="badge">{{ t("mailings.draft") }}</span>{% endif %}</td>
+      <td data-label="{{ t("mailings.recipients") }}" class="num">{% if r.is_draft() %}—{% else %}{{ r.recipient_count }}{% endif %}</td>
+    </tr>{% endfor %}</tbody>
+  </table></div>
+  {%- endif %}
+  </div>
+
+  <aside>
+    {% call ui::card(form_title()) %}
+    <form method="post" action="{{ form_action() }}" class="stack">
+      {% call ui::csrf() %}{% endcall %}
+      {%- let kind = value("kind") %}
+      {%- let audience = value("audience") %}
+      {%- let group = value("group_id") %}
+      {% call ui::select("kind", t("mailings.kind_label"), kinds(), kind, hint=t("mailings.kind_hint")) %}{% endcall %}
+      {% call ui::select("audience", t("mailings.audience_label"), audiences(), audience, hint=t("mailings.audience_hint")) %}{% endcall %}
+      {%- if !groups.is_empty() %}
+      {% call ui::select("group_id", t("mailings.group"), group_options(), group) %}{% endcall %}
+      {%- endif %}
+      {%- if !products.is_empty() %}
+      <fieldset class="field"><legend class="field__label">{{ t("mailings.products") }}</legend>
+        <div class="download-products">
+        {%- for (pid, pname) in products %}
+        <label class="check"><input type="checkbox" name="product_ids" value="{{ pid }}"{% if product_checked(pid) %} checked{% endif %}> <span>{{ pname }}</span></label>
+        {%- endfor %}
+        </div></fieldset>
+      {%- endif %}
+      {% call ui::field("subject", t("mailings.subject"), value("subject"), required=true) %}{% endcall %}
+      {% call ui::textarea("body", t("mailings.body"), value("body"), hint=t("mailings.body_hint"), rows=12, required=true) %}{% endcall %}
+      <button class="btn btn--primary" type="submit">{{ t("mailings.save") }}</button>
+    </form>
+    {% endcall %}
+  </aside>
+</div>
+{% endblock %}

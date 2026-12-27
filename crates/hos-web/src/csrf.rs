@@ -78,6 +78,10 @@ fn is_exempt(path: &str, headers: &HeaderMap) -> bool {
         // nothing a visitor could be tricked into.
         || path == crate::traffic::HIT_PATH
         || (path.starts_with("/api/") && has_bearer_key(headers))
+        // One-click unsubscribe (RFC 8058): the mail provider posts without a
+        // cookie; the token in the path is the authority and only ever turns
+        // marketing e-mail off.
+        || path.starts_with("/unsubscribe/")
         || path == "/healthz"
         || path == "/readyz"
 }
