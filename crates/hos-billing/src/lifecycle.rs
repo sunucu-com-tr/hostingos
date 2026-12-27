@@ -132,6 +132,9 @@ fn configured_template(module_config: &Value) -> Option<String> {
     })
 }
 
+/// Refusal of an operation that would replace or grow an adopted machine.
+const ADOPTED: &str = "this server existed before it was linked: only staff can change its disks";
+
 impl Billing {
     /// Loads a service for an action; `client_id` restricts it to its owner
     /// (others → `NotFound`) and requires an active service.
@@ -577,6 +580,7 @@ impl Billing {
             Err(e) => Err(CoreError::from(e)),
         };
         let mut deleted_vm = None;
+        let mut kept = false;
         let call: BillingResult<()> = async {
             match self.integration_category(tenant_id, &svc).await? {
                 Some((id, IntegrationCategory::Panel)) => {
@@ -589,8 +593,12 @@ impl Billing {
                     if let Some(vm) =
                         services::vm_for_service(self.pool(), tenant_id, svc.id).await?
                     {
-                        let virt = self.registry().virt(tenant_id, id).await?;
-                        gone(virt.delete_vm(&vm_ref(&vm)).await.map(|_| ()))?;
+                        // An adopted machine stays: staff decide about it.
+                        kept = vm.is_adopted();
+                        if !kept {
+                            let virt = self.registry().virt(tenant_id, id).await?;
+                            gone(virt.delete_vm(&vm_ref(&vm)).await.map(|_| ()))?;
+                        }
                         deleted_vm = Some(vm.id);
                     }
                 }
@@ -625,7 +633,11 @@ impl Billing {
             None,
         )
         .await?;
-        services::release_service_ips(&mut *tx, tenant_id, service_id).await?;
+        if kept {
+            services::hold_service_ips(&mut *tx, tenant_id, service_id).await?;
+        } else {
+            services::release_service_ips(&mut *tx, tenant_id, service_id).await?;
+        }
         for addon in services::service_addons(&mut *tx, tenant_id, service_id).await? {
             if !addon.status.is_terminal() {
                 services::set_service_addon_status(
@@ -659,7 +671,15 @@ impl Billing {
             &NewServiceEvent {
                 from_status: Some(svc.status),
                 to_status: Some(ServiceStatus::Terminated),
-                ..ev("terminated", "service terminated", ctx)
+                ..ev(
+                    "terminated",
+                    if kept {
+                        "service terminated; the linked server was not deleted and its addresses stay reserved"
+                    } else {
+                        "service terminated"
+                    },
+                    ctx,
+                )
             },
         )
         .await?;
@@ -1257,6 +1277,11 @@ impl Billing {
                 Some((id, IntegrationCategory::Virt)) => {
                     if let Some(vm) =
                         services::vm_for_service(self.pool(), tenant_id, svc.id).await?
+                        && {
+                            // Its size was set by hand: staff apply the new plan.
+                            manual = vm.is_adopted();
+                            !manual
+                        }
                     {
                         let num = |k: &str| {
                             settings
@@ -1723,6 +1748,9 @@ impl Billing {
                 svc.status
             )));
         }
+        if vm.is_adopted() {
+            return Err(CoreError::Forbidden(ADOPTED.into()));
+        }
         let _op = self.vm_op_lock(tenant_id, service_id).await?;
         let template = template.trim();
         let offered = match virt.list_templates(vm.node.as_deref()).await {
@@ -1831,6 +1859,9 @@ impl Billing {
                 svc.status
             )));
         }
+        if client_id.is_some() && vm.is_adopted() {
+            return Err(CoreError::Forbidden(ADOPTED.into()));
+        }
         let name = crate::vm_ops::validate_snapshot_name(name)?;
         let _op = self.vm_op_lock(tenant_id, service_id).await?;
         let existing = virt.list_snapshots(&vm_ref(&vm)).await?;
@@ -1883,6 +1914,9 @@ impl Billing {
         snapshot_id: &str,
     ) -> BillingResult<()> {
         let (_, vm, virt) = self.vm_of(tenant_id, service_id, client_id).await?;
+        if client_id.is_some() && vm.is_adopted() {
+            return Err(CoreError::Forbidden(ADOPTED.into()));
+        }
         let _op = self.vm_op_lock(tenant_id, service_id).await?;
         let snapshot_id = self.own_snapshot(&*virt, &vm, snapshot_id).await?;
         let res = virt.rollback_snapshot(&vm_ref(&vm), &snapshot_id).await;
@@ -2163,7 +2197,15 @@ impl Billing {
             services::set_vm_status(self.pool(), tenant_id, vm.id, info.status).await?;
             vm.status = info.status;
         }
-        Ok((vm, info, virt.capabilities()))
+        let mut caps = virt.capabilities();
+        if vm.is_adopted() {
+            caps.reinstall = false;
+            if client_id.is_some() {
+                caps.snapshots = false;
+                caps.memory_snapshots = false;
+            }
+        }
+        Ok((vm, info, caps))
     }
 
     /// Current resource usage of the service's VM.

@@ -22,8 +22,23 @@ where
     }
 }
 
-/// `/client/*`: a client user of this tenant.
+/// `/client/*`: a client user of this tenant. When clients need a second
+/// step (`security.client_2fa_required`) and the user has none yet, every
+/// page redirects to `/auth/phone` first.
 pub async fn require_client(req: Request, next: Next) -> Response {
+    if req
+        .extensions()
+        .get::<std::sync::Arc<crate::session::SessionInfo>>()
+        .is_some_and(|s| {
+            s.mfa_setup_required
+                && s.is_authenticated()
+                && s.user
+                    .as_ref()
+                    .is_some_and(|u| u.kind == hos_core::domain::UserKind::Client)
+        })
+    {
+        return axum::response::Redirect::to("/auth/phone").into_response();
+    }
     guard::<CurrentClient>(req, next).await
 }
 

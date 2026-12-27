@@ -918,6 +918,22 @@ async fn link_vm(
             ctx.t("admin.integrations.service_not_found"),
         ));
     };
+    // One machine belongs to one service, and a service has one machine:
+    // linking over an existing link would hand a client someone's server.
+    let linked = services::list_vms(&state.pool, tenant.id, Some(row.id)).await?;
+    let taken = linked
+        .iter()
+        .any(|v| v.external_id == external_id && v.service_id.is_some_and(|s| s != svc.id));
+    let has_other = services::vm_for_service(&state.pool, tenant.id, svc.id)
+        .await?
+        .is_some_and(|v| v.external_id != external_id);
+    if taken || has_other {
+        return Ok(failed(
+            &ctx,
+            &back,
+            ctx.t("admin.integrations.vm_link_taken"),
+        ));
+    }
     let virt = match state.billing.registry().virt(tenant.id, row.id).await {
         Ok(v) => v,
         Err(e) => return Ok(failed(&ctx, &back, common::failure_text(&ctx, &e)?)),
@@ -972,6 +988,9 @@ async fn link_vm(
         },
     )
     .await?;
+    if let Some(ip) = svc.dedicated_ip {
+        services::adopt_service_ip(&state.pool, tenant.id, svc.id, vm.id, ip).await?;
+    }
     au.log(
         &state,
         "vm.link",

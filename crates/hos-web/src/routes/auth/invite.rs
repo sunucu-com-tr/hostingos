@@ -240,6 +240,7 @@ pub(super) async fn submit(
             next: None,
             previous: previous.as_deref(),
             proof: super::Proof::Mailbox,
+            device: None,
         },
     )
     .await

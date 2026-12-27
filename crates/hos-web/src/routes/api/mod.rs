@@ -910,8 +910,8 @@ async fn gate(State(state): State<AppState>, req: Request, next: Next) -> Respon
             .filter(|s| s.principal.tenant_id() == Some(tenant.id))
             .cloned();
         match session {
-            // The tenant requires 2FA for staff and this user has not set it
-            // up yet: `/admin` only offers the setup page, the API nothing.
+            // A second step is required and this user has not set one up
+            // yet: the panels only offer the setup page, the API nothing.
             Some(s) if s.mfa_setup_required => {
                 return ApiError::new(
                     StatusCode::FORBIDDEN,

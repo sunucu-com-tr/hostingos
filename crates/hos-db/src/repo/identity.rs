@@ -35,6 +35,8 @@ pub struct UserRow {
     pub first_name: String,
     pub last_name: String,
     pub phone: Option<String>,
+    /// `phone` was confirmed with an SMS code; sign-in codes go there.
+    pub phone_verified_at: Option<DateTime<Utc>>,
     pub locale: Locale,
     pub timezone: Option<String>,
     pub avatar_url: Option<String>,
@@ -738,6 +740,8 @@ pub async fn purge_expired_sessions(db: impl PgExecutor<'_>) -> DbResult<u64> {
 pub struct LoginCodeRow {
     /// `sms` or `email`.
     pub channel: String,
+    /// The number or e-mail address the code was sent to.
+    pub address: String,
     pub code_hash: String,
     /// Wrong codes entered so far.
     pub attempts: i32,
@@ -751,21 +755,23 @@ pub async fn put_login_code(
     tenant_id: TenantId,
     session_id: SessionId,
     channel: &str,
+    address: &str,
     code_hash: &str,
     expires_at: DateTime<Utc>,
 ) -> DbResult<()> {
     sqlx::query(
-        "insert into login_codes (session_id, tenant_id, channel, code_hash, expires_at)
-         values ($1, $2, $3, $4, $5)
+        "insert into login_codes (session_id, tenant_id, channel, code_hash, expires_at, address)
+         values ($1, $2, $3, $4, $5, $6)
          on conflict (session_id) do update
              set channel = excluded.channel, code_hash = excluded.code_hash, attempts = 0,
-                 expires_at = excluded.expires_at, created_at = now()",
+                 expires_at = excluded.expires_at, address = excluded.address, created_at = now()",
     )
     .bind(session_id)
     .bind(tenant_id)
     .bind(channel)
     .bind(code_hash)
     .bind(expires_at)
+    .bind(address)
     .execute(db)
     .await?;
     Ok(())
@@ -806,8 +812,8 @@ pub async fn try_login_code(
     .await?)
 }
 
-/// The number sign-in codes of a user go to: the one of the client account
-/// they own, else their own.
+/// The number sign-in codes of a user go to: the one they confirmed, else the
+/// one of the client account they own, else their own.
 pub async fn login_phone(
     db: impl PgExecutor<'_>,
     tenant_id: TenantId,
@@ -815,6 +821,8 @@ pub async fn login_phone(
 ) -> DbResult<Option<String>> {
     Ok(sqlx::query_scalar::<_, Option<String>>(
         "select coalesce(
+             (select nullif(trim(phone), '') from users
+               where tenant_id = $1 and id = $2 and phone_verified_at is not null),
              (select nullif(trim(c.phone), '') from client_users cu
                 join clients c on c.id = cu.client_id and c.tenant_id = cu.tenant_id
                where cu.tenant_id = $1 and cu.user_id = $2 and cu.is_owner
@@ -825,6 +833,124 @@ pub async fn login_phone(
     .bind(user_id)
     .fetch_one(db)
     .await?)
+}
+
+/// Stores a number waiting for its code (replaces an earlier one).
+pub async fn put_phone_code(
+    db: impl PgExecutor<'_>,
+    tenant_id: TenantId,
+    user_id: UserId,
+    phone: &str,
+    code_hash: &str,
+    expires_at: DateTime<Utc>,
+) -> DbResult<()> {
+    sqlx::query(
+        "insert into phone_codes (user_id, tenant_id, phone, code_hash, expires_at)
+         values ($1, $2, $3, $4, $5)
+         on conflict (user_id) do update
+             set phone = excluded.phone, code_hash = excluded.code_hash, attempts = 0,
+                 expires_at = excluded.expires_at, created_at = now()",
+    )
+    .bind(user_id)
+    .bind(tenant_id)
+    .bind(phone)
+    .bind(code_hash)
+    .bind(expires_at)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// The number whose code the user still has to enter.
+pub async fn phone_code(
+    db: impl PgExecutor<'_>,
+    tenant_id: TenantId,
+    user_id: UserId,
+) -> DbResult<Option<String>> {
+    Ok(sqlx::query_scalar(
+        "select phone from phone_codes
+          where tenant_id = $1 and user_id = $2 and expires_at > now()",
+    )
+    .bind(tenant_id)
+    .bind(user_id)
+    .fetch_optional(db)
+    .await?)
+}
+
+/// Counts one try and returns `(number, hash to compare with)`; `None` when
+/// the code has expired or was tried `max_attempts` times.
+pub async fn try_phone_code(
+    db: impl PgExecutor<'_>,
+    tenant_id: TenantId,
+    user_id: UserId,
+    max_attempts: i32,
+) -> DbResult<Option<(String, String)>> {
+    Ok(sqlx::query_as(
+        "update phone_codes set attempts = attempts + 1
+          where tenant_id = $1 and user_id = $2 and expires_at > now() and attempts < $3
+         returning phone, code_hash",
+    )
+    .bind(tenant_id)
+    .bind(user_id)
+    .bind(max_attempts)
+    .fetch_optional(db)
+    .await?)
+}
+
+/// Forgets a number waiting for its code.
+pub async fn drop_phone_code(
+    db: impl PgExecutor<'_>,
+    tenant_id: TenantId,
+    user_id: UserId,
+) -> DbResult<()> {
+    sqlx::query("delete from phone_codes where tenant_id = $1 and user_id = $2")
+        .bind(tenant_id)
+        .bind(user_id)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+/// The user entered a code sent to `phone`: sign-in codes go there from now
+/// on. An owned client account without a number gets it too.
+pub async fn set_verified_phone(
+    db: impl PgExecutor<'_>,
+    tenant_id: TenantId,
+    user_id: UserId,
+    phone: &str,
+) -> DbResult<()> {
+    sqlx::query(
+        "with waiting as (delete from phone_codes where tenant_id = $1 and user_id = $2),
+              client as (
+                  update clients c set phone = $3 from client_users cu
+                   where c.tenant_id = $1 and cu.client_id = c.id and cu.user_id = $2
+                     and cu.is_owner and coalesce(trim(c.phone), '') = '')
+         update users set phone = $3, phone_verified_at = now()
+          where tenant_id = $1 and id = $2",
+    )
+    .bind(tenant_id)
+    .bind(user_id)
+    .bind(phone)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// The confirmed number no longer counts (support reset, reclaimed account).
+pub async fn clear_verified_phone(
+    db: impl PgExecutor<'_>,
+    tenant_id: TenantId,
+    user_id: UserId,
+) -> DbResult<()> {
+    sqlx::query(
+        "with waiting as (delete from phone_codes where tenant_id = $1 and user_id = $2)
+         update users set phone_verified_at = null where tenant_id = $1 and id = $2",
+    )
+    .bind(tenant_id)
+    .bind(user_id)
+    .execute(db)
+    .await?;
+    Ok(())
 }
 
 /// Whether this browser already passed a code for the user (stamps its use).

@@ -1422,6 +1422,7 @@ async fn plant_code(app: &TestApp, user: UserId, code: &str) -> (SessionId, Stri
         app.tenant_id,
         id,
         &row.channel,
+        &row.address,
         &login_code::code_hash(id, code),
         row.expires_at,
     )
@@ -1578,6 +1579,18 @@ async fn codes_go_by_sms_when_the_number_is_reachable() {
         assert!(page.body.contains(shown), "{phone}: {}", page.body);
         assert_eq!(plant_code(&app, id, "123456").await.1, channel, "{phone}");
         assert_eq!(enter(&mut app, "123456", false).await.location(), "/client");
+        let user = identity::get_user(app.pool(), app.tenant_id, id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            user.phone_verified_at.is_some(),
+            channel == "sms",
+            "{phone}"
+        );
+        identity::clear_verified_phone(app.pool(), app.tenant_id, id)
+            .await
+            .unwrap();
         identity::delete_user_sessions(app.pool(), app.tenant_id, id, None)
             .await
             .unwrap();
@@ -1599,5 +1612,108 @@ async fn codes_go_by_sms_when_the_number_is_reachable() {
     .await
     .unwrap();
     assert_eq!(leaked, 0, "codes are not readable in the e-mail log");
+    app.cleanup().await;
+}
+
+/// The code of `/auth/phone` becomes `code`.
+async fn plant_phone_code(app: &TestApp, user: UserId, code: &str) {
+    let phone = identity::phone_code(app.pool(), app.tenant_id, user)
+        .await
+        .unwrap()
+        .expect("waiting number");
+    identity::put_phone_code(
+        app.pool(),
+        app.tenant_id,
+        user,
+        &phone,
+        &login_code::scoped_hash(user.as_uuid(), code),
+        Utc::now() + chrono::Duration::minutes(5),
+    )
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn clients_must_confirm_a_number_or_set_up_an_app() {
+    let Some(mut app) = TestApp::new().await else {
+        return;
+    };
+    let email = format!("zorunlu-{}@example.test", app.slug);
+    let (id, _) = owner(&app, &email, true).await;
+    codes_on(&app).await;
+    integration(&app, IntegrationCategory::Sms, "mock", json!({})).await;
+    app.setting("security.client_2fa_required", json!(true))
+        .await;
+    settings_security::invalidate(app.tenant_id);
+
+    // No number yet: the code goes by e-mail, then the panel stays closed.
+    login(&mut app, &email, PASSWORD).await;
+    assert_eq!(plant_code(&app, id, "123456").await.1, "email");
+    assert_eq!(enter(&mut app, "123456", false).await.location(), "/client");
+    assert_eq!(app.get("/client").await.location(), "/auth/phone");
+    assert_eq!(
+        app.get("/client/account/security").await.location(),
+        "/auth/phone"
+    );
+    assert_eq!(app.get("/auth/2fa/setup").await.status, StatusCode::OK);
+
+    let send = |token: String, phone: &'static str, password: &'static str| {
+        vec![
+            ("csrf_token".to_owned(), token),
+            ("phone".to_owned(), phone.to_owned()),
+            ("password".to_owned(), password.to_owned()),
+        ]
+    };
+    for (phone, status) in [
+        ("0212 123 45 67", StatusCode::UNPROCESSABLE_ENTITY),
+        ("0532 123 45 67", StatusCode::SEE_OTHER),
+    ] {
+        let token = csrf(&mut app, "/auth/phone").await;
+        let form = send(token, phone, "");
+        let form: Vec<_> = form.iter().map(|(k, v)| (&**k, &**v)).collect();
+        assert_eq!(
+            app.post("/auth/phone", &form).await.status,
+            status,
+            "{phone}"
+        );
+    }
+    plant_phone_code(&app, id, "222222").await;
+    for (code, status) in [
+        ("111111", StatusCode::UNPROCESSABLE_ENTITY),
+        ("222222", StatusCode::SEE_OTHER),
+    ] {
+        let token = csrf(&mut app, "/auth/phone").await;
+        let r = app
+            .post(
+                "/auth/phone/code",
+                &[("csrf_token", &token), ("code", code)],
+            )
+            .await;
+        assert_eq!(r.status, status, "{code}");
+    }
+    assert_eq!(app.get("/client").await.status, StatusCode::OK);
+
+    // Replacing the number needs the password.
+    let token = csrf(&mut app, "/auth/phone").await;
+    let form = send(token, "0533 765 43 21", "wrong");
+    let form: Vec<_> = form.iter().map(|(k, v)| (&**k, &**v)).collect();
+    assert_eq!(
+        app.post("/auth/phone", &form).await.status,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+
+    // From now on by SMS, and asking for e-mail changes nothing.
+    app.cookies.clear();
+    login(&mut app, &email, PASSWORD).await;
+    let page = app.get("/auth/2fa").await;
+    assert!(page.body.contains("*** *** 45 67"), "{}", page.body);
+    assert!(!page.body.contains("value=\"email\""), "no e-mail choice");
+    let token = page.csrf();
+    app.post(
+        "/auth/2fa/resend",
+        &[("csrf_token", token.as_str()), ("channel", "email")],
+    )
+    .await;
+    assert_eq!(plant_code(&app, id, "123456").await.1, "sms");
     app.cleanup().await;
 }

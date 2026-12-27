@@ -246,9 +246,8 @@ pub(super) async fn submit(
             remember,
             next: safe_next(form.next.as_deref()),
             previous: user.0.as_deref(),
-            proof: super::Proof::Password {
-                device: super::login_code::device_token(&state, &headers).as_deref(),
-            },
+            proof: super::Proof::Password,
+            device: super::login_code::device_token(&state, &headers).as_deref(),
         },
     )
     .await

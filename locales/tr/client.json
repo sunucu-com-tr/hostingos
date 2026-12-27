@@ -504,7 +504,11 @@
     "twofa_on": "Hesabınız doğrulama uygulamasıyla korunuyor.",
     "unlink": "Bağlantıyı kaldır",
     "unlink_confirm": "Bu giriş yöntemi kaldırılsın mı?",
-    "unlinked": "Bağlı hesap kaldırıldı."
+    "unlinked": "Bağlı hesap kaldırıldı.",
+    "phone_on": "Cep telefonunuz doğrulandı, giriş kodları SMS ile gelir.",
+    "phone_off": "Cep telefonunuzu doğrularsanız giriş kodları SMS ile gelir.",
+    "phone_change": "Numarayı değiştir",
+    "phone_add": "Cep telefonunu doğrula"
   },
   "services": {
     "access": "Erişim bilgileri",

@@ -134,7 +134,9 @@
     "sign_in": "Giriş doğrulaması",
     "login_code": "Yeni cihazdan girişte doğrulama kodu iste",
     "login_code_hint": "Parolayla giriş yapan herkese, daha önce doğrulanmamış bir cihazda 6 haneli kod sorulur. SMS entegrasyonu varsa ve hesapta cep telefonu kayıtlıysa kod SMS ile, yoksa e-postayla gider. Doğrulama uygulaması kullananlara uygulamadaki kod sorulur.",
-    "login_code_needs_mail": "Önce çalışan bir e-posta entegrasyonu ekleyin; kodlar e-postayla da gönderilir."
+    "login_code_needs_mail": "Önce çalışan bir e-posta entegrasyonu ekleyin; kodlar e-postayla da gönderilir.",
+    "client_2fa_required": "Müşterilerde ikinci adımı zorunlu kıl",
+    "client_2fa_required_hint": "Müşteri panele devam etmeden önce cep telefonunu SMS koduyla doğrular ya da doğrulama uygulaması kurar. Numarası doğrulanan müşteriye kod yalnızca SMS ile gider, Google ile girişte de yeni cihazda sorulur. SMS gönderilemezse kod e-postayla gider. Telefonunu kaybeden müşterinin ikinci adımını müşteri sayfasından sıfırlayabilirsiniz."
   },
   "registration": {
     "lead": "Müşterilerin nasıl hesap oluşturduğu.",
@@ -325,7 +327,8 @@
       "quote": "Fiyat teklifi",
       "network_notice": "Hizmet bildirimi (ağ durumu)",
       "login_code": "Giriş kodu",
-      "new_sign_in": "Yeni cihazdan giriş bildirimi"
+      "new_sign_in": "Yeni cihazdan giriş bildirimi",
+      "phone_changed": "Giriş numarası değişti bildirimi"
     },
     "undelivered_reason": "Gönderilmedi: e-posta servisi yapılandırılmamış."
   },

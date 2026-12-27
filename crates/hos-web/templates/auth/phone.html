@@ -1,0 +1,46 @@
+{% extends "layouts/auth.html" %}
+{% import "components/ui.html" as ui %}
+{% block card %}
+<header class="auth-card__head">
+  <span class="icon-tile">{{ icon("smartphone") }}</span>
+  <h1>{{ t("auth.phone.title") }}</h1>
+  <p>{% if let Some(w) = waiting %}{{ tv("auth.phone.lead_code", "address", w) }}{% else if required %}{{ t("auth.phone.lead_required") }}{% else %}{{ t("auth.phone.lead") }}{% endif %}</p>
+</header>
+{%- if waiting.is_some() %}
+<form class="form" method="post" action="{{ url("/auth/phone/code") }}" novalidate>
+  {% call ui::csrf() %}{% endcall %}
+  {% call ui::field("code", t("auth.two_factor.code"), "", error=errors.get("code"), hint=t("auth.login_code.hint"), required=true, autocomplete="one-time-code", inputmode="numeric", autofocus=true) %}{% endcall %}
+  <button type="submit" class="btn btn--primary btn--block btn--lg">{{ icon("shield") }}{{ t("auth.two_factor.verify") }}</button>
+</form>
+<form method="post" action="{{ url("/auth/phone/cancel") }}">
+  {% call ui::csrf() %}{% endcall %}
+  <button type="submit" class="btn btn--link">{{ t("auth.phone.again") }}</button>
+</form>
+{%- else %}
+{%- if let Some(c) = current %}
+<p class="small muted">{{ tv("auth.phone.current", "address", c) }}</p>
+{%- endif %}
+{%- if sms %}
+<form class="form" method="post" action="{{ url("/auth/phone") }}" novalidate>
+  {% call ui::csrf() %}{% endcall %}
+  {% call ui::field("phone", t("auth.phone.phone"), phone, kind="tel", error=errors.get("phone"), hint=t("auth.phone.phone_hint"), required=true, autocomplete="tel", inputmode="tel", placeholder="05XX XXX XX XX") %}{% endcall %}
+  {%- if current.is_some() && has_password %}
+  {% call ui::field("password", t("auth.two_factor.confirm_password"), "", kind="password", error=errors.get("password"), required=true, autocomplete="current-password") %}{% endcall %}
+  {%- endif %}
+  <button type="submit" class="btn btn--primary btn--block btn--lg">{{ t("auth.phone.send") }}</button>
+</form>
+{%- endif %}
+{%- if !totp %}
+<p class="small muted">{{ t("auth.phone.app_lead") }}</p>
+<a class="btn btn--ghost btn--block" href="{{ url("/auth/2fa/setup") }}">{{ icon("shield") }}{{ t("auth.phone.app") }}</a>
+{%- endif %}
+{%- endif %}
+{%- if required %}
+<form method="post" action="{{ url("/auth/logout") }}">
+  {% call ui::csrf() %}{% endcall %}
+  <button type="submit" class="btn btn--link">{{ t("auth.two_factor.cancel") }}</button>
+</form>
+{%- else %}
+<p><a href="{{ url("/client/account/security") }}">{{ icon("chevron-left") }}{{ t("auth.two_factor.back") }}</a></p>
+{%- endif %}
+{% endblock %}

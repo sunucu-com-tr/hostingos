@@ -504,7 +504,11 @@
     "twofa_on": "Your account is protected with an authenticator app.",
     "unlink": "Unlink",
     "unlink_confirm": "Remove this sign-in method?",
-    "unlinked": "Linked account removed."
+    "unlinked": "Linked account removed.",
+    "phone_on": "Your mobile number is confirmed; sign-in codes come by SMS.",
+    "phone_off": "Confirm your mobile number to get sign-in codes by SMS.",
+    "phone_change": "Change number",
+    "phone_add": "Confirm mobile number"
   },
   "services": {
     "access": "Access details",

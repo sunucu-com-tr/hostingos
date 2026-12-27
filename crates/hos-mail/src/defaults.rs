@@ -37,6 +37,8 @@ pub mod keys {
     pub const LOGIN_CODE: &str = "login_code";
     /// Someone signed in from a new device.
     pub const NEW_SIGN_IN: &str = "new_sign_in";
+    /// The confirmed mobile number of a user was replaced.
+    pub const PHONE_CHANGED: &str = "phone_changed";
     /// New invoice issued.
     pub const INVOICE_CREATED: &str = "invoice_created";
     /// Payment received.
@@ -69,6 +71,7 @@ pub mod keys {
         PASSWORD_RESET,
         LOGIN_CODE,
         NEW_SIGN_IN,
+        PHONE_CHANGED,
         INVOICE_CREATED,
         INVOICE_PAID,
         INVOICE_OVERDUE,
@@ -153,6 +156,10 @@ pub fn sample_context(key: &str) -> Value {
         }),
         keys::NEW_SIGN_IN => json!({
             "action_url": format!("{panel}/auth/forgot"),
+            "request": {"ip": "203.0.113.7"}
+        }),
+        keys::PHONE_CHANGED => json!({
+            "phone": "*** *** 45 67",
             "request": {"ip": "203.0.113.7"}
         }),
         keys::INVOICE_CREATED => json!({"invoice": {
@@ -450,6 +457,37 @@ Someone signed in to your {{company.name}} account from a new device with an SMS
 {{/if}}
 If this was not you, change your password now; that ends every session:
 {{action_url}}",
+    },
+    // ----------------------------------------------------------- phone_changed
+    DefaultTemplate {
+        key: keys::PHONE_CHANGED,
+        locale: Locale::Tr,
+        subject: "Giriş kodlarının gittiği numara değişti",
+        body_html: r#"<p>Merhaba {{user.name}},</p>
+<p>{{company.name}} hesabınızın giriş kodları artık {{phone}} numarasına gidecek.</p>
+{{#if request.ip}}<p>Değişiklik {{request.ip}} IP adresinden yapıldı.</p>{{/if}}
+<p>Bunu siz yapmadıysanız hemen bizimle iletişime geçin.</p>"#,
+        body_text: "Merhaba {{user.name}},
+
+{{company.name}} hesabınızın giriş kodları artık {{phone}} numarasına gidecek.
+{{#if request.ip}}Değişiklik {{request.ip}} IP adresinden yapıldı.
+{{/if}}
+Bunu siz yapmadıysanız hemen bizimle iletişime geçin.",
+    },
+    DefaultTemplate {
+        key: keys::PHONE_CHANGED,
+        locale: Locale::En,
+        subject: "The number for your sign-in codes changed",
+        body_html: r#"<p>Hi {{user.name}},</p>
+<p>Sign-in codes of your {{company.name}} account now go to {{phone}}.</p>
+{{#if request.ip}}<p>The change was made from IP address {{request.ip}}.</p>{{/if}}
+<p>If this was not you, contact us right away.</p>"#,
+        body_text: "Hi {{user.name}},
+
+Sign-in codes of your {{company.name}} account now go to {{phone}}.
+{{#if request.ip}}The change was made from IP address {{request.ip}}.
+{{/if}}
+If this was not you, contact us right away.",
     },
     // ---------------------------------------------------------- invoice_created
     DefaultTemplate {

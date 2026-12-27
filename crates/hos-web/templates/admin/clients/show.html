@@ -97,6 +97,9 @@
       {%- endif %}{% endif %}
       {%- if can("clients.manage") %}
       <form class="inline-form" method="post" action="{{ url(base ~ "/logins/" ~ l.user.id ~ "/password-reset") }}" data-confirm="{{ tv("admin.clients.reset_confirm", "email", l.user.email) }}">{% call ui::csrf() %}{% endcall %}<button class="btn btn--ghost btn--sm" type="submit">{{ icon("key") }}{{ t("admin.clients.reset_send") }}</button></form>
+      {%- if l.user.totp_enabled || l.user.phone_verified_at.is_some() %}
+      <form class="inline-form" method="post" action="{{ url(base ~ "/logins/" ~ l.user.id ~ "/reset-second-step") }}" data-confirm="{{ tv("admin.clients.second_step_confirm", "email", l.user.email) }}">{% call ui::csrf() %}{% endcall %}<button class="btn btn--ghost btn--sm" type="submit">{{ icon("shield") }}{{ t("admin.clients.second_step_send") }}</button></form>
+      {%- endif %}
       {%- endif %}</span>{{ sbadge(l.user.status.as_str()) }}</li>{% endfor %}</ul>
     {%- endif %}
     {%- if can("clients.manage") %}

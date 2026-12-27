@@ -408,6 +408,7 @@ const WRITE_BLOCKED: &[&str] = &[
     // The shared demo logins: no 2FA, password, linked identity, session
     // or account deletion.
     "/auth/2fa/setup",
+    "/auth/phone",
     "/auth/2fa/disable",
     "/client/account/password",
     "/client/account/identities/**",

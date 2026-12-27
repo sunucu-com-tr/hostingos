@@ -134,7 +134,9 @@
     "sign_in": "Sign-in verification",
     "login_code": "Ask for a code when signing in from a new device",
     "login_code_hint": "Everyone who signs in with a password is asked for a 6-digit code on a device that has not been verified before. It goes by SMS when there is an SMS integration and the account has a mobile number, otherwise by e-mail. Users with an authenticator app are asked for its code.",
-    "login_code_needs_mail": "Add a working e-mail integration first; codes are sent by e-mail too."
+    "login_code_needs_mail": "Add a working e-mail integration first; codes are sent by e-mail too.",
+    "client_2fa_required": "Require a second step for clients",
+    "client_2fa_required_hint": "Before using the panel, a client confirms a mobile number with an SMS code or sets up an authenticator app. A confirmed number then gets the codes by SMS only, also for Google sign-ins on a new device; if the SMS cannot be sent, the code goes by e-mail. When a client loses the phone, reset the second step on the client's page."
   },
   "registration": {
     "lead": "How clients create accounts.",
@@ -325,7 +327,8 @@
       "quote": "Quote",
       "network_notice": "Service notice (network status)",
       "login_code": "Sign-in code",
-      "new_sign_in": "New device sign-in notice"
+      "new_sign_in": "New device sign-in notice",
+      "phone_changed": "Sign-in number changed"
     },
     "undelivered_reason": "Not sent: no mail service is configured."
   },

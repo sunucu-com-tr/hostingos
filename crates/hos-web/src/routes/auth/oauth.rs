@@ -560,6 +560,7 @@ pub(super) async fn callback(
             next: pending.return_to.clone(),
             previous: user.0.as_deref(),
             proof: super::Proof::Mailbox,
+            device: super::login_code::device_token(&state, &headers).as_deref(),
         },
     )
     .await?;

@@ -791,6 +791,14 @@ pub struct VmRow {
     pub updated_at: DateTime<Utc>,
 }
 
+impl VmRow {
+    /// Staff linked a machine that existed before the service was sold here:
+    /// HostingOS runs it but never deletes, rebuilds or resizes it.
+    pub fn is_adopted(&self) -> bool {
+        self.metadata.get("linked_by_staff").and_then(Json::as_bool) == Some(true)
+    }
+}
+
 /// VM data from a provider (create or sync).
 #[derive(Debug, Clone)]
 pub struct VmInput {
@@ -1105,6 +1113,49 @@ pub async fn claim_ip(
     .fetch_one(&mut *conn)
     .await?;
     Ok(!taken)
+}
+
+/// The address of an adopted machine now belongs to its service (client area,
+/// reverse DNS). `false`: not in a pool, or assigned to another service.
+pub async fn adopt_service_ip(
+    db: impl PgExecutor<'_>,
+    tenant_id: TenantId,
+    service_id: ServiceId,
+    vm_id: VmId,
+    address: IpAddr,
+) -> DbResult<bool> {
+    let res = sqlx::query(
+        "update ip_addresses set status = 'assigned', service_id = $2, vm_id = $3,
+                assigned_at = now(), updated_at = now()
+          where tenant_id = $1 and host(address) = host($4::inet)
+            and (service_id is null or service_id = $2)",
+    )
+    .bind(tenant_id)
+    .bind(service_id)
+    .bind(vm_id)
+    .bind(address)
+    .execute(db)
+    .await?;
+    Ok(res.rows_affected() > 0)
+}
+
+/// The machine of an ended service still runs: its addresses must not be
+/// handed to the next order.
+pub async fn hold_service_ips(
+    db: impl PgExecutor<'_>,
+    tenant_id: TenantId,
+    service_id: ServiceId,
+) -> DbResult<u64> {
+    let res = sqlx::query(
+        "update ip_addresses set status = 'reserved', service_id = null, vm_id = null,
+                assigned_at = null, updated_at = now()
+          where tenant_id = $1 and service_id = $2",
+    )
+    .bind(tenant_id)
+    .bind(service_id)
+    .execute(db)
+    .await?;
+    Ok(res.rows_affected())
 }
 
 /// Frees every address held by a service. Its reverse DNS goes with it: the

@@ -27,6 +27,7 @@ use hos_core::domain::{IntegrationCategory, InvoiceStatus, Locale, ProductType, 
 use hos_core::ids::{ClientId, IntegrationId, InvoiceId, ServiceId};
 use hos_core::integrations::gateway::{PaymentEventKind, RefundStatus};
 use hos_core::integrations::mailer::Mailbox;
+use hos_core::integrations::virt::{PowerAction, VmRef};
 use hos_core::money::{BillingCycle, Currency};
 use hos_db::repo::carts::NewCartItem;
 use hos_db::repo::payments::{self, TransactionRow};
@@ -241,6 +242,73 @@ async fn vm_reinstall_only_accepts_offered_templates() {
         .vm_reinstall(t, svc, Some(client), "debian-12", Vec::new())
         .await
         .unwrap();
+    env.cleanup().await;
+}
+
+/// A server that existed before staff linked it is never rebuilt or deleted,
+/// and its address does not go to the next order.
+#[tokio::test]
+async fn an_adopted_server_survives_reinstall_and_termination() {
+    let Some(env) = Env::new().await else { return };
+    let t = env.tenant;
+    let gw = env.gateway().await;
+    let virt = env.virt(false).await;
+    env.ip_pool(virt).await;
+    let (client, svc) = active_vps(&env, gw, virt, "Eski").await;
+    let vm = services::vm_for_service(&env.pool, t, svc)
+        .await
+        .unwrap()
+        .expect("vm");
+    sqlx::query(
+        "update vms set metadata = metadata || '{\"linked_by_staff\": true}' where id = $1",
+    )
+    .bind(vm.id)
+    .execute(&env.pool)
+    .await
+    .unwrap();
+    let ip = services::service_ips(&env.pool, t, svc).await.unwrap()[0].address;
+
+    let (_, _, caps) = env.billing.vm_info(t, svc, Some(client)).await.unwrap();
+    assert!(!caps.reinstall && !caps.snapshots);
+    for caller in [Some(client), None] {
+        let err = env
+            .billing
+            .vm_reinstall(t, svc, caller, "debian-12", Vec::new())
+            .await
+            .expect_err("no rebuild");
+        assert!(matches!(err, CoreError::Forbidden(_)), "{err}");
+    }
+    assert!(matches!(
+        env.billing
+            .vm_create_snapshot(t, svc, Some(client), "deneme")
+            .await,
+        Err(CoreError::Forbidden(_))
+    ));
+    env.billing
+        .vm_power(t, svc, Some(client), PowerAction::Reboot)
+        .await
+        .expect("power still works");
+
+    env.billing
+        .terminate_service(t, svc, RunContext::default())
+        .await
+        .unwrap();
+    let provider = env.billing.registry().virt(t, virt).await.unwrap();
+    provider
+        .get_vm(&VmRef {
+            node: vm.node.clone(),
+            id: vm.external_id.clone(),
+        })
+        .await
+        .expect("the machine is still there");
+    let status: String =
+        sqlx::query_scalar("select status from ip_addresses where tenant_id = $1 and address = $2")
+            .bind(t)
+            .bind(ip)
+            .fetch_one(&env.pool)
+            .await
+            .unwrap();
+    assert_eq!(status, "reserved");
     env.cleanup().await;
 }
 

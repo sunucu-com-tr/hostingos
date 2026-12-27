@@ -77,6 +77,10 @@ pub(super) fn routes() -> Router<AppState> {
             "/admin/clients/{id}/logins/{user}/password-reset",
             post(send_login_reset),
         )
+        .route(
+            "/admin/clients/{id}/logins/{user}/reset-second-step",
+            post(reset_second_step),
+        )
         .route("/admin/clients/{id}/{tab}", get(show_tab))
 }
 
@@ -1380,6 +1384,40 @@ async fn send_login_reset(
     )
     .await?;
     Ok(done(&ctx, &back, "admin.clients.reset_sent"))
+}
+
+/// A client lost the phone or the authenticator app: forgets both, the
+/// trusted devices and every session. The next sign-in uses an e-mail code.
+async fn reset_second_step(
+    State(state): State<AppState>,
+    tenant: Tenant,
+    RequirePermission { .. }: RequirePermission<perm::ClientsManage>,
+    au: Audit,
+    Path((id, user_id)): Path<(Uuid, Uuid)>,
+    ctx: PageCtx,
+) -> AppResult<Response> {
+    let c = load(&state, &tenant, id.into()).await?;
+    let back = format!("/admin/clients/{}", c.id);
+    let login = arepo::client_logins(&state.pool, tenant.id, c.id)
+        .await?
+        .into_iter()
+        .find(|l| {
+            l.user.id == UserId::from(user_id) && l.user.kind == hos_core::domain::UserKind::Client
+        })
+        .ok_or(AppError::NotFound)?;
+    let mut tx = state.pool.begin().await?;
+    identity::disable_totp(&mut *tx, tenant.id, login.user.id).await?;
+    identity::clear_verified_phone(&mut *tx, tenant.id, login.user.id).await?;
+    identity::delete_user_sessions(&mut *tx, tenant.id, login.user.id, None).await?;
+    tx.commit().await?;
+    au.log(
+        &state,
+        "client.second_step_reset",
+        Some(("client", c.id.into())),
+        json!({"user": login.user.id, "email": login.user.email}),
+    )
+    .await?;
+    Ok(done(&ctx, &back, "admin.clients.second_step_reset"))
 }
 
 async fn send_email(

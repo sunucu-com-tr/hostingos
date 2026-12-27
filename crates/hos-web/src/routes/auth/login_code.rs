@@ -7,6 +7,11 @@
 //! always; sign-ins that prove the mailbox (Google / GitHub, invitations,
 //! registration) need no code.
 //!
+//! With `security.client_2fa_required` clients need a confirmed mobile number
+//! or an authenticator app ([`super::phone`]). A confirmed number then gets a
+//! code for every new device, Google / GitHub included, and e-mail is only
+//! used when the SMS provider fails.
+//!
 //! * The code lives five minutes and five tries, is stored hashed and goes
 //!   with the session. At most five are sent per user in 15 minutes.
 //! * "Do not ask again on this device" keeps a random token in an HttpOnly
@@ -23,6 +28,7 @@ use chrono::{Duration, Utc};
 use hos_auth::ratelimit::RateDecision;
 use hos_auth::session::{CookieAttributes, build_cookie, hash_session_token};
 use hos_core::crypto;
+use hos_core::domain::UserKind;
 use hos_core::ids::SessionId;
 use hos_db::repo::identity::{self, UserRow};
 use http::header::SET_COOKIE;
@@ -40,8 +46,8 @@ use crate::state::{AppState, check_rate};
 use crate::tenant::Tenant;
 use crate::view::{PageCtx, render_status};
 
-const CODE_MINUTES: i64 = 5;
-const MAX_ATTEMPTS: i32 = 5;
+pub(super) const CODE_MINUTES: i64 = 5;
+pub(super) const MAX_ATTEMPTS: i32 = 5;
 const DEVICE_DAYS: i64 = 30;
 const COOKIE: &str = "hos_device";
 const COOKIE_SECURE: &str = "__Host-hos_device";
@@ -79,10 +85,22 @@ pub fn device_token(state: &AppState, headers: &HeaderMap) -> Option<String> {
 
 /// `login_codes.code_hash`; bound to the session the code was made for.
 pub fn code_hash(session_id: SessionId, code: &str) -> String {
-    crypto::hash_token(&format!("{}:{code}", session_id.as_uuid()))
+    scoped_hash(session_id.as_uuid(), code)
 }
 
-fn new_code() -> String {
+/// Hash of a code that is only good for `scope` (a session or a user).
+pub fn scoped_hash(scope: &uuid::Uuid, code: &str) -> String {
+    crypto::hash_token(&format!("{scope}:{code}"))
+}
+
+/// The message with the code. The provider limits the length; the code must
+/// never be cut off.
+pub(super) fn sms_text(tenant: &Tenant, ctx: &PageCtx, code: &str) -> String {
+    let company: String = tenant.display_name().chars().take(40).collect();
+    ctx.tv2("auth.login_code.sms", "company", company, "code", code)
+}
+
+pub(super) fn new_code() -> String {
     format!(
         "{:06}",
         u64::from_le_bytes(crypto::random_bytes::<8>()) % 1_000_000
@@ -90,7 +108,7 @@ fn new_code() -> String {
 }
 
 /// `+90 *** *** 45 67`, `ay***@example.com`.
-fn masked(channel: Channel, address: &str) -> String {
+pub(super) fn masked(channel: Channel, address: &str) -> String {
     match channel {
         Channel::Sms => {
             let tail: String = address
@@ -111,6 +129,30 @@ fn masked(channel: Channel, address: &str) -> String {
     }
 }
 
+/// The SMS provider, if there is a working one.
+pub(super) async fn sms_provider(
+    state: &AppState,
+    tenant: &Tenant,
+) -> Option<std::sync::Arc<dyn hos_core::integrations::SmsSender>> {
+    match state.billing.registry().sms(tenant.id).await {
+        Ok(p) => p,
+        Err(e) => {
+            tracing::warn!(error = %e, "loading the SMS provider failed");
+            None
+        }
+    }
+}
+
+/// Whether the user may not choose e-mail: clients need a second step and
+/// this one confirmed a mobile number.
+async fn sms_only(state: &AppState, tenant: &Tenant, user: &UserRow) -> AppResult<bool> {
+    Ok(user.kind == UserKind::Client
+        && user.phone_verified_at.is_some()
+        && crate::routes::admin::settings::security::policy(state, tenant.id)
+            .await?
+            .client_2fa_required)
+}
+
 /// The SMS provider and the user's number, when it can reach that number.
 async fn sms_route(
     state: &AppState,
@@ -123,14 +165,7 @@ async fn sms_route(
         String,
     )>,
 )> {
-    let provider = match state.billing.registry().sms(tenant.id).await {
-        Ok(p) => p,
-        Err(e) => {
-            tracing::warn!(error = %e, "loading the SMS provider failed");
-            None
-        }
-    };
-    let Some(provider) = provider else {
+    let Some(provider) = sms_provider(state, tenant).await else {
         return Ok((false, None));
     };
     let phone = identity::login_phone(&state.pool, tenant.id, user.id).await?;
@@ -138,15 +173,22 @@ async fn sms_route(
     Ok((true, number.map(|n| (provider, n))))
 }
 
-/// Whether a password sign-in of `user` from this browser needs a code.
+/// Whether a sign-in of `user` from this browser needs a code. `mailbox`: it
+/// was proven by an e-mail account instead of a password.
 pub async fn required(
     state: &AppState,
     tenant: &Tenant,
     user: &UserRow,
     device: Option<&str>,
+    mailbox: bool,
 ) -> AppResult<bool> {
     let policy = crate::routes::admin::settings::security::policy(state, tenant.id).await?;
-    if !policy.login_code || crate::demo::lockout_exempt(state, &tenant.slug, &user.email) {
+    let wanted = if mailbox {
+        sms_only(state, tenant, user).await?
+    } else {
+        policy.login_code || (policy.client_2fa_required && user.kind == UserKind::Client)
+    };
+    if !wanted || crate::demo::lockout_exempt(state, &tenant.slug, &user.email) {
         return Ok(false);
     }
     if let Some(token) = device
@@ -184,22 +226,22 @@ pub async fn send(
     by_email: bool,
 ) -> AppResult<()> {
     let code = new_code();
-    let store = async |channel: Channel| {
+    let store = async |channel: Channel, address: &str| {
         identity::put_login_code(
             &state.pool,
             tenant.id,
             session_id,
             channel.as_str(),
+            address,
             &code_hash(session_id, &code),
             Utc::now() + Duration::minutes(CODE_MINUTES),
         )
         .await
     };
+    let by_email = by_email && !sms_only(state, tenant, user).await?;
     if !by_email && let (_, Some((provider, number))) = sms_route(state, tenant, user).await? {
-        store(Channel::Sms).await?;
-        // The provider limits the length; the code must never be cut off.
-        let company: String = tenant.display_name().chars().take(40).collect();
-        let text = ctx.tv2("auth.login_code.sms", "company", company, "code", &code);
+        store(Channel::Sms, &number).await?;
+        let text = sms_text(tenant, ctx, &code);
         match provider.send_code(&number, &text).await {
             Ok(()) => return Ok(()),
             Err(e) => {
@@ -207,7 +249,7 @@ pub async fn send(
             }
         }
     }
-    store(Channel::Email).await?;
+    store(Channel::Email, &user.email).await?;
     let mut to = crate::mail::Recipient::new(user.email.clone(), Some(user.display_name()));
     to.user_id = Some(user.id);
     crate::mail::send_email(
@@ -259,11 +301,11 @@ pub(super) async fn page(
     ctx.set_title(title);
     let (sms_on, route) = sms_route(state, tenant, user).await?;
     let by_sms = row.channel == Channel::Sms.as_str();
-    let address = match &route {
-        Some((_, number)) if by_sms => masked(Channel::Sms, number),
-        _ if by_sms => String::new(),
-        _ => masked(Channel::Email, &user.email),
-    };
+    let address = masked(
+        if by_sms { Channel::Sms } else { Channel::Email },
+        &row.address,
+    );
+    let sms_only = sms_only(state, tenant, user).await?;
     let status = if errors.any() {
         StatusCode::UNPROCESSABLE_ENTITY
     } else {
@@ -274,8 +316,8 @@ pub(super) async fn page(
         &CodePage {
             by_sms,
             address,
-            other: by_sms || route.is_some(),
-            add_phone: sms_on && route.is_none() && user.kind == hos_core::domain::UserKind::Client,
+            other: (by_sms && !sms_only) || (!by_sms && route.is_some()),
+            add_phone: sms_on && route.is_none() && user.kind == UserKind::Client,
             trust,
             errors,
             ctx,
@@ -339,6 +381,10 @@ pub(super) async fn verify(
         }
     }
     if row.channel == Channel::Sms.as_str() {
+        // The number is the user's: no separate confirmation needed.
+        if user.kind == UserKind::Client && user.phone_verified_at.is_none() {
+            identity::set_verified_phone(&state.pool, tenant.id, user.id, &row.address).await?;
+        }
         // Signed in without the mailbox being involved: tell its owner.
         let mut to = crate::mail::Recipient::new(user.email.clone(), Some(user.display_name()));
         to.user_id = Some(user.id);

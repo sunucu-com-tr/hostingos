@@ -33,6 +33,8 @@
       {%- else %}
       <a class="btn btn--primary" href="{{ url("/auth/2fa/setup") }}">{{ icon("shield") }}{{ t("client.security.twofa_enable") }}</a>
       {%- endif %}
+      <p class="small muted">{% if phone_verified %}{{ t("client.security.phone_on") }}{% else %}{{ t("client.security.phone_off") }}{% endif %}</p>
+      <a class="btn btn--ghost" href="{{ url("/auth/phone") }}">{{ icon("smartphone") }}{% if phone_verified %}{{ t("client.security.phone_change") }}{% else %}{{ t("client.security.phone_add") }}{% endif %}</a>
       {%- endif %}
     </div>
   </section>

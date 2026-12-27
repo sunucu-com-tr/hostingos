@@ -292,10 +292,12 @@ async fn load(
             } else {
                 build_principal(state, tid, &user, &row).await?
             };
-            let mfa_setup_required = user.kind == UserKind::Staff
-                && !user.totp_enabled
+            let mfa_setup_required = !user.totp_enabled
                 && row.impersonator_id.is_none()
-                && policy.as_ref().is_some_and(|p| p.staff_2fa_required);
+                && policy.as_ref().is_some_and(|p| match user.kind {
+                    UserKind::Staff => p.staff_2fa_required,
+                    UserKind::Client => p.client_2fa_required && user.phone_verified_at.is_none(),
+                });
             SessionInfo {
                 id: row.id,
                 token_hash: hash,

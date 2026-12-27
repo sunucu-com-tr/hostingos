@@ -332,7 +332,8 @@
     "settings_auto_blog_run": "Otomatik blog yazısını elle başlattı",
     "settings_support_bot": "Destek botu ayarlarını değiştirdi",
     "settings_chat": "Sohbet asistanı ayarlarını değiştirdi",
-    "chat_delete": "Sohbet yazışmasını sildi"
+    "chat_delete": "Sohbet yazışmasını sildi",
+    "client_second_step_reset": "Müşterinin girişteki ikinci adımını sıfırladı"
   },
   "billing": {
     "attempt_awaiting_transfer": "Havale bekleniyor",
@@ -647,7 +648,10 @@
     "reset_send": "Parola sıfırlama bağlantısı gönder",
     "reset_confirm": "{email} adresine parola sıfırlama bağlantısı gönderilsin mi? Müşteri yeni parolasını kendisi belirler.",
     "reset_sent": "Parola sıfırlama bağlantısı gönderildi.",
-    "reset_inactive": "Bu giriş hesabı etkin değil; bağlantı gönderilmedi."
+    "reset_inactive": "Bu giriş hesabı etkin değil; bağlantı gönderilmedi.",
+    "second_step_send": "İkinci adımı sıfırla",
+    "second_step_confirm": "{email} hesabının doğrulanmış telefonu ve doğrulama uygulaması silinsin mi? Açık oturumları kapanır, bir sonraki girişte kod e-postayla gider. Önce müşterinin kimliğinden emin olun.",
+    "second_step_reset": "İkinci adım sıfırlandı."
   },
   "common": {
     "activate": "Etkinleştir",
@@ -1055,7 +1059,8 @@
     "vms": "Sanal sunucular",
     "vms_lead": "Sağlayıcıdaki sunucuyu bir hizmete bağlamak için hizmet ID'sini girin.",
     "webhook_hint": "Sağlayıcı panelinde bildirim adresi olarak tanımlayın.",
-    "webhook_url": "Webhook adresi"
+    "webhook_url": "Webhook adresi",
+    "vm_link_taken": "Bu sunucu başka bir hizmete bağlı ya da hizmetin zaten bir sunucusu var."
   },
   "invoices": {
     "add_item": "Kalem ekle",

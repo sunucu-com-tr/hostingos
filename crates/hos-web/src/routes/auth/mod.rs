@@ -10,6 +10,7 @@
 //! | `GET /auth/oauth/{google,github}` (+ `/callback`), `POST …/link` | [`oauth`] |
 //! | `GET/POST /auth/2fa`, `GET/POST /auth/2fa/setup`, `POST /auth/2fa/disable` | [`two_factor`] |
 //! | `GET/POST /auth/2fa` (new device), `POST /auth/2fa/resend` | [`login_code`] |
+//! | `GET/POST /auth/phone`, `POST /auth/phone/{code,cancel}` | [`phone`] |
 //! | `GET/POST /auth/invite?token=` | [`invite`] (staff invitation acceptance) |
 //!
 //! Security notes: rate limits per IP ([`crate::state::Limits`]), per-email
@@ -22,6 +23,7 @@ pub mod login;
 pub mod login_code;
 pub mod oauth;
 pub mod password;
+pub mod phone;
 pub mod register;
 pub mod two_factor;
 pub mod verify;
@@ -70,6 +72,9 @@ pub fn router(_state: &AppState) -> Router<AppState> {
         )
         .route("/auth/2fa/resend", post(login_code::resend))
         .route("/auth/2fa/disable", post(two_factor::disable))
+        .route("/auth/phone", get(phone::form).post(phone::submit))
+        .route("/auth/phone/code", post(phone::confirm))
+        .route("/auth/phone/cancel", post(phone::cancel))
         .route("/auth/invite", get(invite::form).post(invite::submit))
 }
 
@@ -121,17 +126,16 @@ pub struct LoginOutcome<'a> {
     /// The session being replaced (fixation defence).
     pub previous: Option<&'a SessionInfo>,
     /// What the user proved to get here.
-    pub proof: Proof<'a>,
+    pub proof: Proof,
+    /// The browser's trusted-device token ([`login_code::device_token`]).
+    pub device: Option<&'a str>,
 }
 
 /// How a sign-in was proven, before any second step.
 #[derive(Debug, Clone, Copy)]
-pub enum Proof<'a> {
-    /// The password only; `device` is the browser's trusted-device token.
-    Password {
-        /// See [`login_code::device_token`].
-        device: Option<&'a str>,
-    },
+pub enum Proof {
+    /// The password only.
+    Password,
     /// Control of the mailbox (Google / GitHub, invitation, registration).
     Mailbox,
 }
@@ -164,12 +168,14 @@ pub async fn begin_session(
         session::end_session(state, prev).await?;
     }
     let needs_code = !o.user.totp_enabled
-        && match o.proof {
-            Proof::Password { device } => {
-                login_code::required(state, tenant, o.user, device).await?
-            }
-            Proof::Mailbox => false,
-        };
+        && login_code::required(
+            state,
+            tenant,
+            o.user,
+            o.device,
+            matches!(o.proof, Proof::Mailbox),
+        )
+        .await?;
     if needs_code && !login_code::may_send(state, o.user) {
         return Ok(crate::flash::redirect(
             &ctx.url("/auth/login"),
@@ -220,6 +226,7 @@ pub async fn revoke_unverified_account(
     keep: Option<(hos_db::enums::OAuthProvider, &str)>,
 ) -> AppResult<()> {
     identity::disable_totp(&mut *conn, tenant_id, user_id).await?;
+    identity::clear_verified_phone(&mut *conn, tenant_id, user_id).await?;
     identity::delete_user_sessions(&mut *conn, tenant_id, user_id, None).await?;
     let identities = identity::delete_user_identities(&mut *conn, tenant_id, user_id, keep).await?;
     let keys = identity::revoke_user_api_keys(&mut *conn, tenant_id, user_id).await?;

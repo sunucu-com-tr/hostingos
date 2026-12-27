@@ -332,7 +332,8 @@
     "settings_auto_blog_run": "Started an automatic blog post manually",
     "settings_support_bot": "Changed the support bot settings",
     "settings_chat": "Changed the chat assistant settings",
-    "chat_delete": "Deleted a chat conversation"
+    "chat_delete": "Deleted a chat conversation",
+    "client_second_step_reset": "Reset the customer's second sign-in step"
   },
   "billing": {
     "attempt_awaiting_transfer": "Awaiting transfer",
@@ -647,7 +648,10 @@
     "reset_send": "Send password reset link",
     "reset_confirm": "Send a password reset link to {email}? The customer chooses the new password.",
     "reset_sent": "Password reset link sent.",
-    "reset_inactive": "This login is not active; no link was sent."
+    "reset_inactive": "This login is not active; no link was sent.",
+    "second_step_send": "Reset second step",
+    "second_step_confirm": "Remove the confirmed phone and the authenticator app of {email}? Open sessions end and the next code goes by e-mail. Make sure who you are talking to first.",
+    "second_step_reset": "The second step was reset."
   },
   "common": {
     "activate": "Activate",
@@ -1055,7 +1059,8 @@
     "vms": "Virtual machines",
     "vms_lead": "Enter a service ID to link a provider VM to a service.",
     "webhook_hint": "Set this as the notification URL in the provider's dashboard.",
-    "webhook_url": "Webhook URL"
+    "webhook_url": "Webhook URL",
+    "vm_link_taken": "This server belongs to another service, or the service already has a server."
   },
   "invoices": {
     "add_item": "Add line",

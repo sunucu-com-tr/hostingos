@@ -1395,13 +1395,22 @@ const SECURITY: &[Section] = &[
     Section {
         title: "admin_settings.security.sign_in",
         lead: "",
-        defs: &[def(
-            security::KEY_LOGIN_CODE,
-            "admin_settings.security.login_code",
-            "admin_settings.security.login_code_hint",
-            Kind::Bool,
-            "false",
-        )],
+        defs: &[
+            def(
+                security::KEY_LOGIN_CODE,
+                "admin_settings.security.login_code",
+                "admin_settings.security.login_code_hint",
+                Kind::Bool,
+                "false",
+            ),
+            def(
+                security::KEY_CLIENT_2FA,
+                "admin_settings.security.client_2fa_required",
+                "admin_settings.security.client_2fa_required_hint",
+                Kind::Bool,
+                "false",
+            ),
+        ],
     },
     Section {
         title: "admin_settings.security.staff",
@@ -1475,13 +1484,12 @@ async fn security_save(
             ctx.t("admin_settings.security.enable_own_2fa_first"),
         );
     }
-    if values.get(security::KEY_LOGIN_CODE).is_some_and(truthy)
-        && !state.billing.registry().mail_delivers(tenant.id).await
-    {
-        errors.add(
-            security::KEY_LOGIN_CODE,
-            ctx.t("admin_settings.security.login_code_needs_mail"),
-        );
+    for key in [security::KEY_LOGIN_CODE, security::KEY_CLIENT_2FA] {
+        if values.get(key).is_some_and(truthy)
+            && !state.billing.registry().mail_delivers(tenant.id).await
+        {
+            errors.add(key, ctx.t("admin_settings.security.login_code_needs_mail"));
+        }
     }
     if errors.any() {
         return render_form(
