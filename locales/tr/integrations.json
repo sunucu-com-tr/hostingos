@@ -104,7 +104,7 @@
     },
     "vijson_release": {
       "label": "VI/JSON sürümü",
-      "help": "vCenter 8.0 U1+: anlık görüntüleri, disk büyütmeyi ve canlı ölçümleri etkinleştirir."
+      "help": "vCenter 8.0 U1+: anlık görüntüleri ve disk büyütmeyi etkinleştirir."
     },
     "timeout_secs": {
       "label": "HTTP zaman aşımı (sn)"

@@ -3,8 +3,8 @@
 use hos_core::IntegrationError;
 use hos_core::integrations::VirtProvider;
 use hos_core::integrations::virt::{
-    ConsoleKind, ConsoleTransport, IpConfig, NetworkSpec, PowerAction, SnapshotRequest, VmRef,
-    VmSpec,
+    ConsoleKind, ConsoleTransport, IpConfig, MetricsRange, NetworkSpec, PowerAction,
+    SnapshotRequest, VmRef, VmSpec,
 };
 use hos_core::secret::SecretString;
 use hos_virt::{OutboundPolicy, VmwareProvider};
@@ -923,4 +923,168 @@ async fn a_licensed_windows_order_needs_a_stored_key() {
         build(json!({"password": PASSWORD, "windows_key_2025": "not-a-key"})),
         Err(IntegrationError::Config(_))
     ));
+}
+
+fn soap(body: &str) -> ResponseTemplate {
+    ResponseTemplate::new(200).set_body_raw(
+        format!(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<soapenv:Envelope \
+             xmlns:soapenv=\"http://schemas.xmlsoap.org/soap/envelope/\" \
+             xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\">\n<soapenv:Body>\n{body}\n\
+             </soapenv:Body>\n</soapenv:Envelope>"
+        ),
+        "text/xml",
+    )
+}
+
+/// vCenter 7: no VI/JSON, the figures come over SOAP; an expired session is
+/// renewed once.
+#[tokio::test]
+async fn usage_figures_on_vcenter_7() {
+    let server = MockServer::start().await;
+    mount_login(&server, "sess").await;
+    Mock::given(method("GET"))
+        .and(path("/api/vcenter/vm/vm-7"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(vm_info("POWERED_ON", 80 * 1_073_741_824)),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/sdk"))
+        .and(body_string_contains("<Login "))
+        .and(body_string_contains(format!("<userName>{USER}</userName>")))
+        .respond_with(
+            soap("<LoginResponse xmlns=\"urn:vim25\"><returnval><key>k</key></returnval></LoginResponse>")
+                .insert_header("set-cookie", "vmware_soap_session=\"abc\"; Path=/; HttpOnly; Secure;"),
+        )
+        .expect(2)
+        .mount(&server)
+        .await;
+    // The first call after the login meets an expired session.
+    Mock::given(method("POST"))
+        .and(path("/sdk"))
+        .and(body_string_contains("summary.quickStats"))
+        .respond_with(ResponseTemplate::new(500).set_body_string(
+            "<soapenv:Envelope xmlns:soapenv=\"http://schemas.xmlsoap.org/soap/envelope/\"><soapenv:Body>\
+             <soapenv:Fault><faultcode>ServerFaultCode</faultcode><faultstring>The session is not \
+             authenticated.</faultstring><detail><NotAuthenticatedFault/></detail></soapenv:Fault>\
+             </soapenv:Body></soapenv:Envelope>",
+        ))
+        .up_to_n_times(1)
+        .with_priority(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/sdk"))
+        .and(header("cookie", "vmware_soap_session=\"abc\""))
+        .and(body_string_contains("summary.quickStats"))
+        .respond_with(soap(
+            "<RetrievePropertiesResponse xmlns=\"urn:vim25\"><returnval><obj type=\"VirtualMachine\">vm-7</obj>\
+             <propSet><name>guest.disk</name><val xsi:type=\"ArrayOfGuestDiskInfo\"><GuestDiskInfo>\
+             <diskPath>C:\\</diskPath><capacity>85058383872</capacity><freeSpace>74320965632</freeSpace>\
+             </GuestDiskInfo></val></propSet>\
+             <propSet><name>summary.quickStats</name><val xsi:type=\"VirtualMachineQuickStats\">\
+             <overallCpuUsage>1000</overallCpuUsage><guestMemoryUsage>409</guestMemoryUsage>\
+             <uptimeSeconds>6395</uptimeSeconds></val></propSet>\
+             <propSet><name>summary.runtime.maxCpuUsage</name><val xsi:type=\"xsd:int\">8000</val></propSet>\
+             </returnval></RetrievePropertiesResponse>",
+        ))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/sdk"))
+        .and(body_string_contains("summary.config.memorySizeMB"))
+        .respond_with(soap(
+            "<RetrievePropertiesResponse xmlns=\"urn:vim25\"><returnval><obj type=\"VirtualMachine\">vm-7</obj>\
+             <propSet><name>summary.config.memorySizeMB</name><val xsi:type=\"xsd:int\">8192</val></propSet>\
+             </returnval></RetrievePropertiesResponse>",
+        ))
+        .mount(&server)
+        .await;
+    let counter = |id: u32, group: &str, name: &str| {
+        format!(
+            "<PerfCounterInfo><key>{id}</key><nameInfo><label>x</label><key>{name}</key></nameInfo>\
+             <groupInfo><key>{group}</key></groupInfo><rollupType>average</rollupType></PerfCounterInfo>"
+        )
+    };
+    Mock::given(method("POST"))
+        .and(path("/sdk"))
+        .and(body_string_contains("perfCounter"))
+        .respond_with(soap(&format!(
+            "<RetrievePropertiesResponse xmlns=\"urn:vim25\"><returnval><propSet><name>perfCounter</name>\
+             <val xsi:type=\"ArrayOfPerfCounterInfo\">{}{}{}{}{}</val></propSet></returnval>\
+             </RetrievePropertiesResponse>",
+            counter(2, "cpu", "usage"),
+            counter(24, "mem", "usage"),
+            counter(143, "net", "usage"),
+            counter(146, "net", "bytesRx"),
+            counter(147, "net", "bytesTx"),
+        )))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let series = |id: u32, values: &[i64]| {
+        let values: String = values
+            .iter()
+            .map(|v| format!("<value>{v}</value>"))
+            .collect();
+        format!(
+            "<value xsi:type=\"PerfMetricIntSeries\"><id><counterId>{id}</counterId><instance></instance>\
+             </id>{values}</value>"
+        )
+    };
+    let times = "<sampleInfo><timestamp>2026-12-27T07:00:00Z</timestamp><interval>20</interval></sampleInfo>\
+                 <sampleInfo><timestamp>2026-12-27T07:00:20Z</timestamp><interval>20</interval></sampleInfo>";
+    Mock::given(method("POST"))
+        .and(path("/sdk"))
+        .and(body_string_contains("<intervalId>20</intervalId>"))
+        .respond_with(soap(&format!(
+            "<QueryPerfResponse xmlns=\"urn:vim25\"><returnval xsi:type=\"PerfEntityMetric\">\
+             <entity type=\"VirtualMachine\">vm-7</entity>{times}{}{}{}{}</returnval></QueryPerfResponse>",
+            series(2, &[1250, 5000]),
+            series(24, &[1000, -1]),
+            series(146, &[3, 10]),
+            series(147, &[4, 20]),
+        )))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/sdk"))
+        .and(body_string_contains("<intervalId>7200</intervalId>"))
+        .respond_with(soap(&format!(
+            "<QueryPerfResponse xmlns=\"urn:vim25\"><returnval xsi:type=\"PerfEntityMetric\">{times}{}\
+             </returnval></QueryPerfResponse>",
+            // 1 MiB/s for 1024 s would be 1 GiB: 512 KiB/s × 7200 s × 2.
+            series(143, &[512, 512]),
+        )))
+        .mount(&server)
+        .await;
+
+    let p = provider(&server, json!({}));
+    let vm = VmRef::new("vm-7");
+    let m = p.metrics(&vm).await.unwrap();
+    assert_eq!(m.cpu_usage_percent, Some(12.5));
+    assert_eq!(
+        (m.memory_used_mb, m.memory_total_mb),
+        (Some(409), Some(2048))
+    );
+    assert_eq!(m.uptime_secs, Some(6395));
+    assert_eq!((m.disk_used_gb, m.disk_total_gb), (Some(10.0), Some(80.0)));
+    assert_eq!(
+        (m.net_in_bps, m.net_out_bps),
+        (Some(10_240.0), Some(20_480.0))
+    );
+    assert_eq!(m.bandwidth_used_gb, Some(7.03125));
+
+    let h = p.metrics_history(&vm, MetricsRange::Hour).await.unwrap();
+    assert_eq!((h.step_secs, h.samples.len()), (20, 2));
+    assert_eq!(h.samples[0].cpu_percent, Some(12.5));
+    assert_eq!(h.samples[0].memory_used_mb, Some(819.2));
+    // No reading is a gap, not zero.
+    assert_eq!(h.samples[1].memory_used_mb, None);
+    assert_eq!(h.samples[1].net_out_bps, Some(20_480.0));
+
+    let b = p.bandwidth_usage(&vm).await.unwrap();
+    assert_eq!((b.counted_gb, b.estimated), (7.03125, true));
 }

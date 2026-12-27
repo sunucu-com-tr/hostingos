@@ -2113,6 +2113,7 @@ dependencies = [
  "hex",
  "hos-core",
  "hyper",
+ "quick-xml",
  "rand 0.10.4",
  "reqwest",
  "rustls",

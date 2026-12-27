@@ -764,7 +764,7 @@ async fn virtualizor_console_bandwidth_and_unsupported() {
 }
 
 #[tokio::test]
-async fn vmware_supports_only_the_console_relay() {
+async fn vmware_supports_the_console_relay_and_graphs() {
     let p = hos_virt::build_with_policy(
         "vmware",
         &json!({"api_url": "https://vc.example.com", "username": "a@vsphere.local"}),
@@ -777,6 +777,8 @@ async fn vmware_supports_only_the_console_relay() {
         p.features(),
         VirtFeatures {
             console_relay: true,
+            metrics_history: true,
+            bandwidth: true,
             ..Default::default()
         }
     );
@@ -784,7 +786,6 @@ async fn vmware_supports_only_the_console_relay() {
     for err in [
         p.list_backups(&vm).await.unwrap_err(),
         p.firewall(&vm).await.unwrap_err(),
-        p.metrics_history(&vm, MetricsRange::Day).await.unwrap_err(),
     ] {
         assert!(matches!(err, IntegrationError::Unsupported(_)), "{err:?}");
     }

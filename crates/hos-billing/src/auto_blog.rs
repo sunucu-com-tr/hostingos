@@ -494,8 +494,9 @@ impl Billing {
             "Rules",
             "Never state prices, discounts, guarantees or technical figures about the company \
              that are not listed here; link to the service page instead. Close with a short \
-             frequently asked questions section. Write the excerpt as one full sentence of 16 \
-             to 30 words. Define the two main terms in a sentence each, shaped as \"X is a \
+             frequently asked questions section. Write the excerpt as two short sentences, 18 to \
+             28 words in total. In the body, write short, plain sentences: about 11 words on \
+             average and never more than 20; split longer ones instead of joining clauses. Define the two main terms in a sentence each, shaped as \"X is a \
              ...\" (in Turkish \"X, ... bir ...dir.\"), and give at least three concrete \
              facts with a number, a unit or a year.",
         ));

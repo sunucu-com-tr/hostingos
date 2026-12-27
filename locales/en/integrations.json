@@ -104,7 +104,7 @@
     },
     "vijson_release": {
       "label": "VI/JSON release",
-      "help": "vCenter 8.0 U1+: enables snapshots, disk growth and live metrics."
+      "help": "vCenter 8.0 U1+: enables snapshots and disk growth."
     },
     "timeout_secs": {
       "label": "HTTP timeout (s)"

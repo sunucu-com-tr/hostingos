@@ -15,12 +15,12 @@
 //!   synchronous in REST (bounded by `deploy_timeout_secs`). Guest OS settings
 //!   go through `PUT /api/vcenter/vm/{vm}/guest/customization` (cloud-init,
 //!   Linux prep or Windows sysprep) before the first power-on.
-//! * **Not in the REST API**: snapshots, virtual-disk growth and performance
-//!   counters. When `vijson_release` is configured (vCenter 8.0 U1+), they use
+//! * **Not in the REST API**: snapshots and virtual-disk growth. When `vijson_release` is configured (vCenter 8.0 U1+), they use
 //!   the official VI/JSON wire protocol (`/sdk/vim25/{release}/...`:
 //!   `CreateSnapshot_Task`, `RevertToSnapshot_Task`, `RemoveSnapshot_Task`,
 //!   `ReconfigVM_Task`, `VirtualMachine/{vm}/summary`); otherwise they return
-//!   `Unsupported` / partial metrics.
+//!   `Unsupported`.
+//! * Usage figures and graphs: VI/JSON or, on vCenter 7, the SOAP API (`soap`).
 //! * **Standalone ESXi** (no vCenter) exposes no vSphere Automation REST API at
 //!   all; `deployment = esxi` makes every call fail with an explanatory error
 //!   instead of guessing endpoints.
@@ -36,6 +36,8 @@
 //! `windows_time_zone` (index, default 85), `time_zone` (Linux tz name).
 //! `VmReinstall.extra` keys: `network` (a `NetworkSpec` object to re-apply).
 
+mod soap;
+
 use std::fmt;
 use std::time::Duration;
 
@@ -45,10 +47,10 @@ use futures::future::join_all;
 use hos_core::IntegrationError;
 use hos_core::domain::IntegrationCategory;
 use hos_core::integrations::virt::{
-    ConsoleAccess, ConsoleKind, ConsoleTransport, ConsoleUpstream, IpConfig, NetworkSpec, NodeInfo,
-    PowerAction, SnapshotCreated, SnapshotInfo, SnapshotRequest, TaskRef, TemplateInfo,
-    VirtCapabilities, VirtFeatures, VmInfo, VmMetrics, VmProvisioned, VmRef, VmReinstall, VmResize,
-    VmSpec, VmStatus,
+    BandwidthUsage, ConsoleAccess, ConsoleKind, ConsoleTransport, ConsoleUpstream, IpConfig,
+    MetricsHistory, MetricsRange, NetworkSpec, NodeInfo, PowerAction, SnapshotCreated,
+    SnapshotInfo, SnapshotRequest, TaskRef, TemplateInfo, VirtCapabilities, VirtFeatures, VmInfo,
+    VmMetrics, VmProvisioned, VmRef, VmReinstall, VmResize, VmSpec, VmStatus,
 };
 use hos_core::integrations::{
     ConnectionInfo, FieldReader, FieldSpec, IntegrationDescriptor, SelectOption, VirtProvider,
@@ -59,7 +61,7 @@ use hos_core::secret::SecretString;
 use reqwest::header::HeaderValue;
 use reqwest::{Method, StatusCode};
 use serde_json::{Map, Value, json};
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, OnceCell};
 
 use crate::cloudinit::CloudConfig;
 use crate::http::{
@@ -93,8 +95,8 @@ pub fn descriptor() -> IntegrationDescriptor {
     IntegrationDescriptor::new(kinds::VMWARE, "VMware vSphere", IntegrationCategory::Virt)
         .description(
             "VMware vCenter Server 7.0 U2+ (vSphere Automation REST API). Templates are \
-             content-library VM templates (item id) or VM MoRefs (vm-123) to clone. Snapshots, \
-             disk growth and live metrics need vCenter 8.0 U1+ with the VI/JSON release set. \
+             content-library VM templates (item id) or VM MoRefs (vm-123) to clone. Snapshots \
+             and disk growth need vCenter 8.0 U1+ with the VI/JSON release set. \
              Standalone ESXi hosts have no REST API and are not supported.",
         )
         .docs_url("https://developer.broadcom.com/xapis/vsphere-automation-api/latest/")
@@ -159,7 +161,7 @@ pub fn descriptor() -> IntegrationDescriptor {
         .config_field(
             FieldSpec::text("vijson_release", "VI/JSON release")
                 .placeholder("8.0.2.0")
-                .help("vCenter 8.0 U1+: enables snapshots, disk growth and live metrics."),
+                .help("vCenter 8.0 U1+: enables snapshots and disk growth."),
         )
         .config_field(FieldSpec::number("timeout_secs", "HTTP timeout (s)").default_value(60))
         .config_field(
@@ -224,6 +226,9 @@ pub struct VmwareProvider {
     windows_keys: Vec<(&'static str, SecretString)>,
     rest_session: Mutex<Option<SecretString>>,
     vim_session: Mutex<Option<SecretString>>,
+    /// `name=value` cookie of the SOAP session.
+    soap_session: Mutex<Option<SecretString>>,
+    counters: OnceCell<soap::Counters>,
     retry: RetryPolicy,
     settings: Settings,
 }
@@ -321,6 +326,8 @@ impl VmwareProvider {
             windows_keys,
             rest_session: Mutex::new(None),
             vim_session: Mutex::new(None),
+            soap_session: Mutex::new(None),
+            counters: OnceCell::new(),
             retry: RetryPolicy::standard(),
             settings,
         })
@@ -2034,6 +2041,8 @@ impl VirtProvider for VmwareProvider {
     fn features(&self) -> VirtFeatures {
         VirtFeatures {
             console_relay: !self.settings.esxi,
+            metrics_history: !self.settings.esxi,
+            bandwidth: !self.settings.esxi,
             ..VirtFeatures::default()
         }
     }
@@ -2093,8 +2102,25 @@ impl VirtProvider for VmwareProvider {
                 .get("storage")
                 .and_then(|s| s.f64_at("committed"))
                 .map(bytes_to_gib_f64);
+        } else if let Err(err) = self.soap_live(&vm.id, &mut m).await {
+            // The page still shows the state and the sizes.
+            tracing::warn!(provider = PROVIDER, vm = %vm.id, error = %err, "usage figures unavailable");
         }
         Ok(m)
+    }
+
+    async fn metrics_history(
+        &self,
+        vm: &VmRef,
+        range: MetricsRange,
+    ) -> Result<MetricsHistory, IntegrationError> {
+        self.esxi_guard("metrics history")?;
+        self.soap_history(&vm.id, range).await
+    }
+
+    async fn bandwidth_usage(&self, vm: &VmRef) -> Result<BandwidthUsage, IntegrationError> {
+        self.esxi_guard("bandwidth usage")?;
+        self.soap_bandwidth(&vm.id).await
     }
 }
 
