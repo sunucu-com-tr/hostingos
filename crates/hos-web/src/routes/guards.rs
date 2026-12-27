@@ -37,7 +37,17 @@ pub async fn require_client(req: Request, next: Next) -> Response {
                     .is_some_and(|u| u.kind == hos_core::domain::UserKind::Client)
         })
     {
-        return axum::response::Redirect::to("/auth/phone").into_response();
+        // Back to the page (an invoice to pay, a link in an e-mail) afterwards.
+        let target = if req.method() == axum::http::Method::GET {
+            let path = req.uri().path();
+            format!(
+                "/auth/phone?next={}",
+                url::form_urlencoded::byte_serialize(path.as_bytes()).collect::<String>()
+            )
+        } else {
+            "/auth/phone".to_owned()
+        };
+        return axum::response::Redirect::to(&target).into_response();
     }
     guard::<CurrentClient>(req, next).await
 }

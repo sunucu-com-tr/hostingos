@@ -473,7 +473,9 @@ impl VmwareProvider {
             url.query_pairs_mut()
                 .extend_pairs(query.iter().map(|(k, v)| (*k, v.as_str())));
         }
-        let idempotent = method == Method::GET;
+        // Without running VMware Tools the guest answers 503 every time:
+        // asking again only slows the page down.
+        let idempotent = method == Method::GET && segments.get(3) != Some(&"guest");
         for attempt in 0..2 {
             let session = self.session(api).await?;
             let mut header = HeaderValue::from_str(session.expose_str())

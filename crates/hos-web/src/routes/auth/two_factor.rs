@@ -291,7 +291,7 @@ async fn setup_page(
     errors: FormErrors,
 ) -> AppResult<SetupPage> {
     let user = &current.user;
-    let back_href = ctx.home_url();
+    let back_href = super::phone::destination(&ctx, current);
     if user.totp_enabled {
         let left = identity::get_totp_secret(&state.pool, tenant.id, user.id)
             .await?
@@ -420,7 +420,7 @@ pub(super) async fn setup_confirm(
     render(&RecoveryPage {
         codes_text: plain.join("\n"),
         codes: plain,
-        back_href: ctx.home_url(),
+        back_href: super::phone::destination(&ctx, &current),
         ctx,
     })
 }

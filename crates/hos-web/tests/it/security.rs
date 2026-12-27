@@ -1650,11 +1650,14 @@ async fn clients_must_confirm_a_number_or_set_up_an_app() {
     login(&mut app, &email, PASSWORD).await;
     assert_eq!(plant_code(&app, id, "123456").await.1, "email");
     assert_eq!(enter(&mut app, "123456", false).await.location(), "/client");
-    assert_eq!(app.get("/client").await.location(), "/auth/phone");
     assert_eq!(
-        app.get("/client/account/security").await.location(),
-        "/auth/phone"
+        app.get("/client").await.location(),
+        "/auth/phone?next=%2Fclient"
     );
+    let r = app.get("/client/invoices").await;
+    assert_eq!(r.location(), "/auth/phone?next=%2Fclient%2Finvoices");
+    let to = r.location().to_owned();
+    assert_eq!(app.get(&to).await.status, StatusCode::OK);
     assert_eq!(app.get("/auth/2fa/setup").await.status, StatusCode::OK);
 
     let send = |token: String, phone: &'static str, password: &'static str| {
@@ -1690,6 +1693,9 @@ async fn clients_must_confirm_a_number_or_set_up_an_app() {
             )
             .await;
         assert_eq!(r.status, status, "{code}");
+        if status == StatusCode::SEE_OTHER {
+            assert_eq!(r.location(), "/client/invoices", "back to the wanted page");
+        }
     }
     assert_eq!(app.get("/client").await.status, StatusCode::OK);
 

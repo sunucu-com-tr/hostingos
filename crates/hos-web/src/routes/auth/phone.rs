@@ -7,7 +7,7 @@
 
 use askama::Template;
 use axum::Form;
-use axum::extract::State;
+use axum::extract::{Query, State};
 use axum::response::{IntoResponse, Redirect, Response};
 use chrono::{Duration, Utc};
 use hos_core::crypto;
@@ -120,14 +120,34 @@ async fn page(
     )
 }
 
+/// Where to continue afterwards.
+#[derive(Debug, Default, Deserialize)]
+pub(super) struct NextQuery {
+    next: Option<String>,
+}
+
+/// The page the client wanted before being sent here (kept in the session, so
+/// it survives the code form and the authenticator setup), else the panel.
+pub(super) fn destination(ctx: &PageCtx, current: &CurrentUser) -> String {
+    let next = current.session.data.get("next").and_then(|v| v.as_str());
+    super::landing(ctx, &current.user, super::safe_next(next).as_deref())
+}
+
 /// `GET /auth/phone`.
 pub(super) async fn form(
     State(state): State<AppState>,
     tenant: Tenant,
     current: CurrentUser,
+    Query(q): Query<NextQuery>,
     ctx: PageCtx,
 ) -> AppResult<Response> {
     check(&current)?;
+    if let Some(next) = super::safe_next(q.next.as_deref())
+        && let Some(mut data) = current.session.data.as_object().cloned()
+    {
+        data.insert("next".into(), json!(next));
+        identity::set_session_data(&state.pool, current.session.id, &data.into()).await?;
+    }
     page(&state, &tenant, &current, ctx, None, FormErrors::default()).await
 }
 
@@ -238,7 +258,7 @@ pub(super) async fn confirm(
         .await;
     }
     let target = if current.session.mfa_setup_required {
-        ctx.home_url()
+        destination(&ctx, &current)
     } else {
         ctx.url("/client/account/security")
     };
