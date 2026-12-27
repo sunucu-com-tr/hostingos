@@ -671,6 +671,10 @@ impl Billing {
         )
         .await?;
         tx.commit().await?;
+        // Best effort: what is left over goes out with the hourly run.
+        if let Err(e) = self.sync_reverse_dns(tenant_id).await {
+            tracing::warn!(%tenant_id, error = %e, "reverse DNS sync failed");
+        }
         Ok(LifecycleOutcome::Done)
     }
 

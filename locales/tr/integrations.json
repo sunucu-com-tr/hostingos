@@ -511,6 +511,10 @@
       "name": "Havale / EFT",
       "description": "Çevrim dışı ödeme: müşteri IBAN'larınızı ve faturaya özel bir açıklama kodunu görür; gelen havaleyi personel elle kaydeder. Webhook ve API ile iade yoktur. Para birimleri: tanımlı hesaplarınkiler (para birimi yazılmayan hesap her para biriminde gösterilir)."
     },
+    "powerdns": {
+      "name": "PowerDNS (ters DNS)",
+      "description": "IP bloklarınızın ters DNS bölgelerini barındıran PowerDNS sunucusunun HTTP API'si. Müşteriler sunucularının ters DNS kaydını kendileri değiştirir; IP boşa çıkınca kayıt silinir."
+    },
     "ceph_rgw": {
       "name": "Ceph Object Gateway (S3)",
       "description": "Her hizmet için Ceph Object Gateway üzerinde, Admin Ops API aracılığıyla bir S3 hesabı açar. Erişim anahtarı, users=* ve buckets=read yetkilerine sahip bir geçit kullanıcısına ait olmalıdır."
@@ -518,6 +522,25 @@
     "uyumsoft": {
       "name": "Uyumsoft (e-Fatura / e-Arşiv)",
       "description": "Uyumsoft özel entegratörü (web servis). Belgeyi HostingOS hazırlar, Uyumsoft imzalayıp gönderir. Uyumsoft'tan bir web servis kullanıcısı isteyin; önce test ortamında birkaç belge kesip kontrol edin, sonra canlıya geçin."
+    }
+  },
+  "powerdns": {
+    "api_url": {
+      "label": "API adresi"
+    },
+    "server_id": {
+      "label": "Sunucu kimliği",
+      "help": "PowerDNS her zaman localhost kullanır."
+    },
+    "ttl": {
+      "label": "Kayıtların TTL süresi (saniye)"
+    },
+    "skip_tls_verify": {
+      "label": "TLS sertifikasını doğrulama",
+      "help": "Yalnızca kendi ağınızdaki, kendinden imzalı sertifika için."
+    },
+    "api_key": {
+      "label": "API anahtarı"
     }
   },
   "ceph_rgw": {

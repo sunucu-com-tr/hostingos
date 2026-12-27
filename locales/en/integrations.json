@@ -511,6 +511,10 @@
       "name": "Bank transfer / EFT",
       "description": "Offline payment: the customer sees your IBANs and a per-invoice reference code; staff record received transfers manually. No webhook, no API refunds. Currencies: those of the configured accounts (accounts without a currency are shown for every currency)."
     },
+    "powerdns": {
+      "name": "PowerDNS (reverse DNS)",
+      "description": "HTTP API of a PowerDNS Authoritative Server that hosts the reverse zones of your IP blocks. Clients then set the reverse DNS of their servers themselves; a record is removed when the address is released."
+    },
     "ceph_rgw": {
       "name": "Ceph Object Gateway (S3)",
       "description": "Opens one S3 account per service on a Ceph Object Gateway through its Admin Ops API. The access key must belong to a gateway user with the capabilities users=* and buckets=read."
@@ -518,6 +522,25 @@
     "uyumsoft": {
       "name": "Uyumsoft (e-Fatura / e-Arşiv)",
       "description": "Uyumsoft private integrator (SOAP web service). HostingOS builds the UBL-TR document, Uyumsoft signs and sends it. Ask Uyumsoft for a web-service user; start in the test environment and issue a few documents before switching to live."
+    }
+  },
+  "powerdns": {
+    "api_url": {
+      "label": "API address"
+    },
+    "server_id": {
+      "label": "Server id",
+      "help": "PowerDNS always uses localhost."
+    },
+    "ttl": {
+      "label": "TTL of the records (seconds)"
+    },
+    "skip_tls_verify": {
+      "label": "Skip TLS certificate verification",
+      "help": "Only for a self-signed certificate on your own network."
+    },
+    "api_key": {
+      "label": "API key"
     }
   },
   "ceph_rgw": {

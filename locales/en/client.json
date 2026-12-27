@@ -859,6 +859,7 @@
     "rdns_contact": "Ask support to change it",
     "rdns_host": "Host name",
     "rdns_lead": "PTR records of the server's addresses. Leave empty to reset.",
+    "rdns_mismatch": "{name} does not point to {ip} yet. Add an A record for it in your domain's DNS settings first, then try again in a few minutes.",
     "rdns_manage": "Reverse DNS and firewall",
     "rdns_note": "Open a ticket to change reverse DNS (PTR).",
     "rdns_saved": "Reverse DNS saved.",

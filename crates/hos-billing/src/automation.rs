@@ -1127,6 +1127,9 @@ impl Billing {
 
     /// Collects usage from panels / hypervisors into `services.module_data.usage`.
     pub async fn sync_usage(&self, tenant_id: TenantId, limit: i64) -> BillingResult<SyncReport> {
+        if let Err(e) = self.sync_reverse_dns(tenant_id).await {
+            tracing::warn!(%tenant_id, error = %e, "reverse DNS sync failed");
+        }
         let mut report = SyncReport::default();
         for svc in billing_support::services_with_integration(
             self.pool(),

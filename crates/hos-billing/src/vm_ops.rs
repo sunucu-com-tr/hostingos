@@ -728,7 +728,9 @@ impl Billing {
         client_id: Option<ClientId>,
     ) -> BillingResult<Vec<IpPtr>> {
         let (_, vm, virt) = self.vm_of(tenant_id, service_id, client_id).await?;
-        self.ip_ptrs(tenant_id, service_id, &vm, &*virt).await
+        let rows_editable = client_id.is_none() || self.registry().dns(tenant_id).await?.is_some();
+        self.ip_ptrs(tenant_id, service_id, &vm, &*virt, rows_editable)
+            .await
     }
 
     async fn ip_ptrs(
@@ -737,6 +739,7 @@ impl Billing {
         service_id: ServiceId,
         vm: &VmRow,
         virt: &dyn VirtProvider,
+        rows_editable: bool,
     ) -> BillingResult<Vec<IpPtr>> {
         let provider = virt.features().reverse_dns;
         let mut out: BTreeMap<IpAddr, IpPtr> = BTreeMap::new();
@@ -746,7 +749,10 @@ impl Billing {
                 IpPtr {
                     ip: row.address,
                     ptr: row.ptr.clone(),
-                    editable: true,
+                    // Without a provider API or a name server the row is only
+                    // a note for staff: nothing publishes it, so a client
+                    // must not believe it did.
+                    editable: provider || rows_editable,
                 },
             );
         }
@@ -781,7 +787,10 @@ impl Billing {
 
     /// Sets (or with `None` resets) the PTR of an address **assigned to this
     /// service** (an IPv6 address may be any address of an assigned /64).
-    /// Uses the provider's API when it has one, else the IP pool row.
+    /// Uses the provider's API when it has one, else the company's name server
+    /// (`dns` integration); without either only staff can record it on the IP
+    /// pool row, as a note. On the name server a client may only use a name
+    /// that already points to the address.
     pub async fn vm_set_reverse_dns(
         &self,
         tenant_id: TenantId,
@@ -796,17 +805,58 @@ impl Billing {
             Some(p) => Some(validate_ptr(p)?),
             None => None,
         };
-        let known = self.ip_ptrs(tenant_id, service_id, &vm, &*virt).await?;
+        let staff = client_id.is_none();
+        let by_provider = virt.features().reverse_dns;
+        let dns = if by_provider {
+            None
+        } else {
+            self.registry().dns(tenant_id).await?
+        };
+        let known = self
+            .ip_ptrs(tenant_id, service_id, &vm, &*virt, staff || dns.is_some())
+            .await?;
         let assigned = known.iter().find(|k| k.ip == ip);
         let in_v6_net = known.iter().any(|k| same_v6_64(k.ip, ip));
         if assigned.is_none() && !(virt.features().reverse_dns && in_v6_net) {
             return Err(CoreError::not_found("ip address", ip));
         }
+        if !staff && !by_provider && dns.is_none() {
+            return Err(IntegrationError::Unsupported("reverse DNS for this address").into());
+        }
         let detail = format!("{ip} → {}", ptr.as_deref().unwrap_or("default"));
-        let pool_row =
-            vm_ops::set_service_ip_ptr(self.pool(), tenant_id, service_id, ip, ptr.as_deref())
+        if let Some(dns) = &dns {
+            if !assigned.is_some_and(|a| a.editable) {
+                return Err(IntegrationError::Unsupported("reverse DNS for this address").into());
+            }
+            if let Some(host) = ptr.as_deref().filter(|_| !staff)
+                && !points_to(host, ip).await
+            {
+                return Err(CoreError::validation(PTR_NOT_POINTING));
+            }
+            let res = dns.set_ptr(ip, ptr.as_deref()).await.map(|()| None);
+            self.track_vm_op(tenant_id, &vm, "reverse_dns", &detail, res)
                 .await?;
-        if virt.features().reverse_dns {
+            vm_ops::set_service_ip_ptr(
+                self.pool(),
+                tenant_id,
+                service_id,
+                ip,
+                ptr.as_deref(),
+                true,
+            )
+            .await?;
+            return Ok(());
+        }
+        let pool_row = vm_ops::set_service_ip_ptr(
+            self.pool(),
+            tenant_id,
+            service_id,
+            ip,
+            ptr.as_deref(),
+            by_provider,
+        )
+        .await?;
+        if by_provider {
             let res = virt.set_reverse_dns(&vm_ref(&vm), ip, ptr.as_deref()).await;
             self.track_vm_op(tenant_id, &vm, "reverse_dns", &detail, res)
                 .await?;
@@ -817,6 +867,33 @@ impl Billing {
             return Err(IntegrationError::Unsupported("reverse DNS for this address").into());
         }
         Ok(())
+    }
+
+    /// Publishes what the name server was not told yet: the removal of the
+    /// records of released addresses and values staff noted without one.
+    /// Failures stay pending for the next run. Returns how many were sent.
+    pub async fn sync_reverse_dns(&self, tenant_id: TenantId) -> BillingResult<u32> {
+        let pending = vm_ops::pending_ptrs(self.pool(), tenant_id, 200).await?;
+        if pending.is_empty() {
+            return Ok(0);
+        }
+        let Some(dns) = self.registry().dns(tenant_id).await? else {
+            return Ok(0);
+        };
+        let mut sent = 0;
+        for (ip, ptr) in pending {
+            match dns.set_ptr(ip, ptr.as_deref()).await {
+                Ok(()) => sent += 1,
+                // Not our zone: there is nothing to publish.
+                Err(IntegrationError::NotFound(_)) => {}
+                Err(e) => {
+                    tracing::warn!(%tenant_id, %ip, error = %e, "reverse DNS not published");
+                    break;
+                }
+            }
+            vm_ops::set_ptr_published(self.pool(), tenant_id, ip, ptr.as_deref()).await?;
+        }
+        Ok(sent)
     }
 
     // -----------------------------------------------------------------------
@@ -1221,6 +1298,22 @@ pub fn validate_ptr(ptr: &str) -> BillingResult<String> {
         Err(CoreError::validation(
             "enter a valid host name (e.g. server.example.com)",
         ))
+    }
+}
+
+/// Message of the validation error for a reverse DNS name that does not
+/// resolve to the address (the client area shows it translated).
+pub const PTR_NOT_POINTING: &str =
+    "this name does not point to the address yet: add an A or AAAA record for it first";
+
+/// Whether `host` resolves to `ip` (forward-confirmed reverse DNS: nobody can
+/// give a server the name of somebody else's domain).
+async fn points_to(host: &str, ip: IpAddr) -> bool {
+    // The trailing dot keeps the resolver's search domains out.
+    let lookup = tokio::net::lookup_host((format!("{host}."), 0));
+    match tokio::time::timeout(std::time::Duration::from_secs(5), lookup).await {
+        Ok(Ok(mut found)) => found.any(|a| a.ip().to_canonical() == ip),
+        _ => false,
     }
 }
 

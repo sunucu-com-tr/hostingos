@@ -104,6 +104,7 @@ connections the server makes to integration endpoints
 | Hosting panels | cPanel/WHM, Plesk, DirectAdmin, CyberPanel |
 | Virtualisation | Proxmox VE, VMware vSphere (through vCenter), Virtualizor, Hetzner Cloud |
 | Object storage | Ceph Object Gateway (S3) |
+| Reverse DNS | PowerDNS Authoritative Server |
 | Domain registrars | ResellerClub, Namecheap, OpenProvider; RDAP lookups |
 | E-mail | SMTP, Resend, Postmark, Mailgun |
 | E-invoice (Turkey) | Nilvera, Paraşüt, Uyumsoft |

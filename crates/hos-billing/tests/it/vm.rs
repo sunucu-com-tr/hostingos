@@ -15,7 +15,7 @@ use hos_core::integrations::virt::PowerAction;
 use hos_core::money::BillingCycle;
 use hos_db::repo::carts::NewCartItem;
 use hos_db::repo::identity::{self, NewUser};
-use hos_db::repo::services;
+use hos_db::repo::{services, vm_ops};
 use serde_json::json;
 
 /// An active VPS of a new client (product `module_config` extended by `extra`).
@@ -751,4 +751,46 @@ async fn a_licensed_template_is_created_from_its_own_id() {
         .await
         .unwrap_err();
     assert!(matches!(err, CoreError::Validation(_)), "{err}");
+}
+
+/// The next holder of an address must not inherit its name: releasing the
+/// address leaves the removal to publish on the name server.
+#[tokio::test]
+async fn a_released_address_loses_its_reverse_dns() {
+    let Some(env) = Env::new().await else { return };
+    let t = env.tenant;
+    let gw = env.gateway().await;
+    let virt = env.virt(false).await;
+    env.ip_pool(virt).await;
+    let (_, svc) = vps(&env, gw, virt, "Named", json!({})).await;
+    let ip = services::service_ips(&env.pool, t, svc).await.unwrap()[0].address;
+    vm_ops::set_service_ip_ptr(&env.pool, t, svc, ip, Some("mail.example.com"), true)
+        .await
+        .unwrap();
+    assert!(
+        vm_ops::pending_ptrs(&env.pool, t, 10)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+
+    services::release_service_ips(&env.pool, t, svc)
+        .await
+        .unwrap();
+    assert_eq!(
+        vm_ops::pending_ptrs(&env.pool, t, 10).await.unwrap(),
+        vec![(ip, None)]
+    );
+    // Without a name server it stays pending; nothing fails.
+    assert_eq!(env.billing.sync_reverse_dns(t).await.unwrap(), 0);
+    vm_ops::set_ptr_published(&env.pool, t, ip, None)
+        .await
+        .unwrap();
+    assert!(
+        vm_ops::pending_ptrs(&env.pool, t, 10)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    env.cleanup().await;
 }

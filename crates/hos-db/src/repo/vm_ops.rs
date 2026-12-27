@@ -546,18 +546,54 @@ pub async fn set_service_ip_ptr(
     service_id: ServiceId,
     address: IpAddr,
     ptr: Option<&str>,
+    published: bool,
 ) -> DbResult<bool> {
     let res = sqlx::query(
-        "update ip_addresses set ptr = $4, updated_at = now()
+        "update ip_addresses set ptr = $4, updated_at = now(),
+                ptr_published = case when $5 then $4 else ptr_published end
           where tenant_id = $1 and service_id = $2 and address = $3",
     )
     .bind(tenant_id)
     .bind(service_id)
     .bind(address)
     .bind(ptr)
+    .bind(published)
     .execute(db)
     .await?;
     Ok(res.rows_affected() > 0)
+}
+
+/// Addresses whose reverse DNS the name server was not told yet.
+pub async fn pending_ptrs(
+    db: impl PgExecutor<'_>,
+    tenant_id: TenantId,
+    limit: i64,
+) -> DbResult<Vec<(IpAddr, Option<String>)>> {
+    Ok(sqlx::query_as(
+        "select address, ptr from ip_addresses
+          where tenant_id = $1 and ptr is distinct from ptr_published
+          order by updated_at limit $2",
+    )
+    .bind(tenant_id)
+    .bind(limit)
+    .fetch_all(db)
+    .await?)
+}
+
+/// Records that the name server was told `ptr` for `address`.
+pub async fn set_ptr_published(
+    db: impl PgExecutor<'_>,
+    tenant_id: TenantId,
+    address: IpAddr,
+    ptr: Option<&str>,
+) -> DbResult<()> {
+    sqlx::query("update ip_addresses set ptr_published = $3 where tenant_id = $1 and address = $2")
+        .bind(tenant_id)
+        .bind(address)
+        .bind(ptr)
+        .execute(db)
+        .await?;
+    Ok(())
 }
 
 /// Forgets the stored (encrypted) root / panel password of a service and its

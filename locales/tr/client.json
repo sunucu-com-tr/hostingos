@@ -859,6 +859,7 @@
     "rdns_contact": "Değiştirmek için destek ekibine yazın",
     "rdns_host": "Ana makine adı",
     "rdns_lead": "Sunucu adreslerinin PTR kayıtları. Sıfırlamak için boş bırakın.",
+    "rdns_mismatch": "{name} henüz {ip} adresini göstermiyor. Önce alan adınızın DNS ayarlarında bu ad için bir A kaydı ekleyin, birkaç dakika sonra yeniden deneyin.",
     "rdns_manage": "Ters DNS ve güvenlik duvarı",
     "rdns_note": "Ters DNS (PTR) değişiklikleri için destek talebi açın.",
     "rdns_saved": "Ters DNS kaydedildi.",

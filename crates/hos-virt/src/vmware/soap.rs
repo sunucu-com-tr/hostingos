@@ -489,7 +489,8 @@ fn month_start(now: DateTime<Utc>) -> DateTime<Utc> {
 
 fn traffic_gb(p: &Perf, counter: Option<u32>) -> f64 {
     let kib: f64 = (0..p.times.len()).filter_map(|i| p.at(counter, i)).sum();
-    crate::util::bytes_to_gib_f64(kib * KIB * f64::from(MONTH_SECS))
+    // An empty float sum is -0.0, which would be shown as "-0.00".
+    crate::util::bytes_to_gib_f64((kib + 0.0) * KIB * f64::from(MONTH_SECS))
 }
 
 /// Value of a property in a `RetrieveProperties` answer.
@@ -595,5 +596,16 @@ impl El {
             }
         }
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn no_samples_is_a_positive_zero() {
+        let gb = traffic_gb(&Perf::default(), Some(1));
+        assert_eq!(format!("{gb:.2}"), "0.00");
     }
 }

@@ -44,6 +44,7 @@ use crate::error::IntegrationError;
 use crate::secret::SecretString;
 
 pub mod ai;
+pub mod dns;
 pub mod einvoice;
 pub mod gateway;
 pub mod mailer;
@@ -53,6 +54,7 @@ pub mod storage;
 pub mod virt;
 
 pub use ai::AiProvider;
+pub use dns::DnsServer;
 pub use einvoice::EInvoiceProvider;
 pub use gateway::PaymentGateway;
 pub use http::HeaderMap;
@@ -82,6 +84,8 @@ pub mod kinds {
     pub const CYBERPANEL: &str = "cyberpanel";
     /// Ceph Object Gateway (`storage`).
     pub const CEPH_RGW: &str = "ceph_rgw";
+    /// PowerDNS Authoritative Server (`dns`).
+    pub const POWERDNS: &str = "powerdns";
     /// ResellerClub (`registrar`).
     pub const RESELLERCLUB: &str = "resellerclub";
     /// Namecheap (`registrar`).
@@ -667,6 +671,8 @@ pub enum AnyIntegration {
     Einvoice(Arc<dyn EInvoiceProvider>),
     /// Object storage.
     Storage(Arc<dyn ObjectStorage>),
+    /// Name server.
+    Dns(Arc<dyn DnsServer>),
 }
 
 impl AnyIntegration {
@@ -681,6 +687,7 @@ impl AnyIntegration {
             Self::Ai(_) => IntegrationCategory::Ai,
             Self::Einvoice(_) => IntegrationCategory::Einvoice,
             Self::Storage(_) => IntegrationCategory::Storage,
+            Self::Dns(_) => IntegrationCategory::Dns,
         }
     }
 
@@ -695,6 +702,7 @@ impl AnyIntegration {
             Self::Ai(i) => i.kind(),
             Self::Einvoice(i) => i.kind(),
             Self::Storage(i) => i.kind(),
+            Self::Dns(i) => i.kind(),
         }
     }
 
@@ -709,6 +717,7 @@ impl AnyIntegration {
             Self::Ai(i) => i.test_connection().await,
             Self::Einvoice(i) => i.test_connection().await,
             Self::Storage(i) => i.test_connection().await,
+            Self::Dns(i) => i.test_connection().await,
         }
     }
 }

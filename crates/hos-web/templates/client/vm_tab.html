@@ -111,7 +111,7 @@
             <button type="submit" class="btn btn--soft btn--sm">{{ t("client.common.save") }}</button>
           </form>
         {%- else %}
-          <span class="muted small mono">{% match p.ptr %}{% when Some(v) %}{{ v }}{% when None %}{{ t("client.vm.rdns_contact") }}{% endmatch %}</span>
+          <span class="muted small mono">{% match p.ptr %}{% when Some(v) %}{{ v }} · {% when None %}{% endmatch %}{{ t("client.vm.rdns_contact") }}</span>
         {%- endif %}</li>
       {%- endfor %}
       </ul>

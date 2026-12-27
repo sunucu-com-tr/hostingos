@@ -820,6 +820,10 @@ async fn rdns_save(
             (!ptr.is_empty()).then_some(ptr),
         )
         .await;
+    if matches!(&res, Err(CoreError::Validation(m)) if m == hos_billing::vm_ops::PTR_NOT_POINTING) {
+        let text = ctx.tv2("client.vm.rdns_mismatch", "name", ptr, "ip", addr);
+        return Ok(flash::redirect(&to, SetFlash::error(text)));
+    }
     let ok = ctx.t("client.vm.rdns_saved");
     finish(
         &state,

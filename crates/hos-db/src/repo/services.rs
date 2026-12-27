@@ -1107,14 +1107,16 @@ pub async fn claim_ip(
     Ok(!taken)
 }
 
-/// Frees every address held by a service.
+/// Frees every address held by a service. Its reverse DNS goes with it: the
+/// next holder must not inherit the name (`pending_ptrs` publishes that).
 pub async fn release_service_ips(
     db: impl PgExecutor<'_>,
     tenant_id: TenantId,
     service_id: ServiceId,
 ) -> DbResult<u64> {
     let res = sqlx::query(
-        "update ip_addresses set status = 'free', service_id = null, vm_id = null, assigned_at = null
+        "update ip_addresses set status = 'free', service_id = null, vm_id = null, assigned_at = null,
+                ptr = null
          where tenant_id = $1 and service_id = $2",
     )
     .bind(tenant_id)

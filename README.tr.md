@@ -112,6 +112,7 @@ entegrasyonlara açtığı bağlantılar için koruma
 | Hosting panelleri | cPanel/WHM, Plesk, DirectAdmin, CyberPanel |
 | Sanallaştırma | Proxmox VE, VMware vSphere (vCenter üzerinden), Virtualizor, Hetzner Cloud |
 | Nesne depolama | Ceph Object Gateway (S3) |
+| Ters DNS | PowerDNS Authoritative Server |
 | Alan adı registrar'ları | ResellerClub, Namecheap, OpenProvider; RDAP sorgusu |
 | E-posta | SMTP, Resend, Postmark, Mailgun |
 | e-Fatura / e-Arşiv | Nilvera, Paraşüt, Uyumsoft |

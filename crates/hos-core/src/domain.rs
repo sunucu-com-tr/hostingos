@@ -171,6 +171,9 @@ crate::string_enum! {
         /// S3-compatible object storage
         /// ([`ObjectStorage`](crate::integrations::storage::ObjectStorage)).
         Storage => "storage",
+        /// Name server for reverse DNS records
+        /// ([`DnsServer`](crate::integrations::dns::DnsServer)).
+        Dns => "dns",
     }
 }
 

@@ -433,6 +433,20 @@ impl IntegrationRegistry {
         }
     }
 
+    /// The name server reverse DNS records are published on, if there is one.
+    pub async fn dns(
+        &self,
+        tenant_id: TenantId,
+    ) -> BillingResult<Option<Arc<dyn hos_core::integrations::DnsServer>>> {
+        let Some(id) = self.default_id(tenant_id, IntegrationCategory::Dns).await? else {
+            return Ok(None);
+        };
+        match self.get(tenant_id, id).await?.integration {
+            AnyIntegration::Dns(d) => Ok(Some(d)),
+            _ => Err(wrong_category(id, IntegrationCategory::Dns)),
+        }
+    }
+
     /// The tenant's default (else first active) integration of a category.
     pub async fn default_id(
         &self,
@@ -525,6 +539,7 @@ impl IntegrationRegistry {
         all.extend(hos_virt::descriptors());
         all.extend(hos_panels::descriptors());
         all.extend(hos_domains::descriptors());
+        all.extend(hos_domains::dns_descriptors());
         all.extend(hos_payments::descriptors());
         all.extend(hos_mail::descriptors());
         all.extend(hos_seo::descriptors());
@@ -570,6 +585,9 @@ impl IntegrationRegistry {
             }
             IntegrationCategory::Storage => {
                 AnyIntegration::Storage(hos_storage::build(kind, config, secrets)?)
+            }
+            IntegrationCategory::Dns => {
+                AnyIntegration::Dns(hos_domains::build_dns(kind, config, secrets)?)
             }
             IntegrationCategory::Oauth => {
                 return Err(IntegrationError::Config(

@@ -8,6 +8,8 @@
 //! | `mock` | [`mock`] | in-memory, deterministic (demo / e2e tests) |
 //! | `rdap` | [`rdap`] | read-only RDAP fallback (availability + public data) |
 //!
+//! [`powerdns`] publishes reverse DNS records (`dns` category, [`build_dns`]).
+//!
 //! Helpers: [`name`] (IDNA, SLD/TLD split with the embedded Public Suffix List,
 //! search suggestions), [`rdap`] (RDAP client with cached IANA bootstrap),
 //! [`pricing`] (selling prices from cost prices), [`tld_rules`] (TLD
@@ -23,6 +25,7 @@ use std::sync::Arc;
 
 use hos_core::IntegrationError;
 use hos_core::domain::IntegrationCategory;
+use hos_core::integrations::dns::DnsServer;
 use hos_core::integrations::registrar::DomainRegistrar;
 use hos_core::integrations::{FieldSpec, IntegrationDescriptor, SelectOption, kinds};
 pub use hos_core::net::OutboundPolicy;
@@ -34,6 +37,7 @@ pub mod mock;
 pub mod name;
 pub mod namecheap;
 pub mod openprovider;
+pub mod powerdns;
 pub mod pricing;
 pub mod rdap;
 pub mod resellerclub;
@@ -116,6 +120,30 @@ fn timeout_field() -> FieldSpec {
 fn nameservers_field() -> FieldSpec {
     FieldSpec::text_area("default_nameservers", "Default nameservers")
         .help("One per line or comma separated; used when an order has no nameservers.")
+}
+
+/// Builds a name server (`dns` category) from an `integrations` row under the
+/// process-wide outbound policy.
+pub fn build_dns(
+    kind: &str,
+    config: &Value,
+    secrets: &Value,
+) -> Result<Arc<dyn DnsServer>, IntegrationError> {
+    let descriptor = dns_descriptors()
+        .into_iter()
+        .find(|d| d.kind == kind)
+        .ok_or_else(|| IntegrationError::Config(format!("unknown dns kind {kind:?}")))?;
+    descriptor.validate(config, secrets)?;
+    Ok(Arc::new(powerdns::PowerDns::from_config_with_policy(
+        config,
+        secrets,
+        OutboundPolicy::global(),
+    )?))
+}
+
+/// Admin form descriptors of the `dns` category.
+pub fn dns_descriptors() -> Vec<IntegrationDescriptor> {
+    vec![powerdns::descriptor()]
 }
 
 /// Admin form descriptors for every registrar kind of this crate.
