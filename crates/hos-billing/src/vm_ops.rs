@@ -206,19 +206,52 @@ impl Billing {
         tenant_id: TenantId,
         service_id: ServiceId,
     ) -> BillingResult<VmOpLock> {
+        let lock = self
+            .try_vm_lock(tenant_id, service_id)
+            .await?
+            .ok_or_else(|| {
+                CoreError::Conflict("another operation is being started on this server".into())
+            })?;
+        self.ensure_vm_idle(tenant_id, service_id).await?;
+        Ok(lock)
+    }
+
+    async fn try_vm_lock(
+        &self,
+        tenant_id: TenantId,
+        service_id: ServiceId,
+    ) -> BillingResult<Option<VmOpLock>> {
         let mut tx = self.pool().begin().await?;
         let locked: bool =
             sqlx::query_scalar("select pg_try_advisory_xact_lock(hashtextextended($1, 7151))")
                 .bind(format!("hos:vm-op:{tenant_id}:{service_id}"))
                 .fetch_one(&mut *tx)
                 .await?;
-        if !locked {
-            return Err(CoreError::Conflict(
-                "another operation is being started on this server".into(),
-            ));
+        Ok(locked.then_some(VmOpLock { _tx: tx }))
+    }
+
+    /// The same lock for the steps that end or change a service (suspend,
+    /// terminate, plan change). A reinstall can replace the VM: ending the
+    /// service meanwhile would leave the new VM running on a freed address.
+    /// Held by someone else: a retryable error, the job runs again later.
+    /// The four retries of a job outlast the longest reinstall (30 min).
+    pub(crate) async fn vm_lifecycle_lock(
+        &self,
+        tenant_id: TenantId,
+        service_id: ServiceId,
+    ) -> BillingResult<VmOpLock> {
+        // A finished step frees its lock a moment after it returns (the
+        // rollback runs in the background): do not take that for busy.
+        for _ in 0..20 {
+            if let Some(lock) = self.try_vm_lock(tenant_id, service_id).await? {
+                return Ok(lock);
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
         }
-        self.ensure_vm_idle(tenant_id, service_id).await?;
-        Ok(VmOpLock { _tx: tx })
+        Err(IntegrationError::RateLimited {
+            retry_after: Some(std::time::Duration::from_secs(480)),
+        }
+        .into())
     }
 
     /// `Conflict` while another operation of the VM is queued or running.
@@ -678,6 +711,9 @@ impl Billing {
         let (svc, vm, virt) = self.vm_of(tenant_id, service_id, client_id).await?;
         Self::require_active(&svc)?;
         Self::require(virt.features().backup_restore, "backup restore")?;
+        if client_id.is_some() && vm.is_adopted() {
+            return Err(CoreError::Forbidden(crate::lifecycle::ADOPTED.into()));
+        }
         let _op = self.vm_op_lock(tenant_id, service_id).await?;
         let backup_id = backup_id.trim();
         let backup = virt
@@ -836,7 +872,7 @@ impl Billing {
             let res = dns.set_ptr(ip, ptr.as_deref()).await.map(|()| None);
             self.track_vm_op(tenant_id, &vm, "reverse_dns", &detail, res)
                 .await?;
-            vm_ops::set_service_ip_ptr(
+            let ours = vm_ops::set_service_ip_ptr(
                 self.pool(),
                 tenant_id,
                 service_id,
@@ -845,6 +881,12 @@ impl Billing {
                 true,
             )
             .await?;
+            // The service ended meanwhile and gave the address back: the next
+            // holder must not inherit the name.
+            if !ours && ptr.is_some() {
+                dns.set_ptr(ip, None).await?;
+                return Err(CoreError::not_found("ip address", ip));
+            }
             return Ok(());
         }
         let pool_row = vm_ops::set_service_ip_ptr(

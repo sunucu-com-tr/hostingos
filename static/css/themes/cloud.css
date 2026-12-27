@@ -494,7 +494,7 @@
   }
   [data-template="cloud"] .price__amount {
     font-family: var(--font-heading);
-    font-size: clamp(2.1rem, 1.7rem + 1.4vw, 2.75rem);
+    --price-size: clamp(2.1rem, 1.7rem + 1.4vw, 2.75rem);
     font-weight: 800;
     letter-spacing: -0.05em;
   }

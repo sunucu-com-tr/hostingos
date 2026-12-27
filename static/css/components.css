@@ -1360,6 +1360,7 @@
     position: relative;
     display: grid;
     grid-row: span 5;
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: subgrid;
     row-gap: 0;
     padding: var(--space-6);
@@ -1412,7 +1413,9 @@
   }
   .price-card__prices {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     align-content: start;
+    container-type: inline-size;
     padding-block: var(--space-5);
     border-top: 1px solid var(--line);
   }
@@ -1467,14 +1470,19 @@
     row-gap: var(--space-1);
     align-content: start;
   }
+  /* The design templates set `--price-size`; in a plan card the amount
+     shrinks to the card's width, so a long price never leaves the card. */
   .price__amount {
     font-family: var(--font-mono);
-    font-size: var(--step-3);
+    font-size: var(--price-size, var(--step-3));
     font-weight: 500;
     letter-spacing: -0.045em;
     line-height: 1.1;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
+  }
+  .price-card .price__amount {
+    font-size: min(var(--price-size, var(--step-3)), 16cqi);
   }
   .price__per {
     color: var(--muted);

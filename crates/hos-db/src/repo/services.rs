@@ -1086,7 +1086,7 @@ pub async fn assign_free_ip(
 
 /// Assigns a given pool address to a service that already carries it (a
 /// provisioning run repeated after the first one failed and released it).
-/// `false`: another service holds the address.
+/// `false`: another service holds the address, or staff blocked or reserved it.
 pub async fn claim_ip(
     conn: &mut PgConnection,
     tenant_id: TenantId,
@@ -1104,8 +1104,8 @@ pub async fn claim_ip(
     .await?;
     let taken: bool = sqlx::query_scalar(
         "select exists (select 1 from ip_addresses
-                         where tenant_id = $1 and address = $2 and status = 'assigned'
-                           and service_id is distinct from $3)",
+                         where tenant_id = $1 and address = $2
+                           and (status <> 'assigned' or service_id is distinct from $3))",
     )
     .bind(tenant_id)
     .bind(address)

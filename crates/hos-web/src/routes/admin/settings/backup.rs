@@ -86,6 +86,24 @@ fn single(ctx: &PageCtx) -> AppResult<()> {
     }
 }
 
+/// A backup holds every client record and password hash: only an owner may
+/// choose where it goes or send one, not everybody who manages settings.
+async fn owner_only(
+    state: &AppState,
+    tenant: &Tenant,
+    staff: &crate::extract::CurrentStaff,
+) -> AppResult<()> {
+    let owner = hos_db::repo::identity::user_roles(&state.pool, tenant.id, staff.user.id)
+        .await?
+        .iter()
+        .any(crate::routes::admin::staff::is_owner_role);
+    if owner {
+        Ok(())
+    } else {
+        Err(hos_core::CoreError::Forbidden("only an owner may manage backups".into()).into())
+    }
+}
+
 /// Where Google sends the owner back to (never localized: it has to match
 /// the address entered in Google Cloud character for character).
 fn redirect_uri(ctx: &PageCtx) -> String {
@@ -159,12 +177,13 @@ async fn page(
 async fn save(
     State(state): State<AppState>,
     tenant: Tenant,
-    RequirePermission { .. }: RequirePermission<perm::SettingsManage>,
+    RequirePermission { staff, .. }: RequirePermission<perm::SettingsManage>,
     au: Audit,
     ctx: PageCtx,
     form: FormData,
 ) -> AppResult<Response> {
     single(&ctx)?;
+    owner_only(&state, &tenant, &staff).await?;
     let enabled = form.flag("enabled");
     let Ok(Some(keep)) = form.int("keep") else {
         return Ok(failed(
@@ -198,12 +217,13 @@ async fn save(
 async fn connect(
     State(state): State<AppState>,
     tenant: Tenant,
-    RequirePermission { .. }: RequirePermission<perm::SettingsManage>,
+    RequirePermission { staff, .. }: RequirePermission<perm::SettingsManage>,
     au: Audit,
     ctx: PageCtx,
     form: FormData,
 ) -> AppResult<Response> {
     single(&ctx)?;
+    owner_only(&state, &tenant, &staff).await?;
     let client_id = form.text("client_id", 200);
     let client_secret = form.text("client_secret", 200);
     let status = state.billing.backup_status(tenant.id).await?;
@@ -240,12 +260,13 @@ async fn connect(
 async fn callback(
     State(state): State<AppState>,
     tenant: Tenant,
-    RequirePermission { .. }: RequirePermission<perm::SettingsManage>,
+    RequirePermission { staff, .. }: RequirePermission<perm::SettingsManage>,
     au: Audit,
     ctx: PageCtx,
     Query(q): Query<HashMap<String, String>>,
 ) -> AppResult<Response> {
     single(&ctx)?;
+    owner_only(&state, &tenant, &staff).await?;
     let get = |k: &str| q.get(k).map(String::as_str).unwrap_or_default();
     if !get("error").is_empty() || get("code").is_empty() {
         return Ok(failed(
@@ -280,11 +301,12 @@ async fn callback(
 async fn disconnect(
     State(state): State<AppState>,
     tenant: Tenant,
-    RequirePermission { .. }: RequirePermission<perm::SettingsManage>,
+    RequirePermission { staff, .. }: RequirePermission<perm::SettingsManage>,
     au: Audit,
     ctx: PageCtx,
 ) -> AppResult<Response> {
     single(&ctx)?;
+    owner_only(&state, &tenant, &staff).await?;
     state.billing.backup_disconnect(tenant.id).await?;
     au.log(&state, "settings.backup_disconnect", None, json!({}))
         .await?;
@@ -295,11 +317,12 @@ async fn disconnect(
 async fn run_now(
     State(state): State<AppState>,
     tenant: Tenant,
-    RequirePermission { .. }: RequirePermission<perm::SettingsManage>,
+    RequirePermission { staff, .. }: RequirePermission<perm::SettingsManage>,
     au: Audit,
     ctx: PageCtx,
 ) -> AppResult<Response> {
     single(&ctx)?;
+    owner_only(&state, &tenant, &staff).await?;
     if let Err(e) = state.billing.backup_request(tenant.id).await {
         return common::outcome(&ctx, BACK, Err::<(), _>(e), "admin_settings.backup.queued");
     }

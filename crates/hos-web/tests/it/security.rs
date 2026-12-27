@@ -1615,6 +1615,92 @@ async fn codes_go_by_sms_when_the_number_is_reachable() {
     app.cleanup().await;
 }
 
+/// The profile form replaced a confirmed number without a code, and a reset
+/// by support still sent the codes to the lost phone.
+#[tokio::test]
+async fn a_confirmed_number_only_changes_with_a_code() {
+    let Some(app) = TestApp::new().await else {
+        return;
+    };
+    let (pool, t) = (app.pool(), app.tenant_id);
+    let (id, client) = owner(&app, &format!("num-{}@example.test", app.slug), true).await;
+    sqlx::query("update clients set phone = '0532 111 11 11' where id = $1")
+        .bind(client)
+        .execute(pool)
+        .await
+        .unwrap();
+    let number = async || identity::login_phone(pool, t, id).await.unwrap();
+    let edit = async |phone: &str| {
+        identity::update_user_profile(pool, t, id, "Ada", "Yılmaz", Some(phone), Locale::Tr)
+            .await
+            .unwrap()
+    };
+    identity::set_verified_phone(pool, t, id, "+905321111111")
+        .await
+        .unwrap();
+    edit("0533 999 99 99").await;
+    assert_eq!(number().await.as_deref(), Some("+905321111111"));
+
+    identity::clear_verified_phone(pool, t, id).await.unwrap();
+    assert_eq!(number().await, None, "no code to the lost phone");
+    edit("0533 999 99 99").await;
+    assert_eq!(number().await, None, "nor to a number nobody confirmed");
+    identity::set_verified_phone(pool, t, id, "+905339999999")
+        .await
+        .unwrap();
+    assert_eq!(number().await.as_deref(), Some("+905339999999"));
+    app.cleanup().await;
+}
+
+/// Trusting a browser again makes a copied token worthless; the other
+/// accounts of that browser stay trusted.
+#[tokio::test]
+async fn a_new_device_token_replaces_the_old_one() {
+    let Some(app) = TestApp::new().await else {
+        return;
+    };
+    let (pool, t) = (app.pool(), app.tenant_id);
+    let (a, _) = owner(&app, &format!("a-{}@example.test", app.slug), true).await;
+    let (b, _) = owner(&app, &format!("b-{}@example.test", app.slug), true).await;
+    let until = Utc::now() + chrono::Duration::days(1);
+    let old = format!("old-{}", app.slug);
+    let new = format!("new-{}", app.slug);
+    identity::trust_device(pool, t, a, &old, "", None, until)
+        .await
+        .unwrap();
+    identity::rotate_device_token(pool, t, &old, &new)
+        .await
+        .unwrap();
+    identity::trust_device(pool, t, b, &new, "", None, until)
+        .await
+        .unwrap();
+    for (user, token, ok) in [
+        (a, &old, false),
+        (b, &old, false),
+        (a, &new, true),
+        (b, &new, true),
+    ] {
+        assert_eq!(
+            identity::use_trusted_device(pool, t, user, token)
+                .await
+                .unwrap(),
+            ok
+        );
+    }
+    identity::forget_devices(pool, t, a).await.unwrap();
+    assert!(
+        !identity::use_trusted_device(pool, t, a, &new)
+            .await
+            .unwrap()
+    );
+    assert!(
+        identity::use_trusted_device(pool, t, b, &new)
+            .await
+            .unwrap()
+    );
+    app.cleanup().await;
+}
+
 /// The code of `/auth/phone` becomes `code`.
 async fn plant_phone_code(app: &TestApp, user: UserId, code: &str) {
     let phone = identity::phone_code(app.pool(), app.tenant_id, user)

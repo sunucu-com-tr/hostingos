@@ -614,3 +614,19 @@ async fn anthropic_end_to_end_repair() {
     assert_eq!(second["output_config"]["effort"], "low");
     assert!(second["system"].as_str().unwrap().contains("untrusted_"));
 }
+
+#[test]
+fn every_kind_of_link_is_seen() {
+    let md = "Bkz. [a](https://a.test/x), <https://b.test/y>, https://c.test/z. ve [d][1] www.e.test\n\n[1]: https://d.test/k";
+    let found = all_links(md);
+    for url in [
+        "https://a.test/x",
+        "https://b.test/y",
+        "https://c.test/z",
+        "https://d.test/k",
+        "www.e.test",
+    ] {
+        assert!(found.iter().any(|l| l == url), "{url}: {found:?}");
+    }
+    assert!(all_links("Paketler ₺99'dan başlar.").is_empty());
+}

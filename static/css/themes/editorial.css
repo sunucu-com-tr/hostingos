@@ -400,7 +400,7 @@
   [data-template="editorial"] .price__amount {
     font-family: var(--font-heading);
     font-weight: 400;
-    font-size: var(--step-4);
+    --price-size: var(--step-4);
     letter-spacing: -0.03em;
   }
   [data-template="editorial"] .cycle-switch {

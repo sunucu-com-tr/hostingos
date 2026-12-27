@@ -165,6 +165,9 @@ pub(super) async fn submit(
     let user = &current.user;
     let mut errors = FormErrors::default();
     // Replacing a confirmed number: an open session alone is not enough.
+    if user.phone_verified_at.is_some() && user.password_hash.is_none() {
+        errors.add("phone", ctx.t("auth.phone.password_first"));
+    }
     if user.phone_verified_at.is_some()
         && let Some(hash) = user.password_hash.clone()
     {
@@ -186,9 +189,7 @@ pub(super) async fn submit(
         return page(&state, &tenant, &current, ctx, Some(form.phone), errors).await;
     };
     // Per user and per number, so nobody can be flooded with messages.
-    if !login_code::may_send(&state, user)
-        || check_rate(&state.limits.login_code, &format!("phone:{number}")).is_err()
-    {
+    if !login_code::may_send(&state, user) || !login_code::may_text(&state, &tenant, &number) {
         errors.add("phone", ctx.t("auth.login_code.wait"));
         return page(&state, &tenant, &current, ctx, Some(form.phone), errors).await;
     }

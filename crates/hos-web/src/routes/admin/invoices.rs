@@ -485,7 +485,10 @@ async fn add_item(
     item.quantity = quantity;
     item.taxable = f.flag("taxable");
     let mut conn = state.pool.acquire().await?;
-    let result = invoices::add_invoice_items(&mut conn, tenant.id, inv.id, &[item]).await;
+    let result = match invoices::ensure_not_documented(&mut *conn, tenant.id, inv.id).await {
+        Ok(()) => invoices::add_invoice_items(&mut conn, tenant.id, inv.id, &[item]).await,
+        Err(e) => Err(e),
+    };
     drop(conn);
     if result.is_ok() {
         au.log(

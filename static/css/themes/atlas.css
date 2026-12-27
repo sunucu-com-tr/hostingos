@@ -601,7 +601,7 @@
   }
   [data-template="atlas"] .price__amount {
     font-family: var(--font-heading);
-    font-size: clamp(1.9rem, 1.6rem + 1vw, 2.375rem);
+    --price-size: clamp(1.9rem, 1.6rem + 1vw, 2.375rem);
     font-weight: 780;
     letter-spacing: -0.035em;
   }

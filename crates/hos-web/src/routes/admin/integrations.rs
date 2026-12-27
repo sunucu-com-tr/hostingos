@@ -988,14 +988,23 @@ async fn link_vm(
         },
     )
     .await?;
-    if let Some(ip) = svc.dedicated_ip {
-        services::adopt_service_ip(&state.pool, tenant.id, svc.id, vm.id, ip).await?;
+    // Every address the machine uses, so that none goes to the next order.
+    let mut addresses: Vec<IpAddr> = svc.dedicated_ip.into_iter().collect();
+    addresses.extend(info.ipv4.iter().copied());
+    addresses.extend(info.ipv6.iter().copied());
+    addresses.sort();
+    addresses.dedup();
+    let mut adopted = Vec::new();
+    for ip in addresses {
+        if services::adopt_service_ip(&state.pool, tenant.id, svc.id, vm.id, ip).await? {
+            adopted.push(ip);
+        }
     }
     au.log(
         &state,
         "vm.link",
         Some(("service", svc.id.into())),
-        json!({"integration": row.id, "external_id": vm.external_id}),
+        json!({"integration": row.id, "external_id": vm.external_id, "addresses": adopted}),
     )
     .await?;
     Ok(done(&ctx, &back, "admin.integrations.vm_linked"))

@@ -115,7 +115,10 @@ pub(super) async fn send(
             json!({"error": "length"}),
         ));
     }
-    if check_rate(&state.limits.chat, &ip.key("chat")).is_err() {
+    // The daily part keeps one address from using up the company's allowance.
+    if check_rate(&state.limits.chat, &ip.key("chat")).is_err()
+        || check_rate(&state.limits.chat_daily, &ip.key("chat-day")).is_err()
+    {
         return Ok(reply(
             StatusCode::TOO_MANY_REQUESTS,
             json!({"error": "rate"}),

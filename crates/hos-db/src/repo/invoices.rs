@@ -808,6 +808,29 @@ fn ensure_editable(status: InvoiceStatus) -> DbResult<()> {
     }
 }
 
+/// Refuses to change what an e-document already states.
+pub async fn ensure_not_documented(
+    db: impl PgExecutor<'_>,
+    tenant_id: TenantId,
+    id: InvoiceId,
+) -> DbResult<()> {
+    let documented: bool = sqlx::query_scalar(
+        "select exists (select 1 from einvoice_documents
+                         where tenant_id = $1 and invoice_id = $2 and not is_test
+                           and status in ('processing', 'issued'))",
+    )
+    .bind(tenant_id)
+    .bind(id)
+    .fetch_one(db)
+    .await?;
+    if documented {
+        return Err(CoreError::validation(
+            "an e-document was issued for this invoice: cancel it before changing the lines",
+        ));
+    }
+    Ok(())
+}
+
 /// Appends lines to a draft / unpaid invoice and recalculates.
 pub async fn add_invoice_items(
     conn: &mut PgConnection,
@@ -1015,6 +1038,7 @@ pub async fn remove_invoice_item(
     let mut tx = sqlx::Connection::begin(&mut *conn).await?;
     let (currency, status) = lock_invoice(&mut tx, tenant_id, id).await?;
     ensure_editable(status)?;
+    ensure_not_documented(&mut *tx, tenant_id, id).await?;
     sqlx::query("delete from invoice_items where tenant_id = $1 and invoice_id = $2 and id = $3")
         .bind(tenant_id)
         .bind(id)
@@ -1057,6 +1081,7 @@ pub async fn update_invoice_item(
     let mut tx = sqlx::Connection::begin(&mut *conn).await?;
     let (currency, status) = lock_invoice(&mut tx, tenant_id, id).await?;
     ensure_editable(status)?;
+    ensure_not_documented(&mut *tx, tenant_id, id).await?;
     let amount = Money::new(quantity * unit_price, currency).round().amount;
     let res = sqlx::query(
         "update invoice_items

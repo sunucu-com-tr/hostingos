@@ -131,6 +131,7 @@ static LIST_MARKER: OnceLock<Option<Regex>> = OnceLock::new();
 static URL_RE: OnceLock<Option<Regex>> = OnceLock::new();
 static MONEY_RE: OnceLock<Option<Regex>> = OnceLock::new();
 static MD_LINK: OnceLock<Option<Regex>> = OnceLock::new();
+static BARE_URL: OnceLock<Option<Regex>> = OnceLock::new();
 
 fn normalize_number(token: &str) -> String {
     let digits: String = token.chars().filter(char::is_ascii_digit).collect();
@@ -237,6 +238,27 @@ fn markdown_links(md: &str) -> Vec<String> {
     re(&MD_LINK, r"\]\(\s*<?([^)\s>]+)>?(?:\s+[^)]*)?\)")
         .map(|r| r.captures_iter(md).map(|c| c[1].to_owned()).collect())
         .unwrap_or_default()
+}
+
+/// Every web address in the text: inline links, `<…>`, reference
+/// definitions and bare ones.
+fn all_links(md: &str) -> Vec<String> {
+    let mut out = markdown_links(md);
+    let bare = re(
+        &BARE_URL,
+        r#"(?i)\b(?:https?|ftp)://[^\s<>()\[\]"'`]+|\bwww\.[^\s<>()\[\]"'`]+"#,
+    );
+    if let Some(r) = bare {
+        for m in r.find_iter(md) {
+            let url = m
+                .as_str()
+                .trim_end_matches(['.', ',', ';', ':', '!', '?', '*', '_']);
+            if !out.iter().any(|l| l == url) {
+                out.push(url.to_owned());
+            }
+        }
+    }
+    out
 }
 
 fn guard_links(md: &str, allowed: &[&str]) -> Result<(), String> {
@@ -1272,7 +1294,8 @@ impl AiTasks {
         let mut allowed: Vec<String> = knowledge.iter().map(|k| k.url.trim().to_owned()).collect();
         allowed.push(ctx.contact_url.trim().to_owned());
         allowed.push(ctx.login_url.trim().to_owned());
-        let sources = [kb_text.as_str(), ctx_text.as_str(), thread_text.as_str()];
+        // Not the conversation: a visitor could have a made-up price confirmed.
+        let sources = [kb_text.as_str(), ctx_text.as_str()];
         self.run(
             Spec {
                 system: prompts::system(prompts::CHAT, locale),
@@ -1283,7 +1306,7 @@ impl AiTasks {
             |a: &mut ChatAnswer| {
                 a.reply = a.reply.trim().to_owned();
                 non_empty(&a.reply, "reply")?;
-                let bad: Vec<String> = markdown_links(&a.reply)
+                let bad: Vec<String> = all_links(&a.reply)
                     .into_iter()
                     .filter(|l| !allowed.contains(l) && !kb_text.contains(l.as_str()))
                     .collect();

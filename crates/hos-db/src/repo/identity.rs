@@ -196,7 +196,8 @@ pub async fn list_staff(db: impl PgExecutor<'_>, tenant_id: TenantId) -> DbResul
     .await?)
 }
 
-/// Updates profile fields.
+/// Updates profile fields. A confirmed number stays: sign-in codes go there,
+/// so it only changes with a code ([`set_verified_phone`]).
 pub async fn update_user_profile(
     db: impl PgExecutor<'_>,
     tenant_id: TenantId,
@@ -207,7 +208,8 @@ pub async fn update_user_profile(
     locale: Locale,
 ) -> DbResult<bool> {
     let res = sqlx::query(
-        "update users set first_name = $3, last_name = $4, phone = $5, locale = $6
+        "update users set first_name = $3, last_name = $4, locale = $6,
+                phone = case when phone_verified_at is null then $5 else phone end
          where tenant_id = $1 and id = $2",
     )
     .bind(tenant_id)
@@ -813,21 +815,24 @@ pub async fn try_login_code(
 }
 
 /// The number sign-in codes of a user go to: the one they confirmed, else the
-/// one of the client account they own, else their own.
+/// one of the client account they own, else their own. None after a support
+/// reset, until a number is confirmed again.
 pub async fn login_phone(
     db: impl PgExecutor<'_>,
     tenant_id: TenantId,
     user_id: UserId,
 ) -> DbResult<Option<String>> {
     Ok(sqlx::query_scalar::<_, Option<String>>(
-        "select coalesce(
+        "select case when exists (select 1 from users where tenant_id = $1 and id = $2
+                                     and phone_verified_at is null and phone_reset_at is not null)
+             then null else coalesce(
              (select nullif(trim(phone), '') from users
                where tenant_id = $1 and id = $2 and phone_verified_at is not null),
              (select nullif(trim(c.phone), '') from client_users cu
                 join clients c on c.id = cu.client_id and c.tenant_id = cu.tenant_id
                where cu.tenant_id = $1 and cu.user_id = $2 and cu.is_owner
                order by c.created_at, c.id limit 1),
-             (select nullif(trim(phone), '') from users where tenant_id = $1 and id = $2))",
+             (select nullif(trim(phone), '') from users where tenant_id = $1 and id = $2)) end",
     )
     .bind(tenant_id)
     .bind(user_id)
@@ -925,7 +930,7 @@ pub async fn set_verified_phone(
                   update clients c set phone = $3 from client_users cu
                    where c.tenant_id = $1 and cu.client_id = c.id and cu.user_id = $2
                      and cu.is_owner and coalesce(trim(c.phone), '') = '')
-         update users set phone = $3, phone_verified_at = now()
+         update users set phone = $3, phone_verified_at = now(), phone_reset_at = null
           where tenant_id = $1 and id = $2",
     )
     .bind(tenant_id)
@@ -936,7 +941,8 @@ pub async fn set_verified_phone(
     Ok(())
 }
 
-/// The confirmed number no longer counts (support reset, reclaimed account).
+/// The confirmed number no longer counts (support reset, reclaimed account):
+/// codes go by e-mail until a number is confirmed again.
 pub async fn clear_verified_phone(
     db: impl PgExecutor<'_>,
     tenant_id: TenantId,
@@ -944,7 +950,8 @@ pub async fn clear_verified_phone(
 ) -> DbResult<()> {
     sqlx::query(
         "with waiting as (delete from phone_codes where tenant_id = $1 and user_id = $2)
-         update users set phone_verified_at = null where tenant_id = $1 and id = $2",
+         update users set phone_verified_at = null, phone_reset_at = now()
+          where tenant_id = $1 and id = $2",
     )
     .bind(tenant_id)
     .bind(user_id)
@@ -972,21 +979,37 @@ pub async fn use_trusted_device(
     Ok(res.rows_affected() > 0)
 }
 
-/// Whether the browser is trusted by any user (then its token is kept, so
-/// one browser can hold several accounts).
-pub async fn device_token_known(
+/// Gives a browser a new token: every account that trusted it under the old
+/// one follows, a copy of the old one stops working.
+pub async fn rotate_device_token(
     db: impl PgExecutor<'_>,
     tenant_id: TenantId,
-    token_hash: &str,
-) -> DbResult<bool> {
-    Ok(sqlx::query_scalar(
-        "select exists (select 1 from trusted_devices
-                         where tenant_id = $1 and token_hash = $2 and expires_at > now())",
+    old_hash: &str,
+    new_hash: &str,
+) -> DbResult<u64> {
+    let res = sqlx::query(
+        "update trusted_devices set token_hash = $3 where tenant_id = $1 and token_hash = $2",
     )
     .bind(tenant_id)
-    .bind(token_hash)
-    .fetch_one(db)
-    .await?)
+    .bind(old_hash)
+    .bind(new_hash)
+    .execute(db)
+    .await?;
+    Ok(res.rows_affected())
+}
+
+/// Forgets every browser that skips the user's sign-in code.
+pub async fn forget_devices(
+    db: impl PgExecutor<'_>,
+    tenant_id: TenantId,
+    user_id: UserId,
+) -> DbResult<u64> {
+    let res = sqlx::query("delete from trusted_devices where tenant_id = $1 and user_id = $2")
+        .bind(tenant_id)
+        .bind(user_id)
+        .execute(db)
+        .await?;
+    Ok(res.rows_affected())
 }
 
 /// Remembers a browser for a user until `expires_at`.

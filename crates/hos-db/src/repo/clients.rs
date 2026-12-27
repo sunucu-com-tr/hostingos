@@ -288,7 +288,8 @@ pub async fn client_delete_summary(
                and status in ('pending', 'pending_registration', 'pending_transfer', 'active', 'grace', 'redemption')) as live_domains,
            (select count(*) from einvoice_documents d join invoices i on i.tenant_id = d.tenant_id and i.id = d.invoice_id
              where i.tenant_id = $1 and i.client_id = $2 and not d.is_test
-               and d.status in ('processing', 'issued')) as edocuments,
+               and (d.status in ('processing', 'issued') or d.number is not null
+                    or d.issued_at is not null or d.submitted_at is not null)) as edocuments,
            (select count(*) from services where tenant_id = $1 and client_id = $2) as services,
            (select count(*) from domains where tenant_id = $1 and client_id = $2) as domains,
            (select count(*) from orders where tenant_id = $1 and client_id = $2) as orders,

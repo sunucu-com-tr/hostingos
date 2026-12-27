@@ -312,6 +312,104 @@ async fn an_adopted_server_survives_reinstall_and_termination() {
     env.cleanup().await;
 }
 
+/// A reinstall can delete the VM and deploy a new one. Cancelling the service
+/// meanwhile left the new VM running, on an address already freed for the
+/// next order. Ending a service now waits for the operation.
+#[tokio::test]
+async fn a_service_does_not_end_during_a_vm_operation() {
+    let Some(env) = Env::new().await else { return };
+    let t = env.tenant;
+    let gw = env.gateway().await;
+    let virt = env.virt(false).await;
+    env.ip_pool(virt).await;
+    let (_, svc) = active_vps(&env, gw, virt, "Yarış").await;
+    let status = async || {
+        services::get_service(&env.pool, t, svc)
+            .await
+            .unwrap()
+            .unwrap()
+            .status
+    };
+    let busy = env.billing.vm_op_lock(t, svc).await.unwrap();
+    for res in [
+        env.billing
+            .terminate_service(t, svc, RunContext::default())
+            .await,
+        env.billing
+            .suspend_service(t, svc, None, RunContext::default())
+            .await,
+    ] {
+        let err = res.expect_err("waits");
+        assert!(
+            matches!(&err, CoreError::Integration(e) if e.is_retryable() && e.retry_after().is_some()),
+            "{err}"
+        );
+    }
+    assert_eq!(status().await, ServiceStatus::Active);
+    let held = services::service_ips(&env.pool, t, svc).await.unwrap();
+    assert_eq!(held.len(), 1, "the address stays with the service");
+    // The last attempt tells the staff instead of vanishing.
+    let last = RunContext {
+        final_attempt: true,
+        ..RunContext::default()
+    };
+    assert!(matches!(
+        env.billing.terminate_service(t, svc, last).await.unwrap(),
+        LifecycleOutcome::Failed { .. }
+    ));
+
+    drop(busy);
+    assert_eq!(
+        env.billing
+            .terminate_service(t, svc, RunContext::default())
+            .await
+            .unwrap(),
+        LifecycleOutcome::Done
+    );
+    assert_eq!(status().await, ServiceStatus::Terminated);
+    env.cleanup().await;
+}
+
+/// A repeated setup took back its earlier address even after staff had
+/// blocked it because another machine uses it.
+#[tokio::test]
+async fn a_blocked_address_is_not_claimed_again() {
+    let Some(env) = Env::new().await else { return };
+    let t = env.tenant;
+    let gw = env.gateway().await;
+    let virt = env.virt(false).await;
+    env.ip_pool(virt).await;
+    let (_, svc) = active_vps(&env, gw, virt, "Engelli").await;
+    let ip = services::service_ips(&env.pool, t, svc).await.unwrap()[0].address;
+    let mut conn = env.pool.acquire().await.unwrap();
+    for (state, owner, ok) in [
+        ("assigned", true, true),
+        ("free", false, true),
+        ("blocked", false, false),
+        ("reserved", false, false),
+    ] {
+        sqlx::query(
+            "update ip_addresses set status = $3, service_id = case when $4 then $5 end
+              where tenant_id = $1 and address = $2",
+        )
+        .bind(t)
+        .bind(ip)
+        .bind(state)
+        .bind(owner)
+        .bind(svc)
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+        assert_eq!(
+            services::claim_ip(&mut conn, t, ip, svc).await.unwrap(),
+            ok,
+            "{state}"
+        );
+    }
+    drop(conn);
+    env.cleanup().await;
+}
+
 /// The OS template of a new VM came from the service's configurable
 /// options unchecked: a quantity option mapped to a template key let the
 /// client type any number (a VM id to clone), and stored options were never

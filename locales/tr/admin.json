@@ -641,6 +641,7 @@
     "delete_confirm": "Anladım, bu müşteriyi ve bütün kayıtlarını kalıcı olarak sil.",
     "delete_confirm_required": "Silmek için onay kutusunu işaretleyin.",
     "delete_blocked": "Bu müşteri şu an silinemez.",
+    "delete_billing": "Bu müşterinin fatura ya da ödeme kaydı var. Silmek için faturalama yönetimi yetkisi gerekir.",
     "delete_block_services": "{count} hizmeti hâlâ açık (önce sonlandırın ya da iptal edin).",
     "delete_block_domains": "{count} alan adı hâlâ kayıtlı ya da işlemde.",
     "delete_block_edocs": "{count} faturası için e-Fatura / e-Arşiv belgesi kesilmiş; bunlar yasal kayıttır.",

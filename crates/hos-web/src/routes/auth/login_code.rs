@@ -13,7 +13,8 @@
 //! used when the SMS provider fails.
 //!
 //! * The code lives five minutes and five tries, is stored hashed and goes
-//!   with the session. At most five are sent per user in 15 minutes.
+//!   with the session. At most five are sent per user, and per number, in 15
+//!   minutes, and 300 text messages per company and day.
 //! * "Do not ask again on this device" keeps a random token in an HttpOnly
 //!   cookie for 30 days (`trusted_devices`). Changing the password or signing
 //!   out the other sessions forgets every device.
@@ -239,7 +240,10 @@ pub async fn send(
         .await
     };
     let by_email = by_email && !sms_only(state, tenant, user).await?;
-    if !by_email && let (_, Some((provider, number))) = sms_route(state, tenant, user).await? {
+    if !by_email
+        && let (_, Some((provider, number))) = sms_route(state, tenant, user).await?
+        && may_text(state, tenant, &number)
+    {
         store(Channel::Sms, &number).await?;
         let text = sms_text(tenant, ctx, &code);
         match provider.send_code(&number, &text).await {
@@ -266,6 +270,23 @@ pub async fn send(
         }),
     )
     .await
+}
+
+/// Takes one text message from the allowance of a number (whichever account
+/// asks) and of the company, so nobody can flood a phone or use up the
+/// message credit. `false`: used up, the code goes by e-mail.
+pub(super) fn may_text(state: &AppState, tenant: &Tenant, number: &str) -> bool {
+    let allowed = |limiter: &hos_auth::ratelimit::RateLimiter, key: String| {
+        matches!(limiter.check(&key), RateDecision::Allowed { .. })
+    };
+    let ok = allowed(
+        &state.limits.login_code,
+        format!("phone:{}:{number}", tenant.id),
+    ) && allowed(&state.limits.sms_daily, tenant.id.to_string());
+    if !ok {
+        tracing::warn!(tenant = %tenant.slug, "sign-in code not sent by SMS: limit reached");
+    }
+    ok
 }
 
 #[derive(Template)]
@@ -413,16 +434,18 @@ async fn trust_device(
     headers: &HeaderMap,
 ) -> AppResult<String> {
     let now = Utc::now();
-    // Another account of this browser keeps its trust: same token.
-    let token = match device_token(state, headers) {
-        Some(t)
-            if identity::device_token_known(&state.pool, tenant.id, &hash_session_token(&t))
-                .await? =>
-        {
-            t
-        }
-        _ => crypto::generate_token(),
-    };
+    // Always a new token, so that one copied from this browser earlier is
+    // worthless; other accounts of the browser keep their trust under it.
+    let token = crypto::generate_token();
+    if let Some(old) = device_token(state, headers) {
+        identity::rotate_device_token(
+            &state.pool,
+            tenant.id,
+            &hash_session_token(&old),
+            &hash_session_token(&token),
+        )
+        .await?;
+    }
     identity::trust_device(
         &state.pool,
         tenant.id,

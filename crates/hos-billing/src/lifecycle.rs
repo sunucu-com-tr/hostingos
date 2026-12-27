@@ -35,7 +35,9 @@ use crate::checkout::billing_snapshot;
 use crate::jobs::{self, JobKind, PollVmTaskPayload, ServicePayload, VmTaskPurpose};
 use crate::notify::StaffText;
 use crate::pricing::{self, Proration, QuoteItem, QuoteRequest};
-use crate::provisioning::{RunContext, guest_username, license_included, module_settings};
+use crate::provisioning::{
+    RunContext, TEMPLATE_KEYS, guest_username, license_included, module_settings, split_license,
+};
 use crate::secrets;
 use crate::settings::BillingSettings;
 use crate::{Billing, BillingResult};
@@ -133,7 +135,8 @@ fn configured_template(module_config: &Value) -> Option<String> {
 }
 
 /// Refusal of an operation that would replace or grow an adopted machine.
-const ADOPTED: &str = "this server existed before it was linked: only staff can change its disks";
+pub(crate) const ADOPTED: &str =
+    "this server existed before it was linked: only staff can change its disks";
 
 impl Billing {
     /// Loads a service for an action; `client_id` restricts it to its owner
@@ -346,6 +349,15 @@ impl Billing {
         reason: Option<&str>,
         ctx: RunContext,
     ) -> BillingResult<LifecycleOutcome> {
+        let _op = match self.vm_lifecycle_lock(tenant_id, service_id).await {
+            Ok(lock) => lock,
+            Err(e) => {
+                let svc = self.authorize_service(tenant_id, service_id, None).await?;
+                return self
+                    .lifecycle_error(tenant_id, &svc, "suspend", e, ctx)
+                    .await;
+            }
+        };
         let svc = self.authorize_service(tenant_id, service_id, None).await?;
         if svc.status != ServiceStatus::Active {
             return Ok(LifecycleOutcome::Skipped {
@@ -465,6 +477,15 @@ impl Billing {
         service_id: ServiceId,
         ctx: RunContext,
     ) -> BillingResult<LifecycleOutcome> {
+        let _op = match self.vm_lifecycle_lock(tenant_id, service_id).await {
+            Ok(lock) => lock,
+            Err(e) => {
+                let svc = self.authorize_service(tenant_id, service_id, None).await?;
+                return self
+                    .lifecycle_error(tenant_id, &svc, "unsuspend", e, ctx)
+                    .await;
+            }
+        };
         let svc = self.authorize_service(tenant_id, service_id, None).await?;
         if svc.status != ServiceStatus::Suspended {
             return Ok(LifecycleOutcome::Skipped {
@@ -566,6 +587,15 @@ impl Billing {
         service_id: ServiceId,
         ctx: RunContext,
     ) -> BillingResult<LifecycleOutcome> {
+        let _op = match self.vm_lifecycle_lock(tenant_id, service_id).await {
+            Ok(lock) => lock,
+            Err(e) => {
+                let svc = self.authorize_service(tenant_id, service_id, None).await?;
+                return self
+                    .lifecycle_error(tenant_id, &svc, "terminate", e, ctx)
+                    .await;
+            }
+        };
         let svc = self.authorize_service(tenant_id, service_id, None).await?;
         if !matches!(
             svc.status,
@@ -1201,6 +1231,17 @@ impl Billing {
                 reason: format!("plan change is {}", up.status),
             });
         }
+        let _op = match self.vm_lifecycle_lock(tenant_id, up.service_id).await {
+            Ok(lock) => lock,
+            Err(e) => {
+                let svc = self
+                    .authorize_service(tenant_id, up.service_id, None)
+                    .await?;
+                return self
+                    .lifecycle_error(tenant_id, &svc, "plan_change", e, ctx)
+                    .await;
+            }
+        };
         let svc = self
             .authorize_service(tenant_id, up.service_id, None)
             .await?;
@@ -1741,6 +1782,10 @@ impl Billing {
         template: &str,
         ssh_keys: Vec<String>,
     ) -> BillingResult<()> {
+        self.vm_of(tenant_id, service_id, client_id).await?;
+        let _op = self.vm_op_lock(tenant_id, service_id).await?;
+        // Read under the lock: the service may just have been suspended or
+        // ended, or its VM replaced.
         let (svc, vm, virt) = self.vm_of(tenant_id, service_id, client_id).await?;
         if svc.status != ServiceStatus::Active {
             return Err(CoreError::Forbidden(format!(
@@ -1751,7 +1796,6 @@ impl Billing {
         if vm.is_adopted() {
             return Err(CoreError::Forbidden(ADOPTED.into()));
         }
-        let _op = self.vm_op_lock(tenant_id, service_id).await?;
         let template = template.trim();
         let offered = match virt.list_templates(vm.node.as_deref()).await {
             Ok(list) => list,
@@ -1759,6 +1803,10 @@ impl Billing {
             Err(e) => return Err(e.into()),
         };
         let product = catalog::get_product(self.pool(), tenant_id, svc.product_id).await?;
+        let offered = match (client_id, &product) {
+            (Some(_), Some(p)) => self.client_templates(tenant_id, p, &svc, offered).await?,
+            _ => offered,
+        };
         let product_template = product
             .as_ref()
             .and_then(|p| configured_template(&p.module_config));
@@ -1797,8 +1845,20 @@ impl Billing {
                     .await);
             }
         };
-        // Stored first: every later action needs the id of the new VM.
         let replaced = res.vm.id != vm.external_id;
+        // The lock lives in a database connection; should that have dropped
+        // during the deployment, the service may have ended meanwhile.
+        if replaced {
+            let now = self.authorize_service(tenant_id, service_id, None).await?;
+            if now.status.is_terminal() {
+                virt.delete_vm(&res.vm).await?;
+                return Err(CoreError::Conflict(format!(
+                    "the service is {}",
+                    now.status
+                )));
+            }
+        }
+        // Stored first: every later action needs the id of the new VM.
         if replaced {
             services::set_vm_external_id(
                 self.pool(),
@@ -1936,6 +1996,9 @@ impl Billing {
         snapshot_id: &str,
     ) -> BillingResult<()> {
         let (_, vm, virt) = self.vm_of(tenant_id, service_id, client_id).await?;
+        if client_id.is_some() && vm.is_adopted() {
+            return Err(CoreError::Forbidden(ADOPTED.into()));
+        }
         let _op = self.vm_op_lock(tenant_id, service_id).await?;
         let snapshot_id = self.own_snapshot(&*virt, &vm, snapshot_id).await?;
         let res = virt.delete_snapshot(&vm_ref(&vm), &snapshot_id).await;
@@ -2226,8 +2289,60 @@ impl Billing {
         service_id: ServiceId,
         client_id: Option<ClientId>,
     ) -> BillingResult<Vec<hos_core::integrations::virt::TemplateInfo>> {
-        let (_, vm, virt) = self.vm_of(tenant_id, service_id, client_id).await?;
-        Ok(virt.list_templates(vm.node.as_deref()).await?)
+        let (svc, vm, virt) = self.vm_of(tenant_id, service_id, client_id).await?;
+        let list = virt.list_templates(vm.node.as_deref()).await?;
+        if client_id.is_some()
+            && let Some(p) = catalog::get_product(self.pool(), tenant_id, svc.product_id).await?
+        {
+            return self.client_templates(tenant_id, &p, &svc, list).await;
+        }
+        Ok(list)
+    }
+
+    /// The templates a client may reinstall with. Where the product sells the
+    /// operating system as an option, only what it offers; one offered solely
+    /// with a license needs that license to have been ordered. Elsewhere any
+    /// template of the hypervisor, but Windows only on a Windows server.
+    async fn client_templates(
+        &self,
+        tenant_id: TenantId,
+        product: &hos_db::repo::catalog::ProductRow,
+        svc: &ServiceRow,
+        list: Vec<hos_core::integrations::virt::TemplateInfo>,
+    ) -> BillingResult<Vec<hos_core::integrations::virt::TemplateInfo>> {
+        use hos_core::integrations::virt::OsFamily;
+        let settings = module_settings(product, svc);
+        let licensed = license_included(&settings);
+        let own = configured_template(&Value::Object(settings));
+        let own = own.as_deref().map(|t| split_license(t).0);
+        let mut conn = self.pool().acquire().await?;
+        let options = catalog::product_option_values_for_keys(
+            &mut *conn,
+            tenant_id,
+            product.id,
+            &TEMPLATE_KEYS,
+        )
+        .await?;
+        drop(conn);
+        if options.is_empty() {
+            let windows = list
+                .iter()
+                .any(|t| Some(t.id.as_str()) == own && t.os_family == Some(OsFamily::Windows));
+            return Ok(list
+                .into_iter()
+                .filter(|t| windows || t.os_family != Some(OsFamily::Windows))
+                .collect());
+        }
+        Ok(list
+            .into_iter()
+            .filter(|t| {
+                Some(t.id.as_str()) == own
+                    || options.iter().any(|o| {
+                        let (id, with_license) = split_license(o.trim());
+                        id == t.id && (!with_license || licensed)
+                    })
+            })
+            .collect())
     }
 
     /// DNS records of a domain at its registrar (`Unsupported` when the

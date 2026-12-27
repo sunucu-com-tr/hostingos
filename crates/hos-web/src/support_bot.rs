@@ -285,6 +285,9 @@ async fn handle(
     let Some((_, provider)) = state.billing.registry().ai(tenant_id).await? else {
         return Ok(("failed", "no AI integration is configured".into()));
     };
+    if crate::state::check_rate(&state.limits.bot_daily, &tenant_id.to_string()).is_err() {
+        return Ok(("failed", "daily limit reached".into()));
+    }
     let origin = state.billing.tenant_url(tenant_id).await?;
     let origin = origin.trim_end_matches('/').to_owned();
     let to = recipient(state, &tenant, &t).await?;
@@ -294,7 +297,21 @@ async fn handle(
     let asked = messages.iter().find(|m| m.id == message_id);
     // An e-mail whose sender could not be authenticated is never answered
     // automatically: the answer would go to the account's real address.
-    let verified_sender = asked.is_some_and(|m| m.sender_verified != Some(false));
+    // A guest's address is only what they typed: a person answers those.
+    let verified_sender =
+        t.client_id.is_some() && asked.is_some_and(|m| m.sender_verified != Some(false));
+    // The answer goes to whoever wrote: no services for a sub-user who may
+    // not see them.
+    let sees_services = match (t.client_id, asked.and_then(|m| m.user_id).or(t.user_id)) {
+        (Some(cid), Some(uid)) => {
+            crate::routes::client::load_member_access(state, tenant_id, cid, uid)
+                .await?
+                .is_some_and(|a| a.allows("services"))
+        }
+        // By e-mail from the account's own address.
+        (Some(_), None) => true,
+        (None, _) => false,
+    };
     let thread: Vec<TicketMessage> = messages
         .iter()
         .rev()
@@ -321,7 +338,7 @@ async fn handle(
             content: ellipsis(cfg.knowledge.trim(), MAX_KNOWLEDGE),
         });
     }
-    if let Some(cid) = t.client_id {
+    if let Some(cid) = t.client_id.filter(|_| sees_services) {
         let list = services::client_services(&state.pool, tenant_id, cid).await?;
         if !list.is_empty() {
             let lines: Vec<String> = list

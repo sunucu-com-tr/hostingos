@@ -641,6 +641,7 @@
     "delete_confirm": "I understand: permanently delete this client and all of its records.",
     "delete_confirm_required": "Tick the confirmation box to delete.",
     "delete_blocked": "This client cannot be deleted right now.",
+    "delete_billing": "This client has invoices or payments. Deleting it needs the billing management permission.",
     "delete_block_services": "{count} service(s) are still open (terminate or cancel them first).",
     "delete_block_domains": "{count} domain(s) are still registered or in progress.",
     "delete_block_edocs": "{count} invoice(s) have an e-Invoice / e-Archive document; those are legal records.",

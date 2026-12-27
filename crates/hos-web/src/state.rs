@@ -89,6 +89,8 @@ pub struct Limits {
     pub vm_password: RateLimiter,
     /// Sign-in codes sent to a user (SMS / e-mail).
     pub login_code: RateLimiter,
+    /// Text messages with sign-in codes, per company and day.
+    pub sms_daily: RateLimiter,
     /// Console session tokens (per user).
     pub vm_console: RateLimiter,
     /// Generated share images (`/og/{key}.png`, per IP).
@@ -97,6 +99,10 @@ pub struct Limits {
     pub hit: RateLimiter,
     /// Website chat messages (`POST /chat/send`, per IP).
     pub chat: RateLimiter,
+    /// Tickets the support bot reads per company and day.
+    pub bot_daily: RateLimiter,
+    /// Website chat messages per address and day.
+    pub chat_daily: RateLimiter,
 }
 
 impl Default for Limits {
@@ -108,6 +114,7 @@ impl Default for Limits {
             two_factor: RateLimiter::new(presets::TWO_FACTOR),
             email_verification: RateLimiter::new(presets::EMAIL_VERIFICATION),
             login_code: RateLimiter::new(RateLimit::new(5, Duration::from_secs(900))),
+            sms_daily: RateLimiter::new(RateLimit::new(300, Duration::from_secs(24 * 3600))),
             oauth: RateLimiter::new(presets::OAUTH),
             contact: RateLimiter::new(RateLimit::new(3, Duration::from_secs(900))),
             domain_check: RateLimiter::new(RateLimit::new(150, Duration::from_secs(300))),
@@ -128,6 +135,8 @@ impl Default for Limits {
             og: RateLimiter::new(RateLimit::new(60, Duration::from_secs(60))),
             hit: RateLimiter::new(RateLimit::new(120, Duration::from_secs(600))),
             chat: RateLimiter::new(RateLimit::new(20, Duration::from_secs(600))),
+            chat_daily: RateLimiter::new(RateLimit::new(60, Duration::from_secs(24 * 3600))),
+            bot_daily: RateLimiter::new(RateLimit::new(200, Duration::from_secs(24 * 3600))),
         }
     }
 }

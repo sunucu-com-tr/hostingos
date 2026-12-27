@@ -583,6 +583,9 @@ async fn revoke_session(
         .find(|s| s.id == id)
         .ok_or(AppError::NotFound)?;
     identity::delete_session(&state.pool, &session.token_hash).await?;
+    // Which browser it was is not known to the device list: ask all of them
+    // for a code again.
+    identity::forget_devices(&state.pool, tenant.id, client.user_id).await?;
     audit_client(
         &state,
         &tenant,

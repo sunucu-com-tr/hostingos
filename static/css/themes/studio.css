@@ -496,7 +496,7 @@
     font-family: var(--font-heading);
     font-weight: 700;
     letter-spacing: -0.03em;
-    font-size: var(--step-4);
+    --price-size: var(--step-4);
   }
   [data-template="studio"] .cycle-switch {
     border-radius: 999px;

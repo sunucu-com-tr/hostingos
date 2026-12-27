@@ -1011,7 +1011,7 @@ async fn set_status(
 async fn delete(
     State(state): State<AppState>,
     tenant: Tenant,
-    RequirePermission { .. }: RequirePermission<perm::ClientsManage>,
+    RequirePermission { staff, .. }: RequirePermission<perm::ClientsManage>,
     au: Audit,
     Path(id): Path<Uuid>,
     ctx: PageCtx,
@@ -1029,6 +1029,12 @@ async fn delete(
     let summary = clients::client_delete_summary(&state.pool, tenant.id, c.id).await?;
     if !summary.deletable() {
         return Ok(failed(&ctx, &back, ctx.t("admin.clients.delete_blocked")));
+    }
+    // Invoices and payments go with the client.
+    if (summary.invoices > 0 || summary.transactions > 0)
+        && !staff.can(hos_auth::Permission::BILLING_MANAGE)
+    {
+        return Ok(failed(&ctx, &back, ctx.t("admin.clients.delete_billing")));
     }
     let mut conn = state.pool.acquire().await?;
     let result = clients::delete_client(&mut conn, tenant.id, c.id).await;

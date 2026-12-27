@@ -1276,7 +1276,8 @@ async fn support_bot_answers_when_sure_and_leaves_a_note_otherwise() {
     assert!(!cfg.since.is_empty());
     assert_eq!(support_bot::pass(&app.state).await.unwrap(), 0);
 
-    let sure = ticket(&app, None, "Alan adı yönlendirme").await;
+    let (client, _) = client_with_login(&app).await;
+    let sure = ticket(&app, Some(&client), "Alan adı yönlendirme").await;
     assert_eq!(support_bot::pass(&app.state).await.unwrap(), 1);
     let msgs = support::ticket_messages(app.pool(), app.tenant_id, sure.id, true)
         .await
@@ -1306,6 +1307,21 @@ async fn support_bot_answers_when_sure_and_leaves_a_note_otherwise() {
         AuthorKind::Staff,
         "still waits for staff"
     );
+
+    // A guest's address is only what they typed: even a sure answer waits for
+    // the staff, or the form could be used to mail strangers.
+    server.reset().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/chat/completions"))
+        .respond_with(answer("Merhaba, yardımcı olalım.", "high", false))
+        .mount(&server)
+        .await;
+    let guest = ticket(&app, None, "Ziyaretçi sorusu").await;
+    assert_eq!(support_bot::pass(&app.state).await.unwrap(), 1);
+    let msgs = support::ticket_messages(app.pool(), app.tenant_id, guest.id, true)
+        .await
+        .unwrap();
+    assert!(msgs.last().unwrap().is_internal, "not sent to a guest");
 
     let old_msgs = support::ticket_messages(app.pool(), app.tenant_id, old.id, true)
         .await
